@@ -19,7 +19,7 @@ export { AUTONOMOUS_LOOP, AUTONOMOUS_LOOP_DYNAMIC, LOOP_FILE_DYNAMIC_SENTINEL, L
 export type { CronText } from "../lib/agents/cron-text.ts";
 export type { BackgroundText, LoopFile, LoopText, LoopTick, MonitorText, TaskToolsText, WakeupText, YieldText } from "../tools/background/text.ts";
 export type { BtwText } from "../agents/btw/text.ts";
-export type { CompactionReason, CompactionText, KeptTail, KeptTailLandmark } from "../context/compaction/text.ts";
+export type { CompactionReason, CompactionText, KeptTail, KeptTailLandmark, RecentKept } from "../context/compaction/text.ts";
 export type { DoctorText, FixPromptInput } from "../commands/doctor/text.ts";
 export type { EffortText } from "../ui/effort/text.ts";
 export type { EffortChoice } from "../lib/ui/effort-slider.ts";

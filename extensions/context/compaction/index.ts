@@ -64,7 +64,7 @@ import { captureRequest, extendPayload, LAST_REQUEST_CHANNEL, LastExchange, last
 import { withoutSystemMessages } from "../../lib/side-calls/side-call.ts";
 import { followCoveredMessages } from "./covered-messages.ts";
 import { LEDGER_SENT_CHANNEL, type LedgerSent } from "../../lib/request/ledger/plan.ts";
-import { claudeCodeCut, type CutEntry, doomedMessages } from "./cut.ts";
+import { claudeCodeCut, type CutEntry, doomedMessages, keepsMessages } from "./cut.ts";
 import { fitToBudget, replayFits, withoutUsage } from "./fit.ts";
 import { withoutThinking } from "../../lib/request/kept-thinking.ts";
 import { COMPACTION_MAX_TOKENS, extractSummary } from "./prompt.ts";
@@ -180,7 +180,8 @@ function compactionExtension(pi: ExtensionAPI) {
 		const wire = exchange.forModel(model);
 		// Claude Code's cut: keep only the last assistant reply, and summarize
 		// exactly what lies before it (cut.ts).
-		const { preparation, firstKeptEntryId } = claudeCodeCut(event.branchEntries as (SessionEntry & CutEntry)[], event.preparation, sessionEntryToContextMessages);
+		const branch = event.branchEntries as (SessionEntry & CutEntry)[];
+		const { preparation, firstKeptEntryId } = claudeCodeCut(branch, event.preparation, sessionEntryToContextMessages);
 
 		/** pi's compaction serves instead: log why, and tell the user once per session when they can act on it. */
 		const fallBack = (fallback: CompactionFallback): undefined => {
@@ -202,7 +203,8 @@ function compactionExtension(pi: ExtensionAPI) {
 			// Otherwise (no capture yet, an overflow, a nearly full window) the
 			// standalone shape summarizes the doomed span pi isolated. An overflow
 			// never replays, so its replay request is not even built.
-			const replay = capture && event.reason !== "overflow" ? replayRequest(pi, capture, event, preparation, wire?.reply, model.api, words) : undefined;
+			const replayed = capture && event.reason !== "overflow" ? replayRequest(pi, capture, event, preparation, wire?.reply, model.api, words) : undefined;
+			const replay = replayed?.request;
 			const replaying = replay !== undefined && replayFits(event.reason, model, replay, maxTokens);
 			const request = replaying
 				? replay
@@ -298,10 +300,16 @@ function compactionExtension(pi: ExtensionAPI) {
 			const summary = extractSummary(text);
 			if (!summary) return fallBack({ kind: "noSummary" });
 
+			// The summarizer saw the kept tail only when the replay sent it; the standalone request never does.
+			const sawKept = replaying && (replayed?.keptTail?.count ?? 0) > 0 ? "seen" : "unseen";
 			return {
 				compaction: {
-					// Undefined in --no-session runs; the pointer line is dropped.
-					summary: words.continuation({ summary, transcriptPath: ctx.sessionManager.getSessionFile() }),
+					summary: words.continuation({
+						summary,
+						// Undefined in --no-session runs; the pointer line is dropped.
+						transcriptPath: ctx.sessionManager.getSessionFile(),
+						recentKept: keepsMessages(branch, firstKeptEntryId, sessionEntryToContextMessages) ? sawKept : undefined,
+					}),
 					firstKeptEntryId,
 					tokensBefore: event.preparation.tokensBefore,
 					usage: result.usage,
@@ -356,7 +364,7 @@ function replayRequest(
 	reply: AgentMessage | undefined,
 	api: string | undefined,
 	words: CompactionText,
-): Context {
+): { request: Context; keptTail: KeptTail | undefined } {
 	// The reply that answered the captured request is part of the conversation
 	// pi is compacting, and the last message the replayed body gains.
 	const conversation = reply ? [...captured.messages, reply] : captured.messages;
@@ -366,12 +374,12 @@ function replayRequest(
 		.map((name) => byName.get(name))
 		.filter((tool) => tool !== undefined)
 		.map(({ name, description, parameters }) => ({ name, description, parameters }) as Tool);
-	const instruction = words.instruction({
-		reason: event.reason,
-		customInstructions: event.customInstructions,
-		keptTail: keptTailOf(conversation, preparation, api),
-	});
-	return { systemPrompt: captured.systemPrompt, messages: [...convertToLlm(conversation), instructionMessage(instruction)], tools };
+	const keptTail = keptTailOf(conversation, preparation, api);
+	const instruction = words.instruction({ reason: event.reason, customInstructions: event.customInstructions, keptTail });
+	return {
+		request: { systemPrompt: captured.systemPrompt, messages: [...convertToLlm(conversation), instructionMessage(instruction)], tools },
+		keptTail,
+	};
 }
 
 /**

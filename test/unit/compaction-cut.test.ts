@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { claudeCodeCut, type CutEntry, lastReplyCut, moveCut, spanMessages } from "../../extensions/context/compaction/cut.ts";
+import { claudeCodeCut, type CutEntry, keepsMessages, lastReplyCut, moveCut, spanMessages } from "../../extensions/context/compaction/cut.ts";
 
 type Msg = { role: string; content?: unknown; stopReason?: string };
 const msg = (id: string, role: string, extra: Partial<Msg> = {}): CutEntry & { message: Msg } => ({
@@ -131,5 +131,19 @@ describe("claudeCodeCut", () => {
 		expect(moved.preparation.messagesToSummarize.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
 		const atReply = { ...prep, firstKeptEntryId: "a2" };
 		expect(claudeCodeCut(entries, atReply, toMessages)).toEqual({ preparation: atReply, firstKeptEntryId: "a2" });
+	});
+});
+
+describe("keepsMessages", () => {
+	it("is true when the entries from the first kept one project to a message", () => {
+		const entries = [msg("u1", "user"), msg("a1", "assistant"), { id: "m1", type: "model_change" }];
+		expect(keepsMessages(entries, "a1", toMessages)).toBe(true);
+	});
+
+	it("is false when nothing from the first kept entry on reaches the context", () => {
+		const entries = [msg("u1", "user"), msg("a1", "assistant"), { id: "m1", type: "model_change" }, { id: "e1", type: "context_edit", targetId: "a1", replacement: null }];
+		expect(keepsMessages(entries, "m1", toMessages)).toBe(false);
+		expect(keepsMessages(entries, "a1", toMessages)).toBe(false);
+		expect(keepsMessages(entries, "gone", toMessages)).toBe(false);
 	});
 });

@@ -144,3 +144,33 @@ describe("compaction fallback reporting", () => {
 		expect(notify.mock.calls[0][0]).toContain("Connection closed");
 	});
 });
+
+/** What the hook told the profile about the kept tail, read from either profile's rendering of the summary. */
+function recentKeptOf(summary: string | undefined): string | undefined {
+	if (!summary) return undefined;
+	if (summary.includes('"recentKept":"unseen"') || summary.includes("written without seeing them")) return "unseen";
+	if (summary.includes('"recentKept":"seen"') || summary.includes("kept verbatim.")) return "seen";
+	return undefined;
+}
+
+describe("compaction kept-tail note", () => {
+	it("says the summarizer did not see the kept reply when the request was built without it", async () => {
+		const { fake, ctx, event } = setup();
+		const result = await fake.fireOne<{ compaction: { summary: string } }>("session_before_compact", event, ctx);
+		expect(recentKeptOf(result?.compaction.summary)).toBe("unseen");
+	});
+
+	it("says the summarizer saw the kept reply only when the replay sent it", async () => {
+		const sent = setup();
+		await sent.fake.fire("context", { messages: sent.messages }, sent.ctx);
+		const seen = await sent.fake.fireOne<{ compaction: { summary: string } }>("session_before_compact", sent.event, sent.ctx);
+		expect(JSON.stringify(complete.mock.calls.at(-1)?.[1])).toContain("Current session reply");
+		expect(recentKeptOf(seen?.compaction.summary)).toBe("seen");
+
+		const missing = setup();
+		await missing.fake.fire("context", { messages: [missing.messages[0]] }, missing.ctx);
+		const unseen = await missing.fake.fireOne<{ compaction: { summary: string } }>("session_before_compact", missing.event, missing.ctx);
+		expect(JSON.stringify(complete.mock.calls.at(-1)?.[1])).not.toContain("Current session reply");
+		expect(recentKeptOf(unseen?.compaction.summary)).toBe("unseen");
+	});
+});

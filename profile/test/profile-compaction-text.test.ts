@@ -81,19 +81,30 @@ describe("buildCompactionInstruction", () => {
 });
 
 describe("continuationSummary", () => {
-	it("prefixes the stored summary with the continuation preamble", () => {
-		expect(continuationSummary("1. Primary Request: x")).toBe(
-			"This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n1. Primary Request: x",
+	const preamble =
+		"This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.";
+	const transcript =
+		"If you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: /home/u/.pi/agent/sessions/--proj--/abc.jsonl";
+	const resume =
+		'Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, do not preface with "I\'ll continue" or similar. Pick up the last task as if the break never happened.';
+	const kept = "The messages after this summary are the most recent messages from before compaction, kept verbatim.";
+	const unseen = " The summary was written without seeing them, so something it says has not happened yet may already have happened in them.";
+
+	it("renders every part in order when all are present", () => {
+		expect(continuationSummary({ summary: "1. Primary Request: x\n\n\n\n2. Key: y\n", transcriptPath: "/home/u/.pi/agent/sessions/--proj--/abc.jsonl", recentKept: "unseen" })).toBe(
+			`${preamble}\n\nSummary:\n1. Primary Request: x\n\n2. Key: y\n\n${transcript}\n${resume}\n\n${kept}${unseen}`,
 		);
 	});
 
-	it("points at the full transcript with a do-not-read-whole warning", () => {
-		const text = continuationSummary("body", "/home/u/.pi/agent/sessions/--proj--/abc.jsonl");
-		expect(text).toContain("full transcript of the summarized conversation is at /home/u/.pi/agent/sessions/--proj--/abc.jsonl");
-		expect(text).toContain("NEVER read it whole");
-		expect(text).toContain("grep");
+	it("drops the transcript line when there is no session file, and the kept note when nothing is kept", () => {
 		// --no-session runs have no file; the pointer line is dropped, not empty.
-		expect(continuationSummary("body")).not.toContain("transcript");
+		expect(continuationSummary({ summary: "body" })).toBe(`${preamble}\n\nSummary:\nbody\n${resume}`);
+	});
+
+	it("says the summary did not see the kept messages only when it did not", () => {
+		const seen = continuationSummary({ summary: "body", recentKept: "seen" });
+		expect(seen.endsWith(`\n\n${kept}`)).toBe(true);
+		expect(seen).not.toContain(unseen.trim());
 	});
 });
 
