@@ -71,7 +71,8 @@ the `explore` agent". What happens next:
   reaches a running agent live, or resumes a finished one from its saved
   session. In a `-p` or `--mode json` run, a resumed agent's turn runs to
   completion and the reply is returned inline. `list_agents` lists the
-  session's agents and their status.
+  session's agents and their status. It also lists other sessions on your
+  machine; see [Peer messaging](peer-messaging.md).
 
 Two options change how a subagent runs:
 

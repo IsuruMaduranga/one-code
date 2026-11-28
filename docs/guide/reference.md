@@ -140,13 +140,14 @@ Rebind keys in pi's keybindings file; see pi's documentation.
 
 ## Command-line flags
 
-`onecode` forwards every flag to pi except `--version` and `doctor`. On the
+`onecode` forwards every flag to pi except `--version`, `doctor`, and `peers`. On the
 extension install, use `pi` in place of `onecode`.
 
 | Flag | What it does |
 |---|---|
 | `onecode --version`, `-v` | Print the app version and the pi version inside it. |
 | `onecode doctor` | Print the setup report without starting a session. Exit 1 when no provider is ready. |
+| `onecode peers list \| send \| ask \| wait` | Message a running session from a shell. Ships after 0.9.0. See [Peer messaging](peer-messaging.md#the-onecode-peers-command). |
 | `-p "…"`, `--print` | Run one prompt and exit. |
 | `--mode json` | Emit JSON events for scripting. |
 | `--mode rpc` | Speak pi's RPC protocol over stdin and stdout. |
