@@ -92,6 +92,23 @@ describe("the instructions extension's git snapshot", () => {
 		expect(carries("start")).toBe(false);
 	});
 
+	it("asks git for the email once per directory in a process: a later session start reads the first answer", async () => {
+		vi.unstubAllEnvs();
+		stubHome(dir);
+		vi.stubEnv("CLAUDE_CONFIG_DIR", join(dir, ".claude"));
+		execFileSync("git", ["config", "user.email", "first@example.invalid"], { cwd: dir });
+		const email = vi.spyOn(contextWords(), "email");
+		const fake = createFakePi();
+		instructionsExtension(fake.pi as never);
+		const ctx = createFakeCtx({ cwd: dir, sessionManager: { getBranch: () => [] } });
+		await fake.fireOne("session_start", {}, ctx);
+		await fake.fireOne("turn_start", {}, ctx);
+		execFileSync("git", ["config", "user.email", "second@example.invalid"], { cwd: dir });
+		await fake.fireOne("session_start", { reason: "new" }, ctx);
+		await fake.fireOne("turn_start", {}, ctx);
+		expect(email.mock.calls.map((call) => call[0].email)).toEqual(["first@example.invalid", "first@example.invalid"]);
+	});
+
 	it("drops a snapshot that returns after its session ended", async () => {
 		const fake = createFakePi();
 		const texts: Array<{ key?: string; text?: string }> = [];

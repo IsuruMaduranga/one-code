@@ -23,6 +23,7 @@
 
 import { brand, brandedId } from "../../lib/profile/brand.mjs";
 import { feature } from "../../lib/profile/feature.ts";
+import { processState } from "../../lib/profile/process-state.ts";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import os from "node:os";
@@ -54,8 +55,18 @@ const PRODUCT_REMINDER_KEY = `${brand.idPrefix}-context`;
 const CONTEXT_REMINDER_KEY = "instructions-context";
 const DATE_REMINDER_KEY = "instructions-date";
 
-/** The account email Claude Code stamps as `# userEmail`. git config is our proxy. */
+/**
+ * The account email Claude Code stamps as `# userEmail`. git config is our
+ * proxy. Asked once per directory for the life of the process: every session
+ * start, compaction and child session wants it, and the lookup blocks.
+ */
 function resolveEmail(cwd: string): string | null {
+	const known = processState("instructions:email", () => new Map<string, string | null>());
+	if (!known.has(cwd)) known.set(cwd, lookUpEmail(cwd));
+	return known.get(cwd) ?? null;
+}
+
+function lookUpEmail(cwd: string): string | null {
 	try {
 		const email = execFileSync("git", [...HARNESS_GIT_CONFIG, "config", "user.email"], { cwd, encoding: "utf8" }).trim();
 		if (email) return email;
