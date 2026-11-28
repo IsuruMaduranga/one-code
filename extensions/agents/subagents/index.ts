@@ -282,6 +282,26 @@ function residentPending(resident: Resident): boolean {
 	return !resident.handle.exited() && (resident.handle.busy() || resident.turnHandlers.length > 0 || resident.reviewing > 0);
 }
 
+/**
+ * The flags more than one part of the extension reads or sets during a
+ * session. One object, so a part that lives in another module sees the
+ * others' writes.
+ */
+interface SharedFlags {
+	/**
+	 * The session's permission mode as the permissions extension last announced
+	 * it; auto (the shipped default) until the first announcement. It picks the
+	 * hand-back's shape (notifyHandBack).
+	 */
+	permissionMode: string;
+	/** The latest session_start's context; undefined once the session shut down. */
+	lastCtx: ExtensionContext | undefined;
+	/** Set by session_shutdown: nothing launches or notifies after it. */
+	shuttingDown: boolean;
+	/** True between agent_start and agent_settled: a child's mid-run message then lands mid-turn (CC's other opener). */
+	parentBusy: boolean;
+}
+
 /** The three capability blocks subagents owns on message 1. */
 type SubagentBlockKey = "subagent-models" | "subagent-agents" | "subagent-delegation";
 const BLOCK_ORDER: Record<SubagentBlockKey, number> = {
@@ -309,18 +329,13 @@ function subagentsExtension(pi: ExtensionAPI) {
 	 * A launch that started nothing: `refusal` normally, but in an ending session
 	 * a retry cannot help, whichever step failed, so `lines` (what to show) say so.
 	 */
-	const refuseLaunch = (lines: string[], refusal: SubagentRefusal) => refuseCall(shuttingDown ? { kind: "sessionEnding", lines } : refusal);
+	const refuseLaunch = (lines: string[], refusal: SubagentRefusal) => refuseCall(shared.shuttingDown ? { kind: "sessionEnding", lines } : refusal);
 	const requestTier = sessionModelTier(pi);
 	const registry = new RunRegistry();
-	/**
-	 * The session's permission mode as the permissions extension last announced
-	 * it; auto (the shipped default) until the first announcement. It picks the
-	 * hand-back's shape (notifyHandBack).
-	 */
-	let permissionMode = "auto";
+	const shared: SharedFlags = { permissionMode: "auto", lastCtx: undefined, shuttingDown: false, parentBusy: false };
 	pi.events.on(PERMISSION_STATUS_CHANNEL, (data) => {
 		const mode = (data as Partial<PermissionStatus> | undefined)?.mode;
-		if (typeof mode === "string") permissionMode = mode;
+		if (typeof mode === "string") shared.permissionMode = mode;
 	});
 	/**
 	 * Task ids with a blocking child (nested spawn or SendMessage resume) currently
@@ -384,9 +399,8 @@ function subagentsExtension(pi: ExtensionAPI) {
 	 * them all, so the agent's own is dropped (stop-all.ts).
 	 */
 	const stoppedTaskIds = new Map<string, StopKind>();
-	let lastCtx: ExtensionContext | undefined;
 	const shellTasks = trackShellTasks(pi);
-	const panel = new SubagentWidget(liveRuns, () => lastCtx, shellTasks, dockRowsReporter(pi.events, "subagents"));
+	const panel = new SubagentWidget(liveRuns, () => shared.lastCtx, shellTasks, dockRowsReporter(pi.events, "subagents"));
 	// The other strips below the editor (workflow status rows), so the agent view leaves their rows free.
 	const dock = trackDockRows(pi.events);
 
@@ -468,7 +482,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 		// The default may have been that model: recompute and republish the
 		// reminder/banner so the next request already names the replacement.
 		const event = data as ModelUnusableEvent;
-		if (rememberUnusable(event.model) && lastCtx) emitModelStatus(lastCtx, lastCtx.model, event.model);
+		if (rememberUnusable(event.model) && shared.lastCtx) emitModelStatus(shared.lastCtx, shared.lastCtx.model, event.model);
 	});
 
 	// After `enter_worktree` the session works in the worktree, but pi keeps
@@ -495,23 +509,23 @@ function subagentsExtension(pi: ExtensionAPI) {
 			// when headless), through the live ctx so a late one cannot throw.
 			(runName, error) => {
 				const text = `Subagent ${runName ?? "(unnamed)"}: extension error in ${error.event} (${error.extensionPath}): ${error.error}`;
-				const live = liveUiCtx(lastCtx);
+				const live = liveUiCtx(shared.lastCtx);
 				if (live) live.ui.notify(text, "warning");
 				else process.stderr.write(`${text}\n`);
 			},
 			(model, reason) => {
 				if (!rememberUnusable(model)) return;
 				pi.events.emit(MODEL_UNUSABLE_CHANNEL, { model, reason } satisfies ModelUnusableEvent);
-				const live = liveUiCtx(lastCtx);
+				const live = liveUiCtx(shared.lastCtx);
 				live?.ui.notify(`Subagent model ${model} is not usable on this account (${reason}); automatic selection skips it from now on.`, "warning");
-				if (lastCtx) emitModelStatus(lastCtx, lastCtx.model, model);
+				if (shared.lastCtx) emitModelStatus(shared.lastCtx, shared.lastCtx.model, model);
 			},
 			(path, agent) => pi.events.emit(CHILD_WROTE_CHANNEL, { path, ...(agent ? { agent } : {}) } satisfies ChildWrote),
 			() => queryDeferred(pi.events),
 			// The mode a fork's calls are checked in, read live at each of its requests (parent-mode.ts).
-			() => permissionMode,
+			() => shared.permissionMode,
 			// Whether a named agent may take its tier's thinking level: not when the user picked the session's level.
-			() => (lastCtx ? levelOwnership(lastCtx.sessionManager.getBranch()) : { source: "user", launchReleased: false }),
+			() => (shared.lastCtx ? levelOwnership(shared.lastCtx.sessionManager.getBranch()) : { source: "user", launchReleased: false }),
 		).catch((error: unknown) => {
 			runtimePromise = undefined;
 			throw error;
@@ -519,7 +533,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 	/** The runtime, or the startup error as a message a failed run can report. */
 	const runtimeOrError = (ctx: ExtensionContext): Promise<SubagentRuntime | string> =>
 		getRuntime(ctx)
-			.then((runtime) => (shuttingDown ? subagentResultText().runtimeProblem({ kind: "sessionEnded" }) : runtime))
+			.then((runtime) => (shared.shuttingDown ? subagentResultText().runtimeProblem({ kind: "sessionEnded" }) : runtime))
 			.catch((error: unknown) => subagentResultText().runtimeProblem({ kind: "failed", osMessage: error instanceof Error ? error.message : String(error) }));
 
 	// The mcp extension answers a status request synchronously on the bus.
@@ -795,26 +809,24 @@ function subagentsExtension(pi: ExtensionAPI) {
 
 	const emitDelegationSteer = () => publishBlock("subagent-delegation", requestTier() === "tiny" && toolLive("Agent") ? words.delegationSteer : null);
 
-	let shuttingDown = false;
-
 	/** A run that is still working: a live child, or a resident with a turn pending. */
 	const stillRunning = (taskId: string): boolean => {
 		const resident = residents.get(taskId);
 		return (resident !== undefined && residentPending(resident)) || runningIds.has(taskId);
 	};
 	pi.on("agent_start", () => {
-		parentBusy = true;
+		shared.parentBusy = true;
 		return undefined;
 	});
 	pi.on("agent_settled", () => {
-		parentBusy = false;
+		shared.parentBusy = false;
 	});
 
 	pi.on("session_start", (_event, ctx) => {
 		// The account's refusals follow the branch: restore the selection floor
 		// before building the menu, or this process picks the refused model again.
 		for (const model of readStringsState(ctx, REFUSED_MODELS_STATE)) unusableModels.add(model);
-		lastCtx = ctx;
+		shared.lastCtx = ctx;
 		// A replaced session (/clear, /new, /resume) never reaches this instance
 		// with the old one's agents: pi emits `session_shutdown` (reason "new" /
 		// "resume") to the OLD extension instance, which stops every agent below,
@@ -836,7 +848,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 	// same refresh `/subagent` itself performs after its own write.
 	pi.events.on(SUBAGENT_DEFAULT_CHANGED_CHANNEL, () => {
 		autoDefaultCache = undefined;
-		const live = liveUiCtx(lastCtx);
+		const live = liveUiCtx(shared.lastCtx);
 		if (live) emitModelStatus(live);
 	});
 	/**
@@ -896,11 +908,11 @@ function subagentsExtension(pi: ExtensionAPI) {
 		// before the ctx goes stale (a timer painting on the dead ctx took the
 		// whole process down — SUBAGENT-REVIEW H1); and the exits — including the
 		// worktree cleanups they trigger — get a bounded moment to finish (S14).
-		shuttingDown = true;
+		shared.shuttingDown = true;
 		closeView();
 		const exits = stopAllAgents();
 		panel.dispose();
-		lastCtx = undefined;
+		shared.lastCtx = undefined;
 		await Promise.race([Promise.allSettled(exits), new Promise((resolve) => setTimeout(resolve, 1_500))]);
 	});
 
@@ -1255,7 +1267,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 				if (isKeyRelease(data)) return undefined;
 				const chord = prefix.feed(data);
 				if (chord) return chord;
-				const ctx = lastCtx ?? registerCtx;
+				const ctx = shared.lastCtx ?? registerCtx;
 				// Enter focus: down-arrow while the editor holds real focus. Unlike the
 				// workflow strip we do NOT require the editor to be idle — the whole
 				// point is inspecting agents (and shells) that run while the main turn
@@ -1368,7 +1380,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 	const notifier = createTaskNotifier(pi, { withdrawOnDelivery: true });
 	/** Every subagent notification; silent during shutdown (a teardown kill is not news). */
 	const notify = (customType: string, text: string, details?: Record<string, unknown>) => {
-		if (shuttingDown) return;
+		if (shared.shuttingDown) return;
 		notifier(customType, text, details);
 	};
 
@@ -1382,7 +1394,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 	 */
 	const MESSAGE_TO_MAIN_CAP = 10_000;
 	const bounded = (text: string, id: string, maxBytes: number): string =>
-		persistIfLarge(text, { dir: sessionResultsDir(lastCtx), id, maxBytes });
+		persistIfLarge(text, { dir: sessionResultsDir(shared.lastCtx), id, maxBytes });
 
 	/**
 	 * Route a nested run's SendMessage {to: "main"}: to the CHILD that spawned it
@@ -1404,8 +1416,6 @@ function subagentsExtension(pi: ExtensionAPI) {
 	};
 
 	const boundedMessage = (name: string, message: string) => bounded(message, `message-${name}-${Date.now()}`, MESSAGE_TO_MAIN_CAP);
-	/** True between agent_start and agent_settled: a child's mid-run message then lands mid-turn (CC's other opener). */
-	let parentBusy = false;
 	/**
 	 * A child's mid-run message as CC's `<agent-message>` (no hand-back preamble:
 	 * it is not a report), addressed from the child's task id — the address
@@ -1414,7 +1424,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 	 * parent child).
 	 */
 	const announceAgentMessage = (from: string, name: string, body: string) =>
-		notify("subagent-message", agentMessage({ from, body, midTurn: parentBusy }), { taskId: from, name });
+		notify("subagent-message", agentMessage({ from, body, midTurn: shared.parentBusy }), { taskId: from, name });
 	/** Relay a child's send_message {to: "main"} into this conversation. */
 	const notifyAgentMessage = (from: string, name: string, message: string) => announceAgentMessage(from, name, boundedMessage(name, message));
 
@@ -1516,13 +1526,13 @@ function subagentsExtension(pi: ExtensionAPI) {
 				result,
 				usage: { subagentTokens: opts.outcome.usage.total, toolUses: opts.outcome.toolCalls, durationMs: Date.now() - opts.startedAt },
 			});
-		if (status !== "completed" || record?.agent === FORK_AGENT || permissionMode !== "auto") {
+		if (status !== "completed" || record?.agent === FORK_AGENT || shared.permissionMode !== "auto") {
 			notify("subagent-result", envelope(withReview(opts.report, warning)), details);
 			return;
 		}
 		// CC's mid-turn form applies to hand-backs too (observed live: a report
 		// landing while the parent works takes the other opener and the hint).
-		notify("subagent-message", agentMessage({ from: opts.from, body: opts.report, handBack: true, warning, midTurn: parentBusy }), details);
+		notify("subagent-message", agentMessage({ from: opts.from, body: opts.report, handBack: true, warning, midTurn: shared.parentBusy }), details);
 		notify("subagent-result", envelope(handBackPointer(opts.from, opts.review !== undefined)), details);
 	};
 
@@ -1725,7 +1735,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 			parameters: nestedAgentParams(words) as never,
 			prepareArguments: prepareAgentArguments as never,
 			async execute(_toolCallId: string, params: unknown, signal?: AbortSignal) {
-				const ctx = lastCtx;
+				const ctx = shared.lastCtx;
 				const p = (params ?? {}) as { subagent_type?: unknown; task?: unknown; prompt?: unknown; name?: unknown; description?: unknown; model?: unknown; thinking?: unknown; isolation?: unknown; action?: unknown };
 				const description = typeof p.description === "string" && p.description.trim() ? p.description.trim() : undefined;
 				const agentName = typeof p.subagent_type === "string" ? p.subagent_type : "";
@@ -2014,7 +2024,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 			return { launched: false, line };
 		};
 		const ended = () => failed(launchLine({ kind: "sessionEnded", name: p.record.name }));
-		if (shuttingDown) return ended();
+		if (shared.shuttingDown) return ended();
 		if (toolCallId) mainCallFor.set(p.record.taskId, toolCallId);
 		// Captured as a string: onExit runs from a `.finally` long after this
 		// turn's ctx may be stale (review S5). The entered worktree, if any.
@@ -2028,7 +2038,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 			}
 			// Shutdown can begin while git creates the worktree: build no child
 			// after its sweep, and remove the worktree within its grace.
-			if (shuttingDown) {
+			if (shared.shuttingDown) {
 				await cleanupWorktree(parentCwd, worktree);
 				return ended();
 			}
@@ -2198,7 +2208,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 		resident.handle = handle;
 		// Construction can finish after shutdown's stop-all sweep. The handle
 		// was not registered then, so dispose it before sending any task now.
-		if (shuttingDown) {
+		if (shared.shuttingDown) {
 			await handle.kill();
 			return ended();
 		}
@@ -2279,12 +2289,12 @@ function subagentsExtension(pi: ExtensionAPI) {
 			forgetRuns([prepared]);
 			return { error: `Cannot fork: ${runtime}` };
 		}
-		if (shuttingDown) {
+		if (shared.shuttingDown) {
 			forgetRuns([prepared]);
 			return { error: "The session ended before the fork started." };
 		}
 		const { launched, line } = await launchResident(prepared, ctx, runtime, { sessionFile, forkMessages: request.messages });
-		if (shuttingDown) {
+		if (shared.shuttingDown) {
 			void stopAgent(taskId);
 			return { error: "The session ended before the fork started." };
 		}
