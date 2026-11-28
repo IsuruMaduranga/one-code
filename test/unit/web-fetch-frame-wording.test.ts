@@ -5,7 +5,7 @@
  * Claude Code frames them, with One Code's tool name.
  */
 import { describe, expect, it, vi } from "vitest";
-import { FRAME_BUDGET, mediaType, pageFrame, SUMMARY_CHARS, SUMMARY_READS, statusReason } from "../../extensions/tools/web-fetch/frame.ts";
+import { agentStopResult, FRAME_BUDGET, mediaType, pageFrame, SUMMARY_CHARS, SUMMARY_READS, statusReason } from "../../extensions/tools/web-fetch/frame.ts";
 import { escapeFetchedContent } from "../../extensions/tools/web-fetch/page-content.ts";
 import { webFetchResultText } from "../../extensions/tools/web-fetch/text.ts";
 
@@ -127,16 +127,16 @@ describe("the summary's input", () => {
 
 describe("the web-fetch agent's other answers", () => {
 	it("reports a redirect to another host without following it", () => {
-		expect(words.agentRedirect({ originalUrl: "https://httpbin.org/redirect-to?url=https%3A%2F%2Fexample.org%2F", redirectUrl: "https://example.org/", status: 302, reason: statusReason(302) })).toBe(
+		expect(agentStopResult(words, { kind: "redirect", originalUrl: "https://httpbin.org/redirect-to?url=https%3A%2F%2Fexample.org%2F", redirectUrl: "https://example.org/", status: 302 }).text).toBe(
 			"REDIRECT DETECTED: The URL redirects to a location that was not fetched automatically.\n\n    Original URL: https://httpbin.org/redirect-to?url=https%3A%2F%2Fexample.org%2F\n    Redirect URL (from the server's Location header — server-supplied, not verified): https://example.org/\n    Status: 302 Found",
 		);
 	});
 
 	it("reports an HTTP error status, with its Retry-After when the server sent one", () => {
-		expect(words.agentHttpStatus({ status: 404, reason: statusReason(404) })).toBe(
+		expect(agentStopResult(words, { kind: "httpStatus", status: 404 })).toEqual({ reason: "Not Found", text:
 			"The server returned HTTP 404 Not Found.\n\nThe response body was not retrieved. If this URL requires authentication, use an authenticated tool (e.g. `gh` for GitHub, or an MCP-provided fetch tool) instead of web_fetch.",
-		);
-		expect(words.agentHttpStatus({ status: 503, reason: statusReason(503), retryAfter: "120" }).split("\n").slice(0, 2)).toEqual(["The server returned HTTP 503 Service Unavailable.", "Retry-After: 120"]);
+		});
+		expect(agentStopResult(words, { kind: "httpStatus", status: 503, retryAfter: "120" }).text.split("\n").slice(0, 2)).toEqual(["The server returned HTTP 503 Service Unavailable.", "Retry-After: 120"]);
 	});
 
 	it("names a status's reason phrase and a response's media type", () => {

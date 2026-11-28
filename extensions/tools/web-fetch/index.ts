@@ -46,7 +46,7 @@ import type { FetchAnswer, ReaderFailure, WebFetchText } from "./text.ts";
 import { webFetchResultText } from "./text.ts";
 import { nativeWebResultText } from "../../lib/request/native-web-text.ts";
 import { WEB_FETCH_AGENT, webFetchAgentInForce } from "../../lib/agents/web-fetch-agent.ts";
-import { mediaType, pageFrame, statusReason } from "./frame.ts";
+import { agentStopResult, mediaType, pageFrame } from "./frame.ts";
 import { isPreapprovedUrl } from "./preapproved.ts";
 
 const DEFAULT_MAX_CHARS = 30_000;
@@ -410,7 +410,7 @@ function webFetchExtension(pi: ExtensionAPI) {
 				// and what to try next.
 				if (error instanceof CrossHostRedirect) {
 					const redirect = agentFrame
-						? webFetchResultText(view.live).agentRedirect({ originalUrl: target, redirectUrl: error.redirectUrl, status: error.status, reason: statusReason(error.status) })
+						? agentStopResult(webFetchResultText(view.live), { kind: "redirect", originalUrl: target, redirectUrl: error.redirectUrl, status: error.status }).text
 						: webFetchResultText(view.live).redirect({ originalUrl: target, redirectUrl: error.redirectUrl, status: error.status, prompt: params.prompt });
 					return { content: [{ type: "text", text: redirect }], details: { url: target, status: error.status, ...shownLine(`Redirected to ${error.redirectUrl} (${error.status})`) } };
 				}
@@ -420,9 +420,10 @@ function webFetchExtension(pi: ExtensionAPI) {
 				// Inside the web-fetch agent an HTTP error status is an answer about the page, not a failed call.
 				if (agentFrame && error instanceof WebFetchFailure && error.failure.kind === "httpStatus") {
 					const { status, retryAfter } = error.failure;
+					const stop = agentStopResult(webFetchResultText(view.live), { kind: "httpStatus", status, retryAfter });
 					return {
-						content: [{ type: "text", text: webFetchResultText(view.live).agentHttpStatus({ status, reason: statusReason(status), retryAfter }) }],
-						details: { url: target, status, statusText: statusReason(status), ...shownLine(`HTTP ${status} ${statusReason(status)}`) },
+						content: [{ type: "text", text: stop.text }],
+						details: { url: target, status, statusText: stop.reason, ...shownLine(`HTTP ${status} ${stop.reason}`) },
 					};
 				}
 				const failure =

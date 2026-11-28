@@ -15,7 +15,7 @@
 
 import { STATUS_CODES } from "node:http";
 import { escapeFetchedContent } from "./page-content.ts";
-import type { FrameFacts } from "./text.ts";
+import type { FrameFacts, WebFetchResultText } from "./text.ts";
 
 /** The frame's room: a 50,000-character result less 2,000 for the "Fetched" line and the notes. */
 export const FRAME_BUDGET = 48_000;
@@ -27,6 +27,19 @@ export const SUMMARY_READS = 100_000;
 /** The reason phrase of an HTTP status, as the frame names it. */
 export function statusReason(status: number): string {
 	return STATUS_CODES[status] ?? "Unknown";
+}
+
+/** A fetch inside the web-fetch agent that stopped short of a page: an answer about the page, not a failed call. */
+export type AgentStop = { kind: "redirect"; originalUrl: string; redirectUrl: string; status: number } | { kind: "httpStatus"; status: number; retryAfter?: string };
+
+/** The web-fetch agent's result text for a stop, and the status's reason phrase it names. */
+export function agentStopResult(words: Pick<WebFetchResultText, "agentRedirect" | "agentHttpStatus">, stop: AgentStop): { text: string; reason: string } {
+	const reason = statusReason(stop.status);
+	const text =
+		stop.kind === "redirect"
+			? words.agentRedirect({ originalUrl: stop.originalUrl, redirectUrl: stop.redirectUrl, status: stop.status, reason })
+			: words.agentHttpStatus({ status: stop.status, reason, retryAfter: stop.retryAfter });
+	return { text, reason };
 }
 
 /** A response's media type without its parameters (`text/html; charset=utf-8` is `text/html`). */
