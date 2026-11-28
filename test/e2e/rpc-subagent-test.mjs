@@ -201,9 +201,11 @@ child.stdout.on("data", (chunk) => {
 		} else if (event.type === "message_end" && event.message?.role === "custom") {
 			// A report rides the task notification's <result> (its summary can
 			// quote the task), or, in auto mode, an agent message ahead of it.
-			const text = (event.message.content ?? []).map((block) => block.text ?? "").join("\n");
-			if (event.message.customType === "subagent-result") handedBack += `${text.split("<result>")[1] ?? ""}\n`;
-			else if (event.message.customType === "subagent-message") handedBack += `${text}\n`;
+			// Other extensions' custom messages can carry a plain string.
+			const { content, customType } = event.message;
+			const text = Array.isArray(content) ? content.map((block) => block.text ?? "").join("\n") : String(content ?? "");
+			if (customType === "subagent-result") handedBack += `${text.split("<result>")[1] ?? ""}\n`;
+			else if (customType === "subagent-message") handedBack += `${text}\n`;
 		}
 	}
 	noteMarkers();
@@ -224,27 +226,28 @@ const waitFor = (needle, ms, label) =>
 let reqN = 0;
 // Send a prompt and resolve when THIS turn settles (the next agent_settled). Rejects
 // on timeout so a wedged turn fails its own scenario rather than the whole run.
-const promptTurn = async (message, ms, label) => {
-	await whenIdle();
-	return new Promise((resolve, reject) => {
-		const before = turnEnds;
+const promptTurn = (message, ms, label) =>
+	new Promise((resolve, reject) => {
+		// The limit covers the wait for idle too: a wedged notification turn fails this scenario, not the run.
 		const to = setTimeout(() => reject(new Error(`turn did not settle${label ? ` (${label})` : ""}`)), ms);
 		const id = `req-${++reqN}`;
 		refusals.set(id, (error) => {
 			clearTimeout(to);
 			reject(error);
 		});
-		turnWaiters.push(function settle() {
-			if (turnEnds <= before) {
-				turnWaiters.push(settle); // an earlier turn's end; keep waiting for ours
-				return;
-			}
-			clearTimeout(to);
-			resolve();
+		void whenIdle().then(() => {
+			const before = turnEnds;
+			turnWaiters.push(function settle() {
+				if (turnEnds <= before) {
+					turnWaiters.push(settle); // an earlier turn's end; keep waiting for ours
+					return;
+				}
+				clearTimeout(to);
+				resolve();
+			});
+			send({ id, type: "prompt", message });
 		});
-		send({ id, type: "prompt", message });
 	});
-};
 
 // ---------------------------------------------------------------------------
 // Scenario
