@@ -41,4 +41,18 @@ describe("deferring like the parent", () => {
 		expect(listing).toContain("mcp__fixture__lookup");
 		expect(listing).not.toContain("cron_create");
 	});
+
+	it("defers the shared MCP resource tools in the child as the parent defers them", () => {
+		// They reach a child with the MCP tools, and their names carry no mcp__ prefix.
+		const resourceTools = ["list_mcp_resources", "read_mcp_resource", "read_mcp_resource_dir"];
+		const child = makeToolSearchFakePi(["read", ...resourceTools]);
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		toolSearchExtension(child.pi as any);
+		for (const name of resourceTools) child.allTools.push({ name, description: name });
+		deferLikeParentExtension(resourceTools.map((name) => ({ name, keywords: ["mcp", "resource"] })), injectedByParent([]))(child.pi);
+		child.pi.fire("session_start", {});
+		expect(child.activeTools()).toEqual(["read"]);
+		const listing = child.reminders.filter((r) => r.key === "deferred-tools").at(-1)?.text ?? "";
+		for (const name of resourceTools) expect(listing).toContain(name);
+	});
 });
