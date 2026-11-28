@@ -215,10 +215,11 @@ function renameToClaim(inbox: string, name: string): string | undefined {
 }
 
 /**
- * Delete a claim; false when it is gone. On Windows a rename follows the open
- * file, so two readers can both rename one waiting file and the later rename
- * moves the earlier reader's claim away. The delete settles it: only the
- * reader whose claim name still exists has the message.
+ * Delete a claim; false when it is gone. On Windows two readers can both
+ * rename one waiting file, and the later rename moves the earlier reader's
+ * claim away, so a reader keeps the message only when its own claim name
+ * still exists to delete. This narrows the race there and does not close it:
+ * two readers of one inbox can still, rarely, both keep a message on Windows.
  */
 function removeClaim(claimed: string): boolean {
 	try {
