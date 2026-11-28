@@ -48,7 +48,7 @@
 
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { type CatalogSources, loadCatalogSources, MODELS_DEV_PROVIDER, type ModelsDevModel, type OpenRouterModel } from "./model-catalog-data.ts";
-import { BUILTIN_PROVIDER_POLICIES, baseModelId, catalogProviderOf, DAY_MS, isExperimentalBuild, isKnownProvider, isMovingAlias, modelIdentity, stripSnapshotDate, vendorProfile } from "./model-policy.ts";
+import { BUILTIN_PROVIDER_POLICIES, baseModelId, catalogProviderOf, DAY_MS, isDomainBuild, isExperimentalBuild, isKnownProvider, isMovingAlias, modelIdentity, stripSnapshotDate, vendorProfile } from "./model-policy.ts";
 import { productStateDir } from "../profile/paths.ts";
 
 export const TINY_PARAMS = 40e9;
@@ -411,8 +411,9 @@ function placeVendor(list: Draft[]): void {
 
 	// Supersession (rule 5): every qualifying successor, newest first; selection
 	// skips the model only where one is served. A moving alias names some other
-	// model, and a dated snapshot is the model it dates.
-	const successors = live.filter((draft) => !draft.legacy && !isMovingAlias(draft.rest)).sort((a, b) => b.released! - a.released!);
+	// model, a dated snapshot is the model it dates, and a build for one field
+	// sits beside the general model, not after it.
+	const successors = live.filter((draft) => !draft.legacy && !isMovingAlias(draft.rest) && !isDomainBuild(draft.rest)).sort((a, b) => b.released! - a.released!);
 	for (const draft of list) {
 		if (draft.released === undefined || draft.price === undefined) continue;
 		draft.successors = successors
@@ -448,6 +449,7 @@ export function autoSelectSkipReason(model: CatalogModel, served: ReadonlySet<st
 	if (!model.tools) return "cannot call tools";
 	if (model.nonTextOutput) return "not a text model";
 	if (isExperimentalBuild(model.id)) return "an experimental build";
+	if (isDomainBuild(model.id)) return "a build for one field";
 	return undefined;
 }
 

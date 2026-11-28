@@ -2,7 +2,7 @@ import { envName } from "../../extensions/lib/profile/brand.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { classifierCandidates, describeCandidate, isModelUnavailableError, isSilentFallback } from "../../extensions/lib/models/classifier-model.ts";
 import { CLASSIFIER_CALL_TOKENS, classifierCallCost } from "../../extensions/lib/models/model-policy.ts";
-import { intrinsicTier } from "../../extensions/lib/models/model-tier.ts";
+import { intrinsicTier, isAutoSelectable, servedCatalogIds } from "../../extensions/lib/models/model-tier.ts";
 import { type FixtureModel, pinCatalog } from "./catalog-fixture.ts";
 
 /** Minimal structural stand-in; selection consults provider/id/cost/contextWindow. */
@@ -195,6 +195,18 @@ describe("classifierCandidates: containment, tier and context floors", () => {
 		const experimental = model("openai", "gpt-x-medium-exp", 4.5, 200_000);
 		expect(intrinsicTier(experimental)).toBe("workhorse");
 		expect(pickFull([session, experimental], session).candidates).toEqual([{ model: session, source: "session" }]);
+	});
+
+	it("never screens with a build for one field, and keeps the general model it is built from", () => {
+		// Same price and a later date: without the rule it would replace the general model.
+		pinCatalog([...LINEUP, { id: "openai/gpt-x-medium-healthcare", released: "2026-09-20", price: [5, 20] }]);
+		const session = model("openai", "gpt-x-large", 10, 200_000);
+		const medium = model("openai", "gpt-x-medium", 5, 200_000);
+		const healthcare = model("openai", "gpt-x-medium-healthcare", 5, 200_000);
+		const served = servedCatalogIds([session, medium, healthcare]);
+		expect(isAutoSelectable(healthcare, served)).toBe(false);
+		expect(isAutoSelectable(medium, served)).toBe(true);
+		expect(pickFull([session, medium, healthcare], session).candidates.map((candidate) => candidate.model.id)).not.toContain("gpt-x-medium-healthcare");
 	});
 
 	it("never screens with a moving -latest alias", () => {
