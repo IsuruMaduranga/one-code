@@ -147,7 +147,8 @@ export async function runPeersCli(args: readonly string[], options: PeersCliOpti
 		try {
 			return sendPeerMessage(dir, { from: own.name, to: peerName(positional[0]), text: body, ...(replyId ? { replyId } : {}) }, clock);
 		} catch (error) {
-			if (error instanceof PeerSendError) return fail(sendFailure(error.failure, command));
+			// The names to try instead never include the caller's own record.
+			if (error instanceof PeerSendError) return fail(sendFailure(error.failure.kind === "notLive" ? { ...error.failure, live: error.failure.live.filter((name) => name !== own.name) } : error.failure, command));
 			throw error;
 		}
 	};

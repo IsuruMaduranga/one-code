@@ -85,7 +85,9 @@ describe("list, send and wait", () => {
 	it("refuses with the reason: nobody of that name, a bad label, a session's name as a label, a bad option", async () => {
 		const a = session();
 		a.stop();
-		expect(await cli(["send", "nobody", "hi"])).toMatchObject({ code: EXIT.refused, err: 'No running session is named "nobody". Running: peer:alpha-a1, peer:cli.\n' });
+		// The caller's own label or record is never offered as a name to try.
+		expect(await cli(["send", "nobody", "hi"])).toMatchObject({ code: EXIT.refused, err: 'No running session is named "nobody". Running: peer:alpha-a1.\n' });
+		expect(await cli(["ask", "nobody", "hi", "--from", "claude"])).toMatchObject({ code: EXIT.refused, err: 'No running session is named "nobody". Running: peer:alpha-a1, peer:cli.\n' });
 		expect((await cli(["send", "alpha-a1", "hi", "--from", "../x"])).err).toContain("cannot be a label");
 		expect((await cli(["wait", "--as", "alpha-a1"])).err).toContain("is the name of a running session");
 		expect((await cli(["wait"])).err).toContain("wait needs --as <label>");
