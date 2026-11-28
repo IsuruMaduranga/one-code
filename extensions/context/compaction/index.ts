@@ -61,8 +61,8 @@ import { PRECOMPACT_INSTRUCTIONS_CHANNEL, type PreCompactInstructions } from "..
 import { looksLikeAnthropicRequest } from "../../lib/request/anthropic-payload.ts";
 import { forcedReasoningLevel } from "../../lib/models/model-policy.ts";
 import { captureRequest, extendPayload, LAST_REQUEST_CHANNEL, LastExchange, lastCovered, type RequestCapture, replayOutputCap } from "../../lib/side-calls/request-replay.ts";
-import { withoutSystemMessages } from "../../lib/side-calls/side-call.ts";
-import { cacheSideCallConversation, SIDE_CALL_CACHE_APIS } from "../../lib/side-calls/side-call-cache.ts";
+import { answerText, withoutSystemMessages } from "../../lib/side-calls/side-call.ts";
+import { CONVERSATION_CACHE_PLACEMENT } from "../../lib/side-calls/side-call-cache.ts";
 import { followCoveredMessages } from "./covered-messages.ts";
 import { LEDGER_SENT_CHANNEL, type LedgerSent } from "../../lib/request/ledger/plan.ts";
 import { claudeCodeCut, type CutEntry, doomedMessages, keepsMessages } from "./cut.ts";
@@ -210,14 +210,6 @@ function compactionExtension(pi: ExtensionAPI) {
 			// The parameters of the instruction the request ends with; a retry rebuilds it with `retry` set.
 			const instructionParams = { reason: event.reason, customInstructions: event.customInstructions, keptTail: replaying ? replayed?.keptTail : undefined };
 			const request = replaying ? replay : standaloneRequest(model, preparation, words.instruction(instructionParams), maxTokens, words);
-			// A replay goes out as the session's own last request body with the
-			// reply and the instruction appended, so it reads the cache that request
-			// wrote: rebuilt from `request`, the tools array (tool-search reshapes it
-			// on the wire) never matched on first-party Claude (measured on Sonnet 5:
-			// 0 read, 65k written). `request` still sizes the call (fit.ts), and
-			// pi-ai converts only the tail. No capture for this model, or too little
-			// room left under the captured cap: `request` as is.
-
 			// When context-management (clear_thinking) is active for this session,
 			// the agent loop's cached message prefix has old thinking blocks cleared
 			// and every request carries the context-management beta. A side call
@@ -235,10 +227,15 @@ function compactionExtension(pi: ExtensionAPI) {
 			const clearThinking = clearThinkingEnabled(knobValue("CLEAR_THINKING"), cmModel);
 			const headers = sessionRequestHeaders(cmModel);
 
-			// One timeout covers the first call and its retry.
-			const timeout = AbortSignal.timeout(COMPACTION_TIMEOUT_MS);
-			/** One summarizer call. A retry differs from the first call only in its last message, so it reads the same cache. */
+			/** One summarizer call, with its own timeout. A retry differs from the first call only in its last message, so it reads the same cache. */
 			const summarize = (call: Context) => {
+				// A replay goes out as the session's own last request body with the
+				// reply and the instruction appended, so it reads the cache that request
+				// wrote: rebuilt from `call`, the tools array (tool-search reshapes it
+				// on the wire) never matched on first-party Claude (measured on Sonnet 5:
+				// 0 read, 65k written). `call` still sizes the request (fit.ts), and
+				// pi-ai converts only the tail. No capture for this model, or too little
+				// room left under the captured cap: `call` as is.
 				const plan = replaying && wire ? wirePlan(wire, call, maxTokens) : undefined;
 				// A replay sends the captured body (which already carries the
 				// clear_thinking edit) with the tail pi-ai just built appended.
@@ -248,23 +245,20 @@ function compactionExtension(pi: ExtensionAPI) {
 				// matching the session's requests (see the header note above), only
 				// on Anthropic requests that carry thinking, exactly as the
 				// context-management extension gates it.
-				let onPayload: ((payload: unknown) => unknown) | undefined;
-				if (plan) {
-					onPayload = (payload) => extendPayload(plan.capture, payload as Record<string, unknown>, plan.maxTokens);
-				} else {
-					onPayload = (payload) => {
-						if (SIDE_CALL_CACHE_APIS.has(model.api)) cacheSideCallConversation(payload);
-						return clearThinking &&
-							looksLikeAnthropicRequest(payload) &&
-							clearThinkingApplies(payload as Record<string, unknown>, cmModel.compat?.forceAdaptiveThinking === true)
-							? withClearThinking(payload as Record<string, unknown>)
-							: payload;
-					};
-				}
+				const onPayload = plan
+					? (payload: unknown) => extendPayload(plan.capture, payload as Record<string, unknown>, plan.maxTokens)
+					: (payload: unknown) => {
+							if (CONVERSATION_CACHE_PLACEMENT.apis.has(model.api)) CONVERSATION_CACHE_PLACEMENT.place(payload);
+							return clearThinking &&
+								looksLikeAnthropicRequest(payload) &&
+								clearThinkingApplies(payload as Record<string, unknown>, cmModel.compat?.forceAdaptiveThinking === true)
+								? withClearThinking(payload as Record<string, unknown>)
+								: payload;
+						};
 				const callContext: Context = plan ? { systemPrompt: "", messages: plan.tail, tools: [] } : call;
 				return completeThreadless(ctx.modelRegistry, model, callContext, {
 					headers,
-					signal: AbortSignal.any([event.signal, timeout]),
+					signal: AbortSignal.any([event.signal, AbortSignal.timeout(COMPACTION_TIMEOUT_MS)]),
 					maxTokens: plan?.maxTokens ?? maxTokens,
 					// The session id is the prompt-cache key / routing affinity on the
 					// providers that use one (openai-codex prompt_cache_key, session
@@ -288,34 +282,26 @@ function compactionExtension(pi: ExtensionAPI) {
 					onPayload,
 				});
 			};
-			// A failed or capped stream can carry partial text. Never replace the
-			// conversation with that incomplete checkpoint; let pi retry its summary.
-			const stopped = (r: Awaited<ReturnType<typeof summarize>>) => r.stopReason === "error" || r.stopReason === "aborted" || r.stopReason === "length";
-			// A credential refusal carries its cause (completeThreadless).
-			const stoppedFallback = (r: Awaited<ReturnType<typeof summarize>>) =>
-				event.signal.aborted ? undefined : fallBack(r.credentialError ? { kind: "credentials", detail: r.credentialError } : replyFallback(r, COMPACTION_TIMEOUT_MS));
-			const summaryOf = (r: Awaited<ReturnType<typeof summarize>>) =>
-				extractSummary(
-					r.content
-						.filter((block): block is { type: "text"; text: string } => block.type === "text")
-						.map((block) => block.text)
-						.join("\n"),
-				);
-
-			let result = await summarize(request);
-			if (stopped(result)) return stoppedFallback(result);
-			let summary = summaryOf(result);
-			if (!summary) {
-				// No <summary> block: a small model can answer the newest message
-				// instead of summarizing. Ask once more, with the instruction saying
-				// that message is conversation to summarize; a second miss leaves
-				// the compaction to pi.
-				const retryInstruction = instructionMessage(words.instruction({ ...instructionParams, retry: true }));
-				result = await summarize({ ...request, messages: [...request.messages.slice(0, -1), retryInstruction] });
-				if (stopped(result)) return stoppedFallback(result);
-				summary = summaryOf(result);
-				if (!summary) return fallBack({ kind: "noSummary" });
+			// No <summary> block: a small model can answer the newest message
+			// instead of summarizing. Ask once more, with the instruction saying
+			// that message is conversation to summarize; a second miss leaves the
+			// compaction to pi.
+			let summary: string | undefined;
+			let result: Awaited<ReturnType<typeof summarize>> | undefined;
+			for (const retry of [false, true]) {
+				const call = retry ? { ...request, messages: [...request.messages.slice(0, -1), instructionMessage(words.instruction({ ...instructionParams, retry }))] } : request;
+				result = await summarize(call);
+				// A failed or capped stream can carry partial text. Never replace the
+				// conversation with that incomplete checkpoint; let pi retry its summary.
+				if (result.stopReason === "error" || result.stopReason === "aborted" || result.stopReason === "length") {
+					if (event.signal.aborted) return undefined;
+					// A credential refusal carries its cause (completeThreadless).
+					return fallBack(result.credentialError ? { kind: "credentials", detail: result.credentialError } : replyFallback(result, COMPACTION_TIMEOUT_MS));
+				}
+				summary = extractSummary(answerText(result.content));
+				if (summary) break;
 			}
+			if (!summary || !result) return fallBack({ kind: "noSummary" });
 
 			// The summarizer saw the kept tail only when the replay sent it; the standalone request never does.
 			const sawKept = replaying && (replayed?.keptTail?.count ?? 0) > 0 ? "seen" : "unseen";
