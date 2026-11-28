@@ -214,15 +214,28 @@ function renameToClaim(inbox: string, name: string): string | undefined {
 	}
 }
 
+/**
+ * Delete a claim; false when it is gone. On Windows a rename follows the open
+ * file, so two readers can both rename one waiting file and the later rename
+ * moves the earlier reader's claim away. The delete settles it: only the
+ * reader whose claim name still exists has the message.
+ */
+function removeClaim(claimed: string): boolean {
+	try {
+		rmSync(claimed);
+		return true;
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+		throw error;
+	}
+}
+
 /** Claim one waiting file: rename it, read it, delete it. Undefined when another reader took it, or it is no message. */
 function claimFile(inbox: string, name: string): PeerMessage | undefined {
 	const claimed = renameToClaim(inbox, name);
 	if (!claimed) return undefined;
-	try {
-		return readMessageFile(claimed);
-	} finally {
-		rmSync(claimed, { force: true });
-	}
+	const message = readMessageFile(claimed);
+	return removeClaim(claimed) ? message : undefined;
 }
 
 /**
@@ -254,7 +267,5 @@ export function peekMessages(dir: string, id: string): PeerMessage[] {
 export function withdrawMessage(dir: string, recipientId: string, messageId: string): boolean {
 	const name = waitingFile(dir, recipientId, messageId);
 	const claimed = name ? renameToClaim(inboxDir(dir, recipientId), name) : undefined;
-	if (!claimed) return false;
-	rmSync(claimed, { force: true });
-	return true;
+	return claimed !== undefined && removeClaim(claimed);
 }
