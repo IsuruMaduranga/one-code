@@ -48,6 +48,7 @@ change is saved to `~/.onecode/settings.json` the moment you make it.
 | Status line | One Code's status line; off brings back pi's footer. | Next start |
 | Desktop notifications | Notifications when a prompt waits for you or a turn finishes while you're away. | Next start |
 | Compact idle sessions | Compacting an idle session before its prompt cache expires. | Next start |
+| Peer messaging | Messages between this session and the other sessions running on this machine. | Next start |
 | Suggest newer models | The tip when a newer or cheaper model of the same line exists. | Next session |
 | Workflow size | How many agents a workflow should start (`small`, `medium`, `large`, `unrestricted`). Shown when workflows are on. | Next session |
 | External CLAUDE.md includes | Whether this project's instruction files may import files from outside it. Shown when the project has such imports; turning it on asks first. See [External instruction imports](sessions-and-context.md#external-instruction-imports). | Future instruction loads |

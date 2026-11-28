@@ -26,6 +26,7 @@ const FEATURE_ROWS: ReadonlyArray<{ id: FeatureId; label: string; description: s
 	{ id: "footer", label: "Status line", description: "Show the status line under the prompt (off: pi's footer)." },
 	{ id: "desktop-notify", label: "Desktop notifications", description: "Notify you when a prompt waits for you or a turn finishes while you are away." },
 	{ id: "idle-compact", label: "Compact idle sessions", description: "Compact a session left idle before its prompt cache expires, so the next prompt costs less." },
+	{ id: "peers", label: "Peer messaging", description: "Let the other sessions running on this machine message this one, and this one message them." },
 ];
 
 const FEATURE_PREFIX = "feature:";
