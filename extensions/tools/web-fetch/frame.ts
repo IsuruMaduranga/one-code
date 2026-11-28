@@ -42,16 +42,11 @@ export function agentStopResult(words: Pick<WebFetchResultText, "agentRedirect" 
 	return { text, reason };
 }
 
-/** A response's media type without its parameters (`text/html; charset=utf-8` is `text/html`). */
-export function mediaType(contentType: string): string {
-	return contentType.split(";", 1)[0].trim();
-}
-
 export interface FrameInput {
 	/** The fetched URL. */
 	url: string;
 	status: number;
-	/** The media type (`mediaType`). */
+	/** The media type (response.ts `mediaType`). */
 	mime: string;
 	/** The page text, unescaped. */
 	content: string;

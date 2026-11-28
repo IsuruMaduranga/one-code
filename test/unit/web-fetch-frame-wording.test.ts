@@ -5,8 +5,9 @@
  * Claude Code frames them, with One Code's tool name.
  */
 import { describe, expect, it, vi } from "vitest";
-import { agentStopResult, FRAME_BUDGET, mediaType, pageFrame, SUMMARY_CHARS, SUMMARY_READS, statusReason } from "../../extensions/tools/web-fetch/frame.ts";
+import { agentStopResult, FRAME_BUDGET, pageFrame, SUMMARY_CHARS, SUMMARY_READS, statusReason } from "../../extensions/tools/web-fetch/frame.ts";
 import { escapeFetchedContent } from "../../extensions/tools/web-fetch/page-content.ts";
+import { mediaType } from "../../extensions/tools/web-fetch/response.ts";
 import { webFetchResultText } from "../../extensions/tools/web-fetch/text.ts";
 
 const words = webFetchResultText();
@@ -142,6 +143,6 @@ describe("the web-fetch agent's other answers", () => {
 	it("names a status's reason phrase and a response's media type", () => {
 		expect(statusReason(200)).toBe("OK");
 		expect(statusReason(799)).toBe("Unknown");
-		expect(mediaType("text/html; charset=utf-8")).toBe("text/html");
+		expect(mediaType("Text/HTML; charset=utf-8")).toBe("text/html");
 	});
 });

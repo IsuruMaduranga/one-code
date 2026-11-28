@@ -17,9 +17,14 @@ const BINARY_TYPES = new Set([
 	"application/x-gzip", "application/x-tar", "application/x-7z-compressed", "application/vnd.rar",
 ]);
 
+/** A response's media type without its parameters, lowercased (`Text/HTML; charset=utf-8` is `text/html`). */
+export function mediaType(contentType: string): string {
+	return contentType.split(";", 1)[0].trim().toLowerCase();
+}
+
 export async function readResponseText(response: Response, signal?: AbortSignal): Promise<string> {
 	const contentType = response.headers.get("content-type") ?? "";
-	const mime = contentType.split(";", 1)[0].trim().toLowerCase();
+	const mime = mediaType(contentType);
 	// Application types also include text (YAML, GraphQL, vendor JSON, ...).
 	// Reject known binary formats rather than treating every unfamiliar type as binary.
 	if (BINARY_TYPES.has(mime) || (/^(?:image|audio|video|font)\//.test(mime) && !mime.endsWith("+xml"))) {

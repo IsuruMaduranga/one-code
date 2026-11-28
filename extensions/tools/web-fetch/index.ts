@@ -40,13 +40,13 @@ import { persistIfLarge, sessionResultsDir } from "../../lib/request/persisted-o
 import { shownLine, toolRenderers, withResultDisplay } from "../../lib/ui/tui-render.ts";
 import { type Received, receivedLine } from "./received.ts";
 import { registerFormTool } from "../../lib/profile/tool-variants.ts";
-import { readResponseText, WebFetchFailure } from "./response.ts";
+import { mediaType, readResponseText, WebFetchFailure } from "./response.ts";
 import { pageContent } from "./page-content.ts";
 import type { FetchAnswer, ReaderFailure, WebFetchText } from "./text.ts";
 import { webFetchResultText } from "./text.ts";
 import { nativeWebResultText } from "../../lib/request/native-web-text.ts";
 import { WEB_FETCH_AGENT, webFetchAgentInForce } from "../../lib/agents/web-fetch-agent.ts";
-import { agentStopResult, mediaType, pageFrame } from "./frame.ts";
+import { agentStopResult, pageFrame } from "./frame.ts";
 import { isPreapprovedUrl } from "./preapproved.ts";
 
 const DEFAULT_MAX_CHARS = 30_000;
@@ -83,7 +83,7 @@ interface CacheEntry {
 	noArticle?: boolean;
 	/** The response body's size and status, for the transcript row. */
 	received: Required<Received>;
-	/** The response's media type (frame.ts mediaType), which the web-fetch agent's frame names. */
+	/** The response's media type (response.ts mediaType), which the web-fetch agent's frame names. */
 	mime: string;
 }
 
