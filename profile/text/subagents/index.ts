@@ -9,6 +9,7 @@
 import type { LiveTools, SubagentsText } from "../../../extensions/sdk/profile.ts";
 import { agentDescription } from "./agent-description.ts";
 import { guideAgent } from "./guide-agent.ts";
+import { WEB_FETCH_AGENT_DESCRIPTION, WEB_FETCH_AGENT_PROMPT, WEB_FETCH_AGENT_SEND_MESSAGE } from "./web-fetch-agent.ts";
 import { type ToolPassages, withoutOff } from "../../../extensions/sdk/profile.ts";
 
 const AGENT_PASSAGES: ToolPassages = {
@@ -24,6 +25,7 @@ const AGENT_PASSAGES: ToolPassages = {
 };
 const AGENT_PARAM_PASSAGES: ToolPassages = { SendMessage: [", usable later with SendMessage"] };
 const GUIDE_PASSAGES: ToolPassages = { SendMessage: [" **IMPORTANT:** Before spawning a new agent, check if there is already a running or recently completed one-code-guide agent that you can continue via SendMessage."] };
+const WEB_FETCH_AGENT_PASSAGES: ToolPassages = { SendMessage: [WEB_FETCH_AGENT_SEND_MESSAGE] };
 
 /** The passages of SendMessage's and list_agents' words that name a sibling tool: list_agents can be off alone, and pi's `--exclude-tools` takes Agent or SendMessage out alone. */
 const SEND_MESSAGE_PASSAGES: ToolPassages = { list_agents: [" To discover the names of running or finished agents, use list_agents."] };
@@ -127,5 +129,6 @@ export const subagentsText = (live: LiveTools): SubagentsText => {
 		catalogWithdrawn: "The agent types listed earlier in this conversation can no longer be started, because the Agent tool is not available in this session.",
 		modelsWithdrawn: "The model list shown earlier in this conversation for subagents and workflow agents no longer applies.",
 		guideAgent: { ...guideAgent, description: withoutOff(guideAgent.description, live, GUIDE_PASSAGES) },
+		webFetchAgent: { description: withoutOff(WEB_FETCH_AGENT_DESCRIPTION, live, WEB_FETCH_AGENT_PASSAGES), systemPrompt: WEB_FETCH_AGENT_PROMPT },
 	};
 };
