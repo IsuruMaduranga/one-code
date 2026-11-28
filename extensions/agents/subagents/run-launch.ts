@@ -151,6 +151,12 @@ export function createRunLaunch(
 			} catch (error) {
 				return failedRun("worktree", (error as Error).message);
 			}
+			// As in launchResident: shutdown can begin while git creates the
+			// worktree, and no child starts after its sweep.
+			if (shared.shuttingDown) {
+				await cleanupWorktree(base, worktree);
+				return failedRun("failed", subagentResultText().runtimeProblem({ kind: "sessionEnded" }));
+			}
 		}
 
 		runningIds.add(record.taskId);
