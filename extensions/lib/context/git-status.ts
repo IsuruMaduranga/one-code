@@ -18,7 +18,8 @@
  * past the timeout drops the whole block, as Claude Code does on a failed
  * snapshot.
  *
- * The module is pure apart from `defaultRunner`; `collectGitStatus` takes an
+ * The module is pure apart from `defaultRunner` (and the environment
+ * fallback `gitUserEmail` reads); `collectGitStatus` takes an
  * injectable runner so the git commands can be faked in unit tests. It never
  * blocks: after the work-tree check every command runs at once, so the
  * terminal keeps painting while git works.
@@ -102,4 +103,15 @@ export async function collectGitStatus(cwd: string, runner?: GitRunner, shellToo
 	// The main branch: `origin/HEAD` if set, else a local `main`/`master`, else the current branch.
 	const mainBranch = git.originHead ? git.originHead.replace(/^origin\//, "") : git.main ? "main" : git.master ? "master" : branch;
 	return formatGitStatus({ branch, mainBranch, user: git.user ?? "", status: clipGitStatus(git.status, shellTool), commits: git.commits ?? "" });
+}
+
+/**
+ * The account email Claude Code stamps as `# userEmail`: git config is our
+ * proxy, the author environment the fallback, null when neither is set. It
+ * never rejects or blocks, so a session starts it at once and awaits it where
+ * the context block is built.
+ */
+export async function gitUserEmail(cwd: string, runner?: GitRunner): Promise<string | null> {
+	const run = runner ?? defaultRunner(cwd);
+	return (await run(["config", "user.email"])) || process.env.GIT_AUTHOR_EMAIL?.trim() || process.env.EMAIL?.trim() || null;
 }
