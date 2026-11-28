@@ -27,8 +27,9 @@
  *    (update-check.mjs), with an install-method-aware upgrade hint, and marks
  *    pi's changelog seen so a pin bump shows no pi release notes.
  *
- * Two subcommands never reach pi: `<bin> --version` (the app's version) and
- * `<bin> doctor` (the setup report, extensions/commands/doctor/cli.ts).
+ * Three subcommands never reach pi: `<bin> --version` (the app's version),
+ * `<bin> doctor` (the setup report, extensions/commands/doctor/cli.ts) and
+ * `<bin> peers` (messages to running sessions, extensions/agents/peers/cli.ts).
  *
  * Plain JS with node builtins and this package's own .mjs modules only: it
  * runs in plain Node, under node_modules, before pi's TypeScript loader. pi is
@@ -113,6 +114,20 @@ export async function createApp({ appVersion, corePath, argv: processArgv, resol
 	// extension package is registered first (step 2 below) so the report sees the
 	// same settings a session would.
 	const runDoctor = argv[0] === "doctor";
+
+	// --- fast path: `<bin> peers …` talks to running sessions without one of its own ---
+	// It reads and writes only the peer registry under the state folder, so it
+	// runs before the settings are touched.
+	if (argv[0] === "peers") {
+		try {
+			const { runPeersCli, processOptions } = await loadCli(join("extensions", "agents", "peers", "cli.ts"));
+			process.exitCode = await runPeersCli(argv.slice(1), processOptions());
+		} catch (error) {
+			process.stderr.write(`${brand.bin} peers: could not run: ${error?.stack ?? error}\n`);
+			process.exitCode = 2;
+		}
+		process.exit();
+	}
 
 	// --- 2. Register the extension package in the isolated settings -----------
 	// pi resolves local-path package sources in place (no copying), so pointing
@@ -208,43 +223,50 @@ export async function createApp({ appVersion, corePath, argv: processArgv, resol
 	}
 
 	/**
-	 * Load `extensions/commands/doctor/cli.ts` with pi's own jiti and run it. pi's loader
-	 * aliases `@earendil-works/pi-ai` onto its compat entry for extension code;
-	 * mirrored here so the module resolves the same way it does inside a session.
-	 * Any failure prints a plain error and exits 2 — a diagnostic that crashes
-	 * with a stack trace is worse than none.
+	 * Load one of the extension package's command-line modules (a path under
+	 * `corePath`) with pi's own jiti. pi's loader aliases `@earendil-works/pi-ai`
+	 * onto its compat entry for extension code; mirrored here so the module
+	 * resolves the same way it does inside a session.
+	 */
+	async function loadCli(file) {
+		const piRequire = createRequire(piEntry);
+		const jitiModule = await import(pathToFileURL(piRequire.resolve("jiti")).href);
+		const createJiti = jitiModule.createJiti ?? jitiModule.default;
+		const alias = {};
+		try {
+			// Mirror pi's own extension loader (dist/core/extensions/loader.js
+			// getAliases): the bare specifier AND /compat resolve to the compat
+			// entry, while /oauth and /providers/all resolve to their own real
+			// files. jiti applies aliases by PREFIX, so with only the bare key an
+			// import of `@earendil-works/pi-ai/compat` is rewritten to the dead
+			// `<compat.js>/compat` — which crashed `onecode doctor`, whose graph
+			// reaches pi-web-search's `/compat` import (dependencies.ts). The
+			// explicit subpath keys give jiti an exact match that wins over the
+			// bare prefix, so a doctor run resolves pi-ai exactly as a session does.
+			const compatEntry = fileURLToPath(resolve("@earendil-works/pi-ai/compat"));
+			alias["@earendil-works/pi-ai"] = compatEntry;
+			alias["@earendil-works/pi-ai/compat"] = compatEntry;
+			for (const sub of ["oauth", "providers/all"]) {
+				try {
+					alias[`@earendil-works/pi-ai/${sub}`] = fileURLToPath(resolve(`@earendil-works/pi-ai/${sub}`));
+				} catch {
+					// Subpath absent in this pi-ai build; skip it.
+				}
+			}
+		} catch {
+			// No compat entry (older pi-ai): plain resolution of the root entry serves.
+		}
+		const jiti = createJiti(import.meta.url, { moduleCache: false, interopDefault: true, alias });
+		return await jiti.import(join(corePath, file));
+	}
+
+	/**
+	 * Run `extensions/commands/doctor/cli.ts`. Any failure prints a plain error
+	 * and exits 2: a diagnostic that crashes with a stack trace is worse than none.
 	 */
 	async function runDoctorCli() {
 		try {
-			const piRequire = createRequire(piEntry);
-			const jitiModule = await import(pathToFileURL(piRequire.resolve("jiti")).href);
-			const createJiti = jitiModule.createJiti ?? jitiModule.default;
-			const alias = {};
-			try {
-				// Mirror pi's own extension loader (dist/core/extensions/loader.js
-				// getAliases): the bare specifier AND /compat resolve to the compat
-				// entry, while /oauth and /providers/all resolve to their own real
-				// files. jiti applies aliases by PREFIX, so with only the bare key an
-				// import of `@earendil-works/pi-ai/compat` is rewritten to the dead
-				// `<compat.js>/compat` — which crashed `onecode doctor`, whose graph
-				// reaches pi-web-search's `/compat` import (dependencies.ts). The
-				// explicit subpath keys give jiti an exact match that wins over the
-				// bare prefix, so a doctor run resolves pi-ai exactly as a session does.
-				const compatEntry = fileURLToPath(resolve("@earendil-works/pi-ai/compat"));
-				alias["@earendil-works/pi-ai"] = compatEntry;
-				alias["@earendil-works/pi-ai/compat"] = compatEntry;
-				for (const sub of ["oauth", "providers/all"]) {
-					try {
-						alias[`@earendil-works/pi-ai/${sub}`] = fileURLToPath(resolve(`@earendil-works/pi-ai/${sub}`));
-					} catch {
-						// Subpath absent in this pi-ai build; skip it.
-					}
-				}
-			} catch {
-				// No compat entry (older pi-ai): plain resolution of the root entry serves.
-			}
-			const jiti = createJiti(import.meta.url, { moduleCache: false, interopDefault: true, alias });
-			const { runDoctorCli: run } = await jiti.import(join(corePath, "extensions", "commands", "doctor", "cli.ts"));
+			const { runDoctorCli: run } = await loadCli(join("extensions", "commands", "doctor", "cli.ts"));
 			return await run({
 				agentDir,
 				cwd: process.cwd(),

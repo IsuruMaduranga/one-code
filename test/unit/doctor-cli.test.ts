@@ -65,7 +65,16 @@ describe("the app launcher (lib/app/create-app.mjs) doctor routing (pin against 
 		const piImportAt = source.indexOf('await import(resolve("@earendil-works/pi-coding-agent"))');
 		expect(doctorAt).toBeGreaterThan(0);
 		expect(piImportAt).toBeGreaterThan(doctorAt);
-		expect(source).toContain('join(corePath, "extensions", "commands", "doctor", "cli.ts")');
+		expect(source).toContain('loadCli(join("extensions", "commands", "doctor", "cli.ts"))');
+	});
+
+	it("routes `onecode peers` before pi is imported and before the settings are written", () => {
+		const source = readFileSync(join(repoRoot, "extensions", "lib", "app", "create-app.mjs"), "utf8");
+		const peersAt = source.indexOf('argv[0] === "peers"');
+		expect(peersAt).toBeGreaterThan(0);
+		expect(source.indexOf('await import(resolve("@earendil-works/pi-coding-agent"))')).toBeGreaterThan(peersAt);
+		expect(source.indexOf("const settingsPath")).toBeGreaterThan(peersAt);
+		expect(source).toContain('loadCli(join("extensions", "agents", "peers", "cli.ts"))');
 	});
 
 	it("publishes the install method before the doctor fast path exits", () => {
