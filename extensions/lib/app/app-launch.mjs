@@ -85,6 +85,9 @@ export function applyLauncherEnv(env, { home = homedir(), appVersion, installMet
 	env.PI_CODING_AGENT_DIR = agentDir;
 	if (OWN_SESSIONS) env[SESSION_DIR_VAR] = profileSessionDir(env, home);
 	env.PI_SKIP_VERSION_CHECK = "1"; // the app ships its own update check
+	// pi 1.7.0 reports a resume command to a terminal that sets this token, and it
+	// names plain `pi` on the app's state, not the app: no report until the app has one.
+	delete env.OSC7577_TOKEN;
 	env[VERSION_VAR] = appVersion; // the banner shows the app version
 	env[INSTALL_METHOD_VAR] = installMethod;
 	return agentDir;

@@ -52,6 +52,12 @@ describe("the app's agent directory", () => {
 		expect(appAgentDir({ [APP_AGENT_DIR_VAR]: "/scratch/agent", PI_CODING_AGENT_DIR: "/elsewhere" }, home)).toBe("/scratch/agent");
 	});
 
+	it("takes the terminal's resume token out, so pi reports no plain-pi resume command", () => {
+		const env: Record<string, string | undefined> = { OSC7577_TOKEN: "abc", HOME: home };
+		applyLauncherEnv(env, { home, appVersion: "0.4.2", installMethod: "npm" });
+		expect(env).not.toHaveProperty("OSC7577_TOKEN");
+	});
+
 	it("sets PI_CODING_AGENT_DIR over a user value and records the user's values", () => {
 		const env: Record<string, string | undefined> = { PI_CODING_AGENT_DIR: "/home/alice/.config/pi/agent", HOME: home };
 		const agentDir = applyLauncherEnv(env, { home, appVersion: "0.4.2", installMethod: "npm" });
