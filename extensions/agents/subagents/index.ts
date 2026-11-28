@@ -25,7 +25,7 @@ import { CHILD_WROTE_CHANNEL, type ChildWrote } from "../../lib/agents/child-wri
 import { canShowCustomUi } from "../../lib/notify/headless-output.ts";
 import { existsSync, mkdirSync, readdirSync, renameSync, writeFileSync, readFileSync } from "node:fs";
 import { AGENT_CRON_CHANNEL, AGENT_CRON_FIRE_CHANNEL, type AgentCronFire, type AgentCronRequest, agentCronTools, agentOwnsCronJobs } from "../../lib/agents/agent-cron.ts";
-import { activeProfile, profileText, toolLive } from "../../lib/profile/profile.ts";
+import { profileText, toolLive } from "../../lib/profile/profile.ts";
 import os from "node:os";
 import { dirname, join } from "node:path";
 import { isPathAtOrUnder } from "../../lib/profile/paths.ts";
@@ -79,8 +79,7 @@ import { watchHookBridge } from "../../lib/agents/hook-bridge.ts";
 import { CONTEXT_ORDER, REMINDER_CHANNEL, RENDER_CHANNEL, type RenderRequest, type ReminderPayload, toldBlockFact, untoldBlockFact } from "../../lib/request/reminders.ts";
 import { type BackgroundTask, generateTaskId, TASK_REGISTER_CHANNEL } from "../../lib/agents/task-registry.ts";
 import { querySessionWork, SESSION_WORK_CHANNEL, sessionBackgroundTask, type SessionWorkQuery } from "../../lib/notify/session-work.ts";
-import { type ChildAction } from "../../lib/rules/auto-mode-actions.ts";
-import { type ChildOutcome, forkTaskMessage, OUTPUT_CAP, type RpcChildHandle } from "./outcome.ts";
+import { type ChildOutcome, forkTaskMessage, OUTPUT_CAP } from "./outcome.ts";
 import { type AgentRunRecord, FORK_AGENT, freeRunName, resolveRunName, RunRegistry } from "./runs.ts";
 import { SubagentRuntime } from "./runner.ts";
 import { agentResultDisplay, sendMessageResultDisplay } from "./result-display.ts";
@@ -137,6 +136,7 @@ import { panelUi } from "../../lib/ui/panel-focus.ts";
 import { dockRowsReporter, trackDockRows } from "../../lib/ui/dock-rows.ts";
 import { cronWords } from "../../lib/agents/cron-text.ts";
 import { type AgentTools, type LaunchLine, type RunStatus, type SubagentRefusal, refusalShownLine, subagentResultText } from "../../lib/agents/subagent-text.ts";
+import { LOG_WRITE_INTERVAL_MS, MAX_SPAWN_DEPTH, type PreparedRun, type Resident, RESIDENT_IDLE_MS, residentPending, type RunOutcome, type RunRequest, type SharedFlags, spawnFallbackModel, type StopKind, type TaskResult } from "./run-shapes.ts";
 
 /** How the guide's setup list names a server that is not connected. */
 const MCP_STATUS_LABELS: Record<McpStatusKind, string | undefined> = {
@@ -146,69 +146,6 @@ const MCP_STATUS_LABELS: Record<McpStatusKind, string | undefined> = {
 	connecting: "connecting",
 	disabled: "disabled",
 };
-
-
-interface RunRequest {
-	agent: string;
-	task: string;
-	name: string;
-	/** Inherit the caller's conversation instead of starting from an agent prompt. */
-	fork?: boolean;
-	model?: string;
-	/**
-	 * Session model to fall back to if `model` (a non-per-call automatic/default
-	 * pick) cannot spawn. Unset for a per-call model, which surfaces its error to
-	 * the main model to retry rather than being silently swapped. See the runner's
-	 * buildChildSession.
-	 */
-	fallbackModel?: string;
-	thinking?: string;
-	worktree?: boolean;
-	/** Claude Code's `description`: the run's title (AgentRunRecord.description). */
-	description?: string;
-}
-
-/**
- * The session model a broken *automatic* pick should fall back to at spawn.
- * Undefined for a per-call model (source "call") — that surfaces its error to
- * the main model to retry rather than being silently swapped — and when the
- * pick already IS the session model. `resolvedSpec` is the caller's already-
- * computed `provider/id` for the resolved model.
- */
-function spawnFallbackModel(
-	resolvedSpec: string | undefined,
-	source: SubagentModelResolution["source"],
-	sessionModel: { provider: string; id: string } | undefined,
-): string | undefined {
-	if (!sessionModel || source === "call" || !resolvedSpec) return undefined;
-	const sessionSpec = modelSpec(sessionModel);
-	return resolvedSpec !== sessionSpec ? sessionSpec : undefined;
-}
-
-interface TaskResult {
-	agent: string;
-	name: string;
-	taskId: string;
-	task: string;
-	output: string;
-	toolCalls: number;
-	usage: UsageTotals;
-	failed?: boolean;
-	worktreePath?: string;
-	/** The kept worktree's branch, which holds any commits the agent made. */
-	worktreeBranch?: string;
-	worktreeKept?: boolean;
-}
-
-/**
- * A finished run: the result the tool reports and may save, and, apart from
- * it, what the child did. The actions carry every call's whole input, so they
- * go only to auto mode's return review, never into a saved result.
- */
-interface RunOutcome {
-	result: TaskResult;
-	actions: ChildAction[];
-}
 
 /** The Agent tool's schema, in the profile's words. */
 const subagentParams = (words: SubagentsText) => {
@@ -243,64 +180,6 @@ const nestedAgentParams = (words: SubagentsText) => {
 		name: Type.Optional(Type.String({ description: d.name })),
 	});
 };
-
-/** Floor between interim spool rewrites (onProgress fires per tool call/message). */
-const LOG_WRITE_INTERVAL_MS = 250;
-/** Idle time after which a resident agent session is released (its session file keeps it reachable). */
-const RESIDENT_IDLE_MS = 15 * 60_000;
-
-/** A background agent's process, kept alive after its run so it can be messaged. */
-/** How an agent was stopped: on its own (task_stop, the strip's x, teardown) or with every agent at once (stop-all.ts). */
-type StopKind = "one" | "all";
-
-interface Resident {
-	handle: RpcChildHandle;
-	/** When the resident was started: its hand-backs report tokens and tool uses cumulatively, so the duration is too. */
-	startedAt: number;
-	/**
-	 * FIFO — the head entry handles the next turn_end (initial task, then one per
-	 * idle-time message). `review` is auto mode's rendered hand-back flag for
-	 * that turn (undefined when clean or auto mode is off); the handler puts it
-	 * ahead of the report in its notification.
-	 */
-	/** `stopped`: how the user or the model stopped the turn (stoppedTaskIds), read when it ended. */
-	turnHandlers: Array<(outcome: ChildOutcome, review: HandBackVerdict | undefined, stopped: StopKind | undefined) => void>;
-	/** Finished turns whose hand-back is still waiting on auto mode's review, so not yet delivered. */
-	reviewing: number;
-	/** The task of the latest turn a SendMessage started on the idle resident (under its own task id). */
-	turnTask?: BackgroundTask;
-}
-
-/**
- * Whether a resident has a report still to deliver: a turn is running, a turn's
- * handler is queued, or a finished turn waits on its review. A resident that
- * has delivered stays alive and idle for SendMessage; counting it as pending
- * told a cheap-tier model to retract an answer the agent really gave
- * (SUBAGENTS-WORKFLOWS-REVIEW-2026-09-26 M4).
- */
-function residentPending(resident: Resident): boolean {
-	return !resident.handle.exited() && (resident.handle.busy() || resident.turnHandlers.length > 0 || resident.reviewing > 0);
-}
-
-/**
- * The flags more than one part of the extension reads or sets during a
- * session. One object, so a part that lives in another module sees the
- * others' writes.
- */
-interface SharedFlags {
-	/**
-	 * The session's permission mode as the permissions extension last announced
-	 * it; auto (the shipped default) until the first announcement. It picks the
-	 * hand-back's shape (notifyHandBack).
-	 */
-	permissionMode: string;
-	/** The latest session_start's context; undefined once the session shut down. */
-	lastCtx: ExtensionContext | undefined;
-	/** Set by session_shutdown: nothing launches or notifies after it. */
-	shuttingDown: boolean;
-	/** True between agent_start and agent_settled: a child's mid-run message then lands mid-turn (CC's other opener). */
-	parentBusy: boolean;
-}
 
 /** The three capability blocks subagents owns on message 1. */
 type SubagentBlockKey = "subagent-models" | "subagent-agents" | "subagent-delegation";
@@ -1678,20 +1557,6 @@ function subagentsExtension(pi: ExtensionAPI) {
 			return undefined;
 		}
 	};
-
-	interface PreparedRun {
-		request: RunRequest;
-		record: AgentRunRecord;
-		agentDef?: AgentDefinition;
-	}
-
-	/**
-	 * How deep Agent-in-Agent nesting goes: a run at depth < MAX_SPAWN_DEPTH
-	 * gets the spawn tool, so main(–) → child(0) → grandchild(1) and no further.
-	 * Matches CC (its subagents/forks spawn their own agents) while bounding
-	 * runaway fan-out — every session shares one in-process event loop.
-	 */
-	const MAX_SPAWN_DEPTH = 1;
 
 	/**
 	 * Catalog text for the injected spawn tool, cached per cwd: building a
