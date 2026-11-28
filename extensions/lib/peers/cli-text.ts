@@ -22,7 +22,8 @@ export function usage(command: CommandName): string {
 		`  ${command} send <peer> <text> [--from <label>]`,
 		"      Put a message in a session's inbox and return. Replies go to the label (default: cli).",
 		`  ${command} ask <peer> <text> [--from <label>] [--timeout <seconds>]`,
-		"      Send, then wait for that session's answer and print it.",
+		"      Send, then wait for that session's answer and print it. The session sees the sender as",
+		"      <label>-<4 hex digits> (cli-<4 hex digits> without --from): a name of its own for this one question.",
 		`  ${command} wait --as <label> [--timeout <seconds>]`,
 		"      Print the mail waiting for a label, or wait for some.",
 		"",
@@ -63,6 +64,8 @@ export const cliText = {
 		`Sent to ${peerAddress(to.name)} (${to.kind === "cli" ? "a command-line caller" : `that session is ${to.status}`}). Its replies go to ${peerAddress(label)}: read them with ${command} wait --as ${label}`,
 	/** One received message: who sent it, then its text. */
 	mail: (from: string, text: string): string => `From ${peerAddress(from)}:\n${text}`,
+	/** Mail an `ask` received that is not its answer, shown on standard error. */
+	otherMail: (from: string, text: string): string => `Also received, not the answer. From ${peerAddress(from)}:\n${text}`,
 	noMail: (label: string, seconds: number): string => `No mail for ${peerAddress(label)} after ${seconds} seconds.`,
 	gone: (name: string, withdrawn: boolean): string => `${peerAddress(name)} went away before it answered.${withdrawn ? " It had not read the question, which was taken back." : ""}`,
 	holding: (name: string): string =>

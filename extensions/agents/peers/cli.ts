@@ -221,7 +221,15 @@ async function runCommand(args: readonly string[], options: PeersCliOptions): Pr
 			const sent = send(mine, body, replyId);
 			if (typeof sent === "number") return sent;
 			const { message, recipient } = sent;
-			const answer = (): PeerMessage | undefined => claimMessages(dir, mine.id).find((mail) => mail.inReplyTo === replyId);
+			/** Take the mail that has arrived. Anything that is not the answer is shown at once: this command's inbox goes when it ends, so mail left there would be dropped unseen. */
+			const answer = (): PeerMessage | undefined => {
+				let reply: PeerMessage | undefined;
+				for (const mail of claimMessages(dir, mine.id)) {
+					if (reply === undefined && mail.inReplyTo === replyId) reply = mail;
+					else writeError(`${cliText.otherMail(mail.from, mail.text)}\n`);
+				}
+				return reply;
+			};
 			const deadline = clock.now() + seconds * 1000;
 			/** When this command first saw the question gone from the session's inbox. */
 			let takenAt: number | undefined;

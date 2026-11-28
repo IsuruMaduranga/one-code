@@ -143,6 +143,22 @@ describe("ask", () => {
 		expect(readRecords(dir)).toHaveLength(1);
 	});
 
+	it("shows mail that is not the answer instead of dropping it with its record", async () => {
+		const a = session((message, s) => {
+			s.delivered([message.replyId as string]);
+			// Something else reaches the asker first: not the answer, and its inbox goes when the command ends.
+			sendPeerMessage(dir, { from: "beta-b0", to: message.from, text: "unrelated note\nsecond line" });
+			setTimeout(() => s.send(message.from, "4"), 40);
+		});
+		const asked = await cli(["ask", "alpha-a1", "what is 2+2?", "--from", "claude"]);
+		a.stop();
+		expect(asked).toEqual({ code: EXIT.ok, out: "4\n", err: `${cliText.otherMail("beta-b0", "unrelated note\nsecond line")}\n` });
+	});
+
+	it("says in the usage text what name an ask goes out under", async () => {
+		expect((await cli(["--help"])).out).toMatch(/ask <peer>[^\n]*\n[^\n]*\n\s+<label>-<4 hex digits> \(cli-<4 hex digits> without --from\)/);
+	});
+
 	it("prints the turn's final text when the model sent nothing", async () => {
 		const a = session((message, s) => {
 			s.delivered([message.replyId as string]);
