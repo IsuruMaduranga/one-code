@@ -46,7 +46,7 @@ import type { FetchAnswer, ReaderFailure, WebFetchText } from "./text.ts";
 import { webFetchResultText } from "./text.ts";
 import { nativeWebResultText } from "../../lib/request/native-web-text.ts";
 import { WEB_FETCH_AGENT, webFetchAgentInForce } from "../../lib/agents/web-fetch-agent.ts";
-import { mediaType, pageFrame, statusReason, summaryInput } from "./frame.ts";
+import { mediaType, pageFrame, statusReason } from "./frame.ts";
 import { isPreapprovedUrl } from "./preapproved.ts";
 
 const DEFAULT_MAX_CHARS = 30_000;
@@ -176,14 +176,14 @@ async function answerFromPage(
 async function summarizeRest(
 	words: WebFetchText,
 	ctx: ExtensionContext,
-	input: { rest: string; prompt?: string; preapproved: boolean },
+	input: { page: string; truncated: boolean; prompt?: string; preapproved: boolean },
 	signal: AbortSignal | undefined,
 	learnedReasoning: Map<string, ThinkingLevel>,
 	recordCall: (usage: unknown) => void,
 ): Promise<string> {
 	const choice = pickReaderModel(ctx.modelRegistry.getAvailable(), ctx.model);
 	if (!choice) throw new Error("no model available to summarize the page");
-	const user = words.overflow.user({ ...summaryInput(input.rest), prompt: input.prompt, preapproved: input.preapproved });
+	const user = words.overflow.user(input);
 	const reply = await readerCall(ctx, choice.model, { system: words.overflow.system, user }, signal, learnedReasoning, recordCall);
 	if (!("text" in reply)) throw new Error(reply.errorMessage ?? `the summary call stopped early (${reply.stopReason})`);
 	if (!reply.text) throw new Error("the summary call returned no text");
@@ -353,8 +353,8 @@ function webFetchExtension(pi: ExtensionAPI) {
 						offset: params.offset ?? 0,
 						preapproved,
 						signal,
-						summarize: (rest) =>
-							summarizeRest(text, ctx, { rest, prompt: params.prompt, preapproved }, signal, learnedReasoning, (usage) => recordUsage(pi, "reader", usage)),
+						summarize: (cut) =>
+							summarizeRest(text, ctx, { ...cut, prompt: params.prompt, preapproved }, signal, learnedReasoning, (usage) => recordUsage(pi, "reader", usage)),
 					});
 					return {
 						content: [{ type: "text", text: webFetchResultText(view.live).frame(facts) }],

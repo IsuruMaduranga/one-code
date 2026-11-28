@@ -5,7 +5,7 @@
  * Claude Code frames them, with One Code's tool name.
  */
 import { describe, expect, it, vi } from "vitest";
-import { FRAME_BUDGET, mediaType, pageFrame, SUMMARY_CHARS, SUMMARY_READS, statusReason, summaryInput } from "../../extensions/tools/web-fetch/frame.ts";
+import { FRAME_BUDGET, mediaType, pageFrame, SUMMARY_CHARS, SUMMARY_READS, statusReason } from "../../extensions/tools/web-fetch/frame.ts";
 import { escapeFetchedContent } from "../../extensions/tools/web-fetch/page-content.ts";
 import { webFetchResultText } from "../../extensions/tools/web-fetch/text.ts";
 
@@ -35,7 +35,7 @@ describe("the web-fetch agent's page frame", () => {
 		const text = await framed({ url, content, summarize });
 		const head = FRAME_BUDGET - url.length - "text/html".length - SUMMARY_CHARS;
 		expect(head).toBe(39_932);
-		expect(summarize).toHaveBeenCalledWith("x".repeat(241_561 - head));
+		expect(summarize).toHaveBeenCalledWith({ page: "x".repeat(SUMMARY_READS), truncated: true });
 		expect(text.split("\n")[0]).toBe(
 			`Fetched ${url} from a non-preapproved source (HTTP 200 OK, text/html, 241561 characters, truncated to the first 39932, then a model-extracted summary of the rest; the final 101629 characters were not read — to read on, call web_fetch again with the same url and offset: 139932).`,
 		);
@@ -117,10 +117,11 @@ describe("the web-fetch agent's page frame", () => {
 });
 
 describe("the summary's input", () => {
-	it("reads at most its limit of the rest, and says when it was cut", () => {
-		expect(summaryInput("abc")).toEqual({ page: "abc", truncated: false });
-		const long = "e".repeat(SUMMARY_READS + 5);
-		expect(summaryInput(long)).toEqual({ page: "e".repeat(SUMMARY_READS), truncated: true });
+	it("is the whole rest when it fits the summary's reads", async () => {
+		const summarize = vi.fn(async () => "Short.");
+		await framed({ content: "y".repeat(50_000), summarize });
+		const head = FRAME_BUDGET - "https://example.com/".length - "text/html".length - SUMMARY_CHARS;
+		expect(summarize).toHaveBeenCalledWith({ page: "y".repeat(50_000 - head), truncated: false });
 	});
 });
 

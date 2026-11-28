@@ -47,16 +47,12 @@ export interface FrameInput {
 	/** On a preapproved documentation site (preapproved.ts). */
 	preapproved: boolean;
 	/**
-	 * Summarizes the rest of a long page for the call's request. A rejection
+	 * Summarizes the rest of a long page for the call's request: `page` is the
+	 * rest cut to `SUMMARY_READS`, `truncated` whether it was cut. A rejection
 	 * leaves the rest unread; one after `signal` aborted is passed on.
 	 */
-	summarize(rest: string): Promise<string>;
+	summarize(input: { page: string; truncated: boolean }): Promise<string>;
 	signal?: AbortSignal;
-}
-
-/** The text a long page's summary reads: the rest, cut to `SUMMARY_READS`, and whether it was cut. */
-export function summaryInput(rest: string): { page: string; truncated: boolean } {
-	return rest.length > SUMMARY_READS ? { page: rest.slice(0, SUMMARY_READS), truncated: true } : { page: rest, truncated: false };
 }
 
 /** What the frame shows for one call, the summary of a long page's rest included. */
@@ -74,10 +70,11 @@ export async function pageFrame(input: FrameInput): Promise<FrameFacts> {
 	if (!withSummary) return { ...facts, shown, cut: { at } };
 
 	const rest = fromOffset.slice(shown.length);
-	const read = Math.min(rest.length, SUMMARY_READS);
+	const page = rest.slice(0, SUMMARY_READS);
+	const read = page.length;
 	let summary: string | undefined;
 	try {
-		summary = escapeFetchedContent(await input.summarize(rest)).slice(0, SUMMARY_CHARS);
+		summary = escapeFetchedContent(await input.summarize({ page, truncated: read < rest.length })).slice(0, SUMMARY_CHARS);
 	} catch (error) {
 		if (input.signal?.aborted) throw error;
 	}
