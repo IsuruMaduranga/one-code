@@ -9,9 +9,8 @@
  */
 
 import { brandedId } from "../profile/brand.mjs";
-import type { PeerSendFailure } from "./mailbox.ts";
 import type { PeerKind, PeerStatus } from "./registry.ts";
-import type { PeerRow } from "./text.ts";
+import type { PeerRow, SessionSendFailure } from "./text.ts";
 
 export const PEER_SEND_CHANNEL = brandedId("peer-send");
 
@@ -22,7 +21,7 @@ export interface PeerSendRequest {
 	/** Filled in by the peers extension. */
 	outcome?:
 		| { ok: true; name: string; kind: PeerKind; status: PeerStatus; answered: boolean }
-		| { ok: false; failure: PeerSendFailure | { kind: "self"; name: string } };
+		| { ok: false; failure: SessionSendFailure };
 }
 
 export const PEER_LIST_CHANNEL = brandedId("peer-list");

@@ -41,11 +41,12 @@ export interface PeersText {
 	};
 }
 
+/** Why the session's registry did not send: the mailbox's reasons, or the address names this session. */
+export type SessionSendFailure = PeerSendFailure | { kind: "self"; name: string };
+
 /** Why a `SendMessage` to a peer did not go out. */
 export type PeerSendRefusal =
-	| PeerSendFailure
-	/** The address names this session. */
-	| { kind: "self"; name: string }
+	| SessionSendFailure
 	/** The address has no usable name after the prefix. */
 	| { kind: "badName"; to: string }
 	/** No peer registry runs in this session (the feature is off, or the session ends with its turn). */

@@ -50,7 +50,7 @@ import { SESSION_WORK_CHANNEL, sessionBackgroundTask, type SessionWorkQuery } fr
 import { type AgentRunRecord, RunRegistry } from "./runs.ts";
 import { SubagentRuntime } from "./runner.ts";
 import { agentResultDisplay, sendMessageResultDisplay } from "./result-display.ts";
-import { subagentWords } from "./words.ts";
+import { subagentWords, withPeerPassages } from "./words.ts";
 import { textForModel } from "../../lib/agents/child-extensions.ts";
 import { findProjectRoot } from "../../lib/context/git.ts";
 import { followEnteredWorktree, registerWorktreeIsolation } from "../../lib/agents/worktree-isolation.ts";
@@ -85,16 +85,13 @@ import { featureEnabled, profileText } from "../../lib/profile/profile.ts";
 const REFUSED_MODELS_STATE = "subagents:refused-models";
 
 function subagentsExtension(pi: ExtensionAPI) {
-	/** The profile's subagent words (fails closed: every Agent call reads them). */
-	const words = subagentWords();
 	/**
-	 * What SendMessage and list_agents say about peers, appended to their own
-	 * words while the `peers` feature is on. The feature is fixed for the
-	 * process, so the text is too; with it off the tools send exactly the words
-	 * they sent before. A profile that runs the feature supplies the group
-	 * (lib/profile/profile.ts TEXT_GROUP_READERS).
+	 * The profile's subagent words (fails closed: every Agent call reads them),
+	 * with the peer passages while the `peers` feature is on. The feature is
+	 * fixed for the process, so the text is too. A profile that runs the
+	 * feature supplies the group (lib/profile/profile.ts TEXT_GROUP_READERS).
 	 */
-	const peerWords = featureEnabled("peers") ? profileText().peers?.tools : undefined;
+	const words = withPeerPassages(subagentWords(), featureEnabled("peers") ? profileText().peers?.tools : undefined);
 	const requestTier = sessionModelTier(pi);
 	const registry = new RunRegistry();
 	const shared: SharedFlags = { permissionMode: "auto", lastCtx: undefined, shuttingDown: false, parentBusy: false };
@@ -468,7 +465,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 
 	// SendMessage: reach a live agent or resume a finished one; what the user types while viewing an agent goes the same way (send-message.ts).
 	const { SendMessageParams, sendMessage } = createSendMessage({
-		pi, words, peerToWords: peerWords?.sendMessageTo ?? "", registry, residents, runningIds, liveRuns, liveHandles, mainCallFor, mainCallOf, registerTask, workCwd, runtimeOrError, panel,
+		pi, words, registry, residents, runningIds, liveRuns, liveHandles, mainCallFor, mainCallOf, registerTask, workCwd, runtimeOrError, panel,
 		loadAgents, readForkPrompt, readForkRequest, forkResumeTools, bounded, notifyAgentMessage, outputLogPath, notifyHandBack, stopThatEnded, stopAgent, viewOpen, trackLiveRun, spawnToolsFor,
 	});
 
@@ -485,7 +482,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 			},
 			{ title: (a) => (a?.to ? `to ${a.to}${a.summary ? `: ${a.summary}` : ""}` : undefined) },
 		),
-		description: `${words.sendMessageDescription}${peerWords?.sendMessage ?? ""}`,
+		description: words.sendMessageDescription,
 		parameters: SendMessageParams,
 		execute: (toolCallId, params, signal, _onUpdate, ctx) => sendMessage(toolCallId, params, signal, ctx),
 	});
@@ -501,7 +498,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 		name: "list_agents",
 		label: "List Agents",
 		...toolRenderers("List Agents"),
-		description: `${words.listAgentsDescription}${peerWords?.listAgents ?? ""}`,
+		description: words.listAgentsDescription,
 		parameters: Type.Object({}),
 		execute: listAgents,
 	});

@@ -32,8 +32,9 @@
  */
 
 import { type Clock, livePeers, type PeerRecord, removeRecord, SESSION_REFRESH_MS, systemClock, writeRecord } from "../../lib/peers/registry.ts";
-import { claimMessages, createInbox, peekMessages, type PeerMessage, PeerSendError, type PeerSendFailure, sendPeerMessage, waitingCount } from "../../lib/peers/mailbox.ts";
+import { claimMessages, createInbox, peekMessages, type PeerMessage, PeerSendError, sendPeerMessage, waitingCount } from "../../lib/peers/mailbox.ts";
 import { registerSession, type SessionIdentity } from "../../lib/peers/register.ts";
+import type { SessionSendFailure } from "../../lib/peers/text.ts";
 
 /** Hand-overs of peer mail to the model between two inputs from the user (see the header). */
 export const RUNAWAY_LIMIT = 20;
@@ -47,7 +48,7 @@ export interface PeerSessionHost {
 
 export type PeerSendOutcome =
 	| { ok: true; recipient: PeerRecord; answered: boolean }
-	| { ok: false; failure: PeerSendFailure | { kind: "self"; name: string } };
+	| { ok: false; failure: SessionSendFailure };
 
 interface Question {
 	from: string;

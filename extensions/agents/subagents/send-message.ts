@@ -39,8 +39,6 @@ export function createSendMessage(
 	deps: {
 		pi: ExtensionAPI;
 		words: SubagentsText;
-		/** What the `to` parameter gains while peers are on; empty otherwise. */
-		peerToWords: string;
 		registry: RunRegistry;
 		residents: Map<string, Resident>;
 		runningIds: Set<string>;
@@ -57,18 +55,13 @@ export function createSendMessage(
 		Pick<ReturnType<typeof createRunLaunch>, "trackLiveRun"> &
 		Pick<ReturnType<typeof createNestedAgentTool>, "spawnToolsFor">,
 ) {
-	const { pi, words, peerToWords, registry, residents, runningIds, liveRuns, liveHandles, mainCallFor, mainCallOf, registerTask, workCwd, runtimeOrError, panel, loadAgents, readForkPrompt, readForkRequest, forkResumeTools, bounded, notifyAgentMessage, outputLogPath, notifyHandBack, stopThatEnded, stopAgent, viewOpen, trackLiveRun, spawnToolsFor } = deps;
+	const { pi, words, registry, residents, runningIds, liveRuns, liveHandles, mainCallFor, mainCallOf, registerTask, workCwd, runtimeOrError, panel, loadAgents, readForkPrompt, readForkRequest, forkResumeTools, bounded, notifyAgentMessage, outputLogPath, notifyHandBack, stopThatEnded, stopAgent, viewOpen, trackLiveRun, spawnToolsFor } = deps;
 	const SendMessageParams = Type.Object({
-		to: Type.String({ description: `${words.sendMessageParams.to}${peerToWords}` }),
+		to: Type.String({ description: words.sendMessageParams.to }),
 		message: Type.String({ description: words.sendMessageParams.message }),
 		summary: Type.Optional(Type.String({ description: words.sendMessageParams.summary })),
 	});
 
-	/**
-	 * SendMessage's body, typed on the plain extension context: the agent view
-	 * also sends from an input handler, which has no tool context (pi 0.99's
-	 * `ExtensionToolContext` adds nested tool calls this never makes).
-	 */
 	/**
 	 * A message to another session (`to: "peer:<name>"`): into that peer's inbox,
 	 * through the peers extension, which owns this session's registration. The
@@ -86,6 +79,11 @@ export function createSendMessage(
 		return { content: [{ type: "text", text: peerResultText().sent(outcome) }], details: { peer: outcome.name, pending: true } };
 	};
 
+	/**
+	 * SendMessage's body, typed on the plain extension context: the agent view
+	 * also sends from an input handler, which has no tool context (pi 0.99's
+	 * `ExtensionToolContext` adds nested tool calls this never makes).
+	 */
 	const sendMessage = async (toolCallId: string, params: Static<typeof SendMessageParams>, signal: AbortSignal | undefined, ctx: ExtensionContext): Promise<AgentToolResult<unknown>> => {
 		if (isPeerAddress(params.to)) return sendToPeer(params.to, params.message);
 		if (params.to === "main") {
