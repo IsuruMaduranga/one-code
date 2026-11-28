@@ -50,10 +50,9 @@ import { LiveRunRegistry } from "./live-runs.ts";
 import { SubagentWidget } from "./panel-widget.ts";
 import { PERMISSION_STATUS_CHANNEL, type PermissionStatus } from "../../lib/rules/modes.ts";
 import { trackShellTasks } from "../../lib/shell-run/shell-tasks.ts";
-import { registerLocalCommand } from "../../lib/ui/local-command.ts";
 import { readStringsState, recordState } from "../../lib/request/ledger/state.ts";
 import { dockRowsReporter, trackDockRows } from "../../lib/ui/dock-rows.ts";
-import { type RunStatus, type SubagentRefusal, refusalShownLine, subagentResultText } from "../../lib/agents/subagent-text.ts";
+import { type SubagentRefusal, refusalShownLine, subagentResultText } from "../../lib/agents/subagent-text.ts";
 import { type Resident, residentPending, type SharedFlags, type StopKind, type LiveHandle } from "./run-shapes.ts";
 import { subagentParams, type SubagentParams } from "./tool-params.ts";
 import { createForkInputs } from "./fork-inputs.ts";
@@ -62,12 +61,13 @@ import { createCapabilityBlocks } from "./capability-blocks.ts";
 import { registerSubagentModelCommand } from "./model-command.ts";
 import { createHandBack } from "./hand-back.ts";
 import { createStops } from "./stop-agents.ts";
-import { createViewHost, taskToolsHint } from "./view-host.ts";
+import { createViewHost } from "./view-host.ts";
 import { createTasksCommand } from "./tasks-command.ts";
 import { createRunLaunch } from "./run-launch.ts";
 import { createNestedAgentTool } from "./nested-agent-tool.ts";
 import { createAgentCall } from "./agent-tool.ts";
 import { createSendMessage } from "./send-message.ts";
+import { createAgentsCommands } from "./agents-commands.ts";
 /** The `one-code:state` key of the models this account refused (lib/models/model-unusable.ts). */
 const REFUSED_MODELS_STATE = "subagents:refused-models";
 
@@ -473,17 +473,8 @@ function subagentsExtension(pi: ExtensionAPI) {
 	// `/tasks`: the dialog of running shells and agents (tasks-command.ts).
 	const { openTasksDialog } = createTasksCommand({ pi, shellTasks, liveRuns, stopAgent, openView });
 	deferBaseTool(pi.events, "SendMessage", ["message", "agent", "resume", "continue", "teammate"]);
-
-	// Same precedence as SendMessage's own dispatch (a live resident is reachable
-	// even while a blocking run of the same name is in flight): resident-live
-	// first, then running, then a finished run resumable from its session.
-	const agentStatus = (record: AgentRunRecord): RunStatus => {
-		const resident = residents.get(record.taskId);
-		// A resident mid-turn is running; between turns it is idle, waiting for a message.
-		if (resident && !resident.handle.exited()) return resident.handle.busy() ? "running" : "resident";
-		if (runningIds.has(record.taskId)) return "running";
-		return record.inline ? "finishedInline" : "finished";
-	};
+	// `list_agents`' answer and `/agents` (agents-commands.ts).
+	const { listAgents } = createAgentsCommands({ pi, registry, residents, runningIds, panel, openView, describeAgents });
 
 	pi.registerTool({
 		name: "list_agents",
@@ -491,49 +482,10 @@ function subagentsExtension(pi: ExtensionAPI) {
 		...toolRenderers("List Agents"),
 		description: words.listAgentsDescription,
 		parameters: Type.Object({}),
-		async execute() {
-			const runs = registry.list();
-			if (runs.length === 0) {
-				return {
-					content: [{ type: "text", text: subagentResultText().noAgents }],
-					details: { agents: [] as unknown[] },
-				};
-			}
-			const agents = runs.map((r) => ({ name: r.name, agent: r.agent, taskId: r.taskId, status: agentStatus(r) }));
-			const rows = agents.map((a) => subagentResultText().agentRow(a));
-			return {
-				content: [{ type: "text", text: subagentResultText().agentList({ rows }) }],
-				details: { agents },
-			};
-		},
+		execute: listAgents,
 	});
 	// Eager, as Claude Code's ListAgents is: not emitted on the deferral channel.
 
-	registerLocalCommand(pi, "agents", {
-		description: "Open the live subagent panel, or list available agents",
-		handler: async (args, ctx) => {
-			// With live children, focus the strip on the newest and open its view
-			// (Claude Code's agent panel); otherwise there is nothing running, so
-			// list the catalog the way the tool's action:"list" does.
-			if (ctx.hasUI && ctx.mode === "tui" && panel.rowCount() > 1) {
-				panel.setFocus(1); // row 0 is `main`; 1 is the newest live child
-				const run = panel.selectedRun();
-				if (run) {
-					openView(ctx, run.taskId);
-					return;
-				}
-			}
-			if (ctx.mode === "rpc" && registry.list().length) {
-				ctx.ui.notify([
-					"The live subagent panel requires TUI mode; showing spawned agents instead.",
-					...registry.list().map((run) => subagentResultText().agentRow({ name: run.name, agent: run.agent, taskId: run.taskId, status: agentStatus(run) })),
-					`Use /tasks for task status; ${taskToolsHint()}`,
-				].join("\n"), "info");
-				return;
-			}
-			ctx.ui.notify(subagentResultText().catalogList({ rows: describeAgents(ctx.cwd) }), "info");
-		},
-	});
 	// `/subagent`: the default model for subagent and workflow runs (model-command.ts).
 	registerSubagentModelCommand({ pi, usableModels, emitModelStatus, noticedModels });
 }
