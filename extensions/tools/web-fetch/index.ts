@@ -25,10 +25,11 @@
 import { sessionView } from "../../lib/agents/child-extensions.ts";
 import { brand } from "../../lib/profile/brand.mjs";
 import { feature } from "../../lib/profile/feature.ts";
-import type { ThinkingLevel } from "@earendil-works/pi-ai";
+import type { Api, Model, ThinkingLevel } from "@earendil-works/pi-ai";
 import { defineTool, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { recordUsage } from "../../lib/notify/usage-bus.ts";
 import { runSideCall } from "../../lib/side-calls/side-call-run.ts";
+import { answerText } from "../../lib/side-calls/side-call.ts";
 import { Type } from "typebox";
 import { deferBaseTool, WITHHOLD_CHANNEL, type WithholdRequest } from "../../lib/request/deferred.ts";
 import { CrossHostRedirect, htmlToMarkdown, isSameHost, normalizeUrl, paginate } from "./extract.ts";
@@ -86,6 +87,9 @@ interface CacheEntry {
 	mime: string;
 }
 
+/** A reader call's reply: its text, or why it stopped without one. */
+type ReaderReply = { text: string; cutOff: boolean } | { stopReason: string; errorMessage?: string };
+
 /**
  * One-shot reader call, the same shape as the auto-mode classifier: no tools,
  * no agent session or history — the page and the question in, an answer out.
@@ -96,6 +100,42 @@ interface CacheEntry {
  * on providers that reject them (see the classifier notes), and a reader that
  * errors turns into the raw-content fallback, wasting the fetch.
  */
+async function readerCall(
+	ctx: ExtensionContext,
+	model: Model<Api>,
+	messages: { system: string; user: string },
+	signal: AbortSignal | undefined,
+	/** Per-session memo of a reader model's required thinking level, so a reader that
+	 * cannot disable thinking pays the mandatory-thinking 400 once, not per fetch. */
+	learnedReasoning: Map<string, ThinkingLevel>,
+	/** Report the reader call's usage for the all-in footer cost. */
+	recordCall: (usage: unknown) => void,
+): Promise<ReaderReply> {
+	// pi resolves the reader's credential inside the call, raced against the
+	// attempt's timeout, and reports one it cannot resolve, with its cause, as an error.
+	// Thinking off unless the model cannot disable it; withReasoningFallback sends
+	// a level up front for catalog-marked models and retries on the 400 for the
+	// rest, memoizing the result so repeated fetches don't re-pay the failure.
+	const result = await runSideCall({
+		kind: "reader",
+		model,
+		registry: ctx.modelRegistry,
+		sessionId: ctx.sessionManager.getSessionId(),
+		context: {
+			systemPrompt: messages.system,
+			messages: [{ role: "user" as const, content: messages.user, timestamp: Date.now() }],
+		},
+		signal,
+		timeoutMs: READER_TIMEOUT_MS,
+		maxTokens: READER_MAX_TOKENS,
+		learnedReasoning,
+		onUsage: recordCall,
+	});
+	if (result.stopReason !== "stop" && result.stopReason !== "length") return { stopReason: String(result.stopReason), errorMessage: result.errorMessage };
+	return { text: answerText(result.content), cutOff: result.stopReason === "length" };
+}
+
+/** The reader's answer to `prompt` against the whole page, or why it gave none. */
 async function answerFromPage(
 	words: WebFetchText,
 	ctx: ExtensionContext,
@@ -103,10 +143,7 @@ async function answerFromPage(
 	entry: { markdown: string; title?: string },
 	url: string,
 	signal: AbortSignal | undefined,
-	/** Per-session memo of a reader model's required thinking level, so a reader that
-	 * cannot disable thinking pays the mandatory-thinking 400 once, not per fetch. */
 	learnedReasoning: Map<string, ThinkingLevel>,
-	/** Report the reader call's usage for the all-in footer cost. */
 	recordCall: (usage: unknown) => void,
 ): Promise<{ answer: string; reader: string; truncated: boolean; cutOff: boolean } | { failure: ReaderFailure }> {
 	const choice = pickReaderModel(ctx.modelRegistry.getAvailable(), ctx.model);
@@ -114,41 +151,17 @@ async function answerFromPage(
 	const reader = `${choice.model.provider}/${choice.model.id}`;
 
 	try {
-		// pi resolves the reader's credential inside the call, raced against the
-		// attempt's timeout, and reports one it cannot resolve, with its cause, as the error below.
 		const messages = readerMessages(words, { prompt, markdown: entry.markdown, url, title: entry.title });
-		// Thinking off unless the model cannot disable it; withReasoningFallback sends
-		// a level up front for catalog-marked models and retries on the 400 for the
-		// rest, memoizing the result so repeated fetches don't re-pay the failure.
-		const result = await runSideCall({
-			kind: "reader",
-			model: choice.model,
-			registry: ctx.modelRegistry,
-			sessionId: ctx.sessionManager.getSessionId(),
-			context: {
-				systemPrompt: messages.system,
-				messages: [{ role: "user" as const, content: messages.user, timestamp: Date.now() }],
-			},
-			signal,
-			timeoutMs: READER_TIMEOUT_MS,
-			maxTokens: READER_MAX_TOKENS,
-			learnedReasoning,
-			onUsage: recordCall,
-		});
-		if (result.stopReason !== "stop" && result.stopReason !== "length") {
+		const reply = await readerCall(ctx, choice.model, messages, signal, learnedReasoning, recordCall);
+		if (!("text" in reply)) {
 			return {
-				failure: result.errorMessage
-					? { kind: "error", reader, osMessage: result.errorMessage }
-					: { kind: "stoppedEarly", reader, stopReason: String(result.stopReason) },
+				failure: reply.errorMessage
+					? { kind: "error", reader, osMessage: reply.errorMessage }
+					: { kind: "stoppedEarly", reader, stopReason: reply.stopReason },
 			};
 		}
-		const answer = result.content
-			.filter((block): block is { type: "text"; text: string } => block.type === "text")
-			.map((block) => block.text)
-			.join("\n")
-			.trim();
-		if (!answer) return { failure: { kind: "noText", reader } };
-		return { answer, reader, truncated: messages.truncated, cutOff: result.stopReason === "length" };
+		if (!reply.text) return { failure: { kind: "noText", reader } };
+		return { answer: reply.text, reader, truncated: messages.truncated, cutOff: reply.cutOff };
 	} catch (error) {
 		return { failure: { kind: "error", reader, osMessage: (error as Error).message } };
 	}
@@ -170,29 +183,11 @@ async function summarizeRest(
 ): Promise<string> {
 	const choice = pickReaderModel(ctx.modelRegistry.getAvailable(), ctx.model);
 	if (!choice) throw new Error("no model available to summarize the page");
-	const result = await runSideCall({
-		kind: "reader",
-		model: choice.model,
-		registry: ctx.modelRegistry,
-		sessionId: ctx.sessionManager.getSessionId(),
-		context: {
-			systemPrompt: words.overflow.system,
-			messages: [{ role: "user" as const, content: words.overflow.user({ ...summaryInput(input.rest), prompt: input.prompt, preapproved: input.preapproved }), timestamp: Date.now() }],
-		},
-		signal,
-		timeoutMs: READER_TIMEOUT_MS,
-		maxTokens: READER_MAX_TOKENS,
-		learnedReasoning,
-		onUsage: recordCall,
-	});
-	if (result.stopReason !== "stop" && result.stopReason !== "length") throw new Error(result.errorMessage ?? `the summary call stopped early (${result.stopReason})`);
-	const summary = result.content
-		.filter((block): block is { type: "text"; text: string } => block.type === "text")
-		.map((block) => block.text)
-		.join("\n")
-		.trim();
-	if (!summary) throw new Error("the summary call returned no text");
-	return summary;
+	const user = words.overflow.user({ ...summaryInput(input.rest), prompt: input.prompt, preapproved: input.preapproved });
+	const reply = await readerCall(ctx, choice.model, { system: words.overflow.system, user }, signal, learnedReasoning, recordCall);
+	if (!("text" in reply)) throw new Error(reply.errorMessage ?? `the summary call stopped early (${reply.stopReason})`);
+	if (!reply.text) throw new Error("the summary call returned no text");
+	return reply.text;
 }
 
 function webFetchExtension(pi: ExtensionAPI) {
