@@ -164,8 +164,8 @@ describe("a session that outlives its turn", () => {
 		await h.tick();
 		const frame = text(h.frames()[0]);
 		expect(frame).not.toContain("TAIL");
-		// The path as the platform writes it: backslashes on Windows.
-		const path = /([^\s"]+tool-results[\\/][^\s"]+\.txt)/.exec(frame)?.[1];
+		// The path as the platform writes it: a drive letter and backslashes on Windows, and a folder name may hold a space.
+		const path = /((?:[A-Za-z]:\\|\/)[^\n"]*tool-results[\\/][^\s"]+\.txt)/.exec(frame)?.[1];
 		expect(path).toBeDefined();
 		expect(readFileSync(path as string, "utf-8")).toBe(big);
 	});
