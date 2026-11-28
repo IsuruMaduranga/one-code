@@ -170,6 +170,15 @@ describe("a session that outlives its turn", () => {
 	});
 });
 
+describe("the notice for held mail", () => {
+	it("shows a peer's first line and name without their control characters", () => {
+		const notice = heldMailNotice({ waiting: 1, limit: RUNAWAY_LIMIT, latest: { from: "beta\u001b[31m-b0", text: "\u001b[2J\u001b]0;owned\u0007hello\u0008 there\r\nsecond line" } });
+		expect(notice).toContain('(latest from peer:beta-b0: "hello there")');
+		expect(notice).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/);
+		expect(notice).not.toContain("second line");
+	});
+});
+
 describe("the agent tools", () => {
 	it("list_agents adds this session's address and the live peers", async () => {
 		const h = await mount();

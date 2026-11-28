@@ -9,6 +9,7 @@
 import { brand } from "../profile/brand.mjs";
 import type { LiveTools } from "../profile/live-tools.ts";
 import { forLive } from "../profile/live-words.ts";
+import { sanitizeDisplayText } from "../ui/terminal-text.ts";
 import { peerAddress } from "./address.ts";
 import type { PeerSendFailure } from "./mailbox.ts";
 import type { PeerKind, PeerRecord, PeerStatus } from "./registry.ts";
@@ -106,9 +107,9 @@ const peerResultWords = (live: LiveTools) => {
 /** The base's peer words for the tools this session can have. */
 export const peerResultText = forLive(peerResultWords);
 
-/** The first line of a message, for a one-line notice. */
+/** The first line of a message, for a one-line notice: another process's text, so without its escape sequences and control characters. */
 function firstLine(text: string, max = 80): string {
-	const line = text.trim().split("\n")[0] ?? "";
+	const line = sanitizeDisplayText(text).trim().split("\n")[0] ?? "";
 	return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 }
 
@@ -118,6 +119,6 @@ function firstLine(text: string, max = 80): string {
  */
 export function heldMailNotice({ waiting, limit, latest }: { waiting: number; limit: number; latest?: { from: string; text: string } }): string {
 	const what = `${waiting} peer message${waiting === 1 ? " is" : "s are"} waiting`;
-	const from = latest ? ` (latest from ${peerAddress(latest.from)}: "${firstLine(latest.text)}")` : "";
+	const from = latest ? ` (latest from ${peerAddress(sanitizeDisplayText(latest.from))}: "${firstLine(latest.text)}")` : "";
 	return `${what}${from}. ${brand.name} took ${limit} peer messages in a row without input from you, so it is holding new ones. Send any message here to let them in.`;
 }
