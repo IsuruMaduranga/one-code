@@ -173,10 +173,14 @@ export class PeerSession {
 		for (const question of this.questions.values()) if (question.from === to) question.refused = true;
 	}
 
-	/** Send for the session's model. The oldest open question from that peer, if any, gets this as its answer. */
+	/**
+	 * Send for the session's model. The oldest open question from that peer
+	 * that reached the conversation, if any, gets this as its answer: a
+	 * question the model has not read yet cannot be what it answers.
+	 */
 	send(to: string, text: string): PeerSendOutcome {
 		if (to === this.record.name) return { ok: false, failure: { kind: "self", name: to } };
-		const replyId = [...this.questions].find(([, question]) => question.from === to)?.[0];
+		const replyId = [...this.questions].find(([, question]) => question.from === to && question.delivered)?.[0];
 		try {
 			const { recipient } = sendPeerMessage(this.dir, { from: this.record.name, to, text, ...(replyId ? { inReplyTo: replyId } : {}) }, this.clock);
 			if (replyId) {

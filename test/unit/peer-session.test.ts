@@ -178,6 +178,18 @@ describe("a sender that blocks for the answer", () => {
 		expect(answers(claude)).toEqual([["4", "r1"], ["anything else?", undefined]]);
 	});
 
+	it("does not take a message sent before the question reached the conversation as its answer", () => {
+		const a = mount();
+		const claude = caller();
+		ask(a, claude, "r1");
+		a.session.tick();
+		expect(a.session.send("claude", "unrelated")).toMatchObject({ ok: true, answered: false });
+		expect(a.record().answering).toEqual(["r1"]);
+		a.session.delivered(["r1"]);
+		expect(a.session.send("claude", "4")).toMatchObject({ ok: true, answered: true });
+		expect(answers(claude)).toEqual([["unrelated", undefined], ["4", "r1"]]);
+	});
+
 	it("sends the turn's final text as the answer when the model sent nothing", () => {
 		const a = mount();
 		const claude = caller();
