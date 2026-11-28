@@ -22,6 +22,14 @@
  * first request caches only up to the user message.
  * A miss is a FAIL, except on OpenRouter, which can route either request to
  * another upstream host than the parent's: a WARN there.
+ *
+ * With `--wire <dump>` (the phase's dump-requests file) the fork's first
+ * request must also declare up front the parent's tools and no others, by
+ * name and order (entries sent with `defer_loading` aside). A tool the fork adds goes after the parent's, ahead of the prompt on
+ * a provider that renders tools first, and the cache misses from there: the
+ * read check cannot tell that from a routing miss on OpenRouter, so this one
+ * fails on every provider. A dump that does not hold both requests (Codex
+ * over a WebSocket) is reported as SKIP, never as a pass.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -31,8 +39,10 @@ const args = process.argv.slice(2);
 const dir = args[0];
 const modelAt = args.indexOf("--model");
 const model = modelAt >= 0 ? args[modelAt + 1] ?? "" : "";
+const wireAt = args.indexOf("--wire");
+const wire = wireAt >= 0 ? args[wireAt + 1] ?? "" : "";
 if (!dir) {
-	console.error("usage: cache-probe-fork.mjs <session-dir> --model <provider/model>");
+	console.error("usage: cache-probe-fork.mjs <session-dir> --model <provider/model> [--wire <dump.jsonl>]");
 	process.exit(2);
 }
 
@@ -114,7 +124,58 @@ function check(who, usage) {
 		failed = true;
 	}
 }
+/** A tool entry's name in the Anthropic/Responses (`name`) or Chat Completions (`function.name`) shape. */
+const toolNameOf = (tool) => (typeof tool?.name === "string" ? tool.name : typeof tool?.function?.name === "string" ? tool.function.name : undefined);
+/** A request's conversation list (`messages`, or the Responses `input`). */
+const listOf = (body) => (Array.isArray(body?.messages) ? body.messages : Array.isArray(body?.input) ? body.input : []);
+/**
+ * The tools a request declares up front, by name, as cache-probe.mjs reads
+ * them: top-level `tools` and the Responses tool items in the list, less the
+ * entries sent with `defer_loading`. A deferred entry is not part of the
+ * cached prefix, and a fork adds one of its own (its hand-back tool).
+ */
+function declaredNames(body) {
+	const tools = Array.isArray(body?.tools) ? [...body.tools] : [];
+	for (const item of listOf(body)) {
+		if ((item?.type === "additional_tools" || item?.type === "tool_search_output") && Array.isArray(item.tools)) tools.push(...item.tools);
+	}
+	return tools.filter((tool) => tool?.defer_loading !== true).map(toolNameOf).filter((name) => name !== undefined);
+}
+
+/**
+ * The tools check. Side calls declare no tools, and the parent waits while its
+ * fork runs, so among the dumped requests that declare tools the parent's
+ * spawning one is its `spawnIndex`-th and the fork's first one comes next.
+ */
+function checkTools(spawnIndex) {
+	let bodies = [];
+	try {
+		bodies = readFileSync(wire, "utf8").split("\n").filter((line) => line.trim()).map((line) => JSON.parse(line));
+	} catch {
+		// No dump, or a line that is not JSON: reported below.
+	}
+	const withTools = bodies.filter((body) => declaredNames(body).length > 0);
+	const parentBody = withTools[spawnIndex - 1];
+	const forkBody = withTools[spawnIndex];
+	if (!parentBody || !forkBody || listOf(forkBody).length <= listOf(parentBody).length) {
+		console.log(`SKIP  fork tools: the dump does not hold the parent's request and the fork's first one (${withTools.length} request(s) with tools in ${wire}); a WebSocket transport is not dumped`);
+		return;
+	}
+	const parentNames = declaredNames(parentBody);
+	const forkNames = declaredNames(forkBody);
+	if (parentNames.join("\n") === forkNames.join("\n")) {
+		console.log(`PASS  fork tools: the fork's first request declares up front the parent's ${parentNames.length} tools and no others`);
+		return;
+	}
+	const added = forkNames.filter((name) => !parentNames.includes(name));
+	const missing = parentNames.filter((name) => !forkNames.includes(name));
+	const what = [added.length > 0 ? `adds ${added.join(", ")}` : "", missing.length > 0 ? `lacks ${missing.join(", ")}` : "", added.length + missing.length === 0 ? "orders them differently" : ""].filter(Boolean).join("; ");
+	console.log(`FAIL  fork tools: the fork's first request ${what} (parent ${parentNames.length} tools, fork ${forkNames.length}); a tool the parent keeps behind tool_search must stay deferred in the fork`);
+	failed = true;
+}
+
 check("the fork's first request", forkReplies[0].message.usage);
+if (wire) checkTools(assistants(mainFile).filter(({ at }) => at <= spawn.at).length);
 // The parent's own next request extends the same prompt, so it reads it too.
 const next = assistants(mainFile).find(({ at }) => at > spawn.at);
 if (next) check("the parent's next request after the fork", next.message.usage);
