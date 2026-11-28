@@ -31,7 +31,6 @@ import { dirname, join } from "node:path";
 import { isPathAtOrUnder } from "../../lib/profile/paths.ts";
 import { createHash } from "node:crypto";
 import { PACKAGE_ROOT } from "../../lib/core/package-root.ts";
-import { StringEnum } from "../../lib/core/string-enum.ts";
 import type { Api, Message, Model } from "@earendil-works/pi-ai";
 import { type AgentToolResult, defineTool, getAgentDir, type ExtensionAPI, type ExtensionContext, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
@@ -137,6 +136,7 @@ import { dockRowsReporter, trackDockRows } from "../../lib/ui/dock-rows.ts";
 import { cronWords } from "../../lib/agents/cron-text.ts";
 import { type AgentTools, type LaunchLine, type RunStatus, type SubagentRefusal, refusalShownLine, subagentResultText } from "../../lib/agents/subagent-text.ts";
 import { LOG_WRITE_INTERVAL_MS, MAX_SPAWN_DEPTH, type PreparedRun, type Resident, RESIDENT_IDLE_MS, residentPending, type RunOutcome, type RunRequest, type SharedFlags, spawnFallbackModel, type StopKind, type TaskResult } from "./run-shapes.ts";
+import { nestedAgentParams, subagentParams, type SubagentParams } from "./tool-params.ts";
 
 /** How the guide's setup list names a server that is not connected. */
 const MCP_STATUS_LABELS: Record<McpStatusKind, string | undefined> = {
@@ -145,40 +145,6 @@ const MCP_STATUS_LABELS: Record<McpStatusKind, string | undefined> = {
 	authNeeded: "needs authentication",
 	connecting: "connecting",
 	disabled: "disabled",
-};
-
-/** The Agent tool's schema, in the profile's words. */
-const subagentParams = (words: SubagentsText) => {
-	const d = words.agentParams;
-	return Type.Object({
-		subagent_type: Type.Optional(Type.String({ description: d.subagent_type })),
-		task: Type.String({ description: d.task }),
-		// `prompt` is Claude Code's name for the task text and `description` its short
-		// title. A CC-trained model writes `{subagent_type, description, prompt}`; pi
-		// does not reject unknown keys, so without these the task silently became ""
-		// (TOOL-FIDELITY-REVIEW-2026-09-07 H1). Accept both as aliases.
-		prompt: Type.Optional(Type.String({ description: d.prompt })),
-		description: Type.Optional(Type.String({ description: d.description })),
-		name: Type.Optional(Type.String({ description: d.name })),
-		model: Type.Optional(Type.String({ description: d.model })),
-		allow_expensive: Type.Optional(Type.Boolean({ description: d.allow_expensive })),
-		thinking: Type.Optional(StringEnum(["off", "minimal", "low", "medium", "high"] as const, { description: d.thinking })),
-		isolation: Type.Optional(StringEnum(["worktree"] as const, { description: d.isolation })),
-		action: Type.Optional(StringEnum(["run", "list"] as const, { description: d.action })),
-	});
-};
-type SubagentParams = Static<ReturnType<typeof subagentParams>>;
-
-/** The Agent tool's schema inside a non-fork child: the nested run's options only. */
-const nestedAgentParams = (words: SubagentsText) => {
-	const d = words.nestedAgentParams;
-	return Type.Object({
-		subagent_type: Type.Optional(Type.String({ description: d.subagent_type })),
-		task: Type.String({ description: d.task }),
-		prompt: Type.Optional(Type.String({ description: d.prompt })),
-		description: Type.Optional(Type.String({ description: d.description })),
-		name: Type.Optional(Type.String({ description: d.name })),
-	});
 };
 
 /** The three capability blocks subagents owns on message 1. */
