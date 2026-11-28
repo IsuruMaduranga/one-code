@@ -15,6 +15,7 @@ import {
 	resolveSubagentModel,
 	subagentModelMenu,
 	subagentModelNotes,
+	refusedChoiceMenu,
 	refusedModelNote,
 	subagentModelsReminder,
 	subagentStatusModel,
@@ -1133,5 +1134,24 @@ describe("refusedModelNote", () => {
 			words().refused({ model: "openai/gpt-5-chat-latest", newDefault: "openai/gpt-5.2" }),
 		);
 		expect(refusedModelNote("openai/gpt-5-chat-latest", undefined)).toBe(words().refused({ model: "openai/gpt-5-chat-latest" }));
+	});
+});
+
+describe("refusedChoiceMenu", () => {
+	it("is the menu around the default a run gets without the refused choice", () => {
+		const cases: Array<{ configuredDefault: SubagentDefault | undefined; sessionModel: any }> = [
+			{ configuredDefault: undefined, sessionModel: anthropic[0] },
+			{ configuredDefault: setting("anthropic/claude-haiku-4-5"), sessionModel: anthropic[0] },
+			{ configuredDefault: undefined, sessionModel: { ...openai[0], input: ["text", "image"] } },
+			{ configuredDefault: undefined, sessionModel: undefined },
+		];
+		for (const { configuredDefault, sessionModel } of cases) {
+			const available = [...anthropic, ...openai];
+			const requireImageInput = supportsImageInput(sessionModel);
+			const fallback = resolveSubagentModel({ configuredDefault, sessionModel, available, requireImageInput });
+			expect(refusedChoiceMenu({ configuredDefault, sessionModel, available })).toBe(
+				subagentModelsReminder({ available, sessionModel, defaultModel: fallback.model, defaultSource: fallback.source, requireImageInput }),
+			);
+		}
 	});
 });

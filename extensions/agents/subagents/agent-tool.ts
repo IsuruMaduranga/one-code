@@ -18,7 +18,7 @@ import {
 	resolveSubagentModel,
 	subagentModelNotes,
 	userNotices,
-	subagentModelsReminder,
+	refusedChoiceMenu,
 } from "../../lib/models/subagent-model.ts";
 import { generateTaskId } from "../../lib/agents/task-registry.ts";
 import { OUTPUT_CAP } from "./outcome.ts";
@@ -195,45 +195,15 @@ export function createAgentCall(
 						: resolveAutoDefault(ctx.model, available, configuredDefault);
 				if (resolution.unresolved) {
 					// The main model chose this string; the menu lets it retry.
-					const fallback = resolveSubagentModel({
-						configuredDefault: configuredDefault,
-						sessionModel: ctx.model,
-						available,
-						requireImageInput: supportsImageInput(ctx.model),
-					});
 					return refuseCall({
 						kind: "unknownModel",
 						model: resolution.unresolved,
 						...(resolution.unresolvedReason ? { reason: resolution.unresolvedReason } : {}),
-						menu: subagentModelsReminder({
-							available,
-							sessionModel: ctx.model,
-							defaultModel: fallback.model,
-							defaultSource: fallback.source,
-							requireImageInput: supportsImageInput(ctx.model),
-						}),
+						menu: refusedChoiceMenu({ configuredDefault, sessionModel: ctx.model, available }),
 					});
 				}
 				const gate = expensiveModelGate(resolution, ctx.model, params.allow_expensive);
-				if (gate) {
-					const fallback = resolveSubagentModel({
-						configuredDefault: configuredDefault,
-						sessionModel: ctx.model,
-						available,
-						requireImageInput: supportsImageInput(ctx.model),
-					});
-					return refuseCall({
-						kind: "expensiveModel",
-						gate,
-						menu: subagentModelsReminder({
-							available,
-							sessionModel: ctx.model,
-							defaultModel: fallback.model,
-							defaultSource: fallback.source,
-							requireImageInput: supportsImageInput(ctx.model),
-						}),
-					});
-				}
+				if (gate) return refuseCall({ kind: "expensiveModel", gate, menu: refusedChoiceMenu({ configuredDefault, sessionModel: ctx.model, available }) });
 				for (const notice of userNotices(resolution)) notifyModelOnce(ctx, notice);
 				for (const note of subagentModelNotes(resolution)) modelNotes.add(note);
 				const resolved = resolution.model ? modelSpec(resolution.model) : undefined;

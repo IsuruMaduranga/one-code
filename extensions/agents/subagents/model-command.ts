@@ -11,7 +11,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { modelIdentity, supportsImageInput } from "../../lib/models/model-policy.ts";
 import { applicableSubagentDefault, AUTO_SUBAGENT_MODEL, loadSubagentDefault, persistSubagentModel, SUBAGENT_MODEL_KNOB } from "../../lib/models/subagent-default.ts";
-import { resolveSubagentModel, subagentModelsReminder } from "../../lib/models/subagent-model.ts";
+import { resolveSubagentModel, refusedChoiceMenu } from "../../lib/models/subagent-model.ts";
 import { configuredDefaultLine, knobsNotApplied } from "../../lib/models/subagent-model-text.ts";
 import { modelPickerComponent, pickerSpec, toPickerEntries, type PickerEntry } from "../../lib/models/model-picker.ts";
 import { chosenModelWarnings } from "../../lib/models/model-choice-warnings.ts";
@@ -97,23 +97,8 @@ export function registerSubagentModelCommand(
 			requireImageInput: supportsImageInput(ctx.model),
 		});
 		if (resolution.unresolved) {
-			const fallback = resolveSubagentModel({
-				configuredDefault: applicableSubagentDefault(loadSubagentDefault(os.homedir()), ctx.model),
-				sessionModel: ctx.model,
-				available,
-				requireImageInput: supportsImageInput(ctx.model),
-			});
-			ctx.ui.notify(
-				`${resolution.unresolvedReason ?? `No available model matches "${spec}".`}\n\n` +
-					subagentModelsReminder({
-						available,
-						sessionModel: ctx.model,
-						defaultModel: fallback.model,
-						defaultSource: fallback.source,
-						requireImageInput: supportsImageInput(ctx.model),
-					}),
-				"error",
-			);
+			const menu = refusedChoiceMenu({ configuredDefault: applicableSubagentDefault(loadSubagentDefault(os.homedir()), ctx.model), sessionModel: ctx.model, available });
+			ctx.ui.notify(`${resolution.unresolvedReason ?? `No available model matches "${spec}".`}\n\n${menu}`, "error");
 			return;
 		}
 		const resolved = resolution.model;

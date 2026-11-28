@@ -562,3 +562,15 @@ export function subagentModelsReminder(options: MenuOptions): string {
 	const warning = defaultCostsMoreWarning(options);
 	return subagentModelWordsInForce().menu({ lines: menu, notes: [...(setting ? [setting] : []), ...(warning ? [warning] : [])] });
 }
+
+/**
+ * The menu a refused model choice carries, so whoever chose can pick again:
+ * the models available, around the default a run gets without that choice.
+ * The Agent tool's two model refusals and `/subagent` show the same one.
+ */
+export function refusedChoiceMenu(options: { configuredDefault: SubagentDefault | undefined; sessionModel: Model<Api> | undefined; available: Model<Api>[] }): string {
+	const { configuredDefault, sessionModel, available } = options;
+	const requireImageInput = supportsImageInput(sessionModel);
+	const fallback = resolveSubagentModel({ configuredDefault, sessionModel, available, requireImageInput });
+	return subagentModelsReminder({ available, sessionModel, defaultModel: fallback.model, defaultSource: fallback.source, requireImageInput });
+}
