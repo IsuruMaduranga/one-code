@@ -3,6 +3,7 @@
  * the snapshot the base gathers from git, clipped where the status is long.
  * The block's words: git-status-wording.test.ts.
  */
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { collectGitStatus, formatGitStatus, GIT_STATUS_MAX_CHARS, type GitSnapshot } from "../../extensions/lib/context/git-status.ts";
 import { fakeRunner, IN_WORK_TREE } from "./helpers/git-runner.ts";
@@ -23,50 +24,82 @@ describe("collectGitStatus", () => {
 	const base = IN_WORK_TREE;
 	const snapshot = { branch: "feature/x", mainBranch: "feature/x", user: "Ada", status: "M a.ts", commits: "abc First" };
 
-	it("returns null outside a git work tree", () => {
-		expect(collectGitStatus("/x", fakeRunner({}))).toBeNull();
+	it("returns null outside a git work tree", async () => {
+		expect(await collectGitStatus("/x", fakeRunner({}))).toBeNull();
 	});
 
-	it("derives the main branch from origin/HEAD, stripping the origin/ prefix", () => {
-		const collected = collectGitStatus("/x", fakeRunner({ ...base, "symbolic-ref --short refs/remotes/origin/HEAD": "origin/trunk" }));
+	it("derives the main branch from origin/HEAD, stripping the origin/ prefix", async () => {
+		const collected = await collectGitStatus("/x", fakeRunner({ ...base, "symbolic-ref --short refs/remotes/origin/HEAD": "origin/trunk" }));
 		expect(collected).toBe(block({ ...snapshot, mainBranch: "trunk" }));
 	});
 
-	it("falls back to a local main, then master, then the current branch", () => {
+	it("falls back to a local main, then master, then the current branch", async () => {
 		const withMain = fakeRunner({ ...base, "rev-parse --verify --quiet main": "sha" });
-		expect(collectGitStatus("/x", withMain)).toBe(block({ ...snapshot, mainBranch: "main" }));
+		expect(await collectGitStatus("/x", withMain)).toBe(block({ ...snapshot, mainBranch: "main" }));
 
 		const withMaster = fakeRunner({ ...base, "rev-parse --verify --quiet master": "sha" });
-		expect(collectGitStatus("/x", withMaster)).toBe(block({ ...snapshot, mainBranch: "master" }));
+		expect(await collectGitStatus("/x", withMaster)).toBe(block({ ...snapshot, mainBranch: "master" }));
 
 		// No origin/HEAD and no local main/master: the current branch stands in.
-		expect(collectGitStatus("/x", fakeRunner(base))).toBe(block(snapshot));
+		expect(await collectGitStatus("/x", fakeRunner(base))).toBe(block(snapshot));
 	});
 
-	it("degrades a failing field to empty rather than dropping the block", () => {
+	it("degrades a failing field to empty rather than dropping the block", async () => {
 		const noUser = { ...base };
 		delete (noUser as Record<string, string>)["config user.name"];
-		expect(collectGitStatus("/x", fakeRunner(noUser))).toBe(block({ ...snapshot, user: "" }));
+		expect(await collectGitStatus("/x", fakeRunner(noUser))).toBe(block({ ...snapshot, user: "" }));
 	});
 
-	it("passes a clean tree as an empty status", () => {
-		expect(collectGitStatus("/x", fakeRunner({ ...base, "status --porcelain": "" }))).toBe(block({ ...snapshot, status: "" }));
+	it("passes a clean tree as an empty status", async () => {
+		expect(await collectGitStatus("/x", fakeRunner({ ...base, "status --porcelain": "" }))).toBe(block({ ...snapshot, status: "" }));
 	});
 
-	it("drops the block when git status fails or times out, rather than claiming a clean tree", () => {
+	it("drops the block when git status fails or times out, rather than claiming a clean tree", async () => {
 		const noStatus = { ...base };
 		delete (noStatus as Record<string, string>)["status --porcelain"];
-		expect(collectGitStatus("/x", fakeRunner(noStatus))).toBeNull();
+		expect(await collectGitStatus("/x", fakeRunner(noStatus))).toBeNull();
 	});
 
-	it("clips a long status at 2,000 characters with the profile's note naming the shell tool", () => {
+	it("clips a long status at 2,000 characters with the profile's note naming the shell tool", async () => {
 		const lines = Array.from({ length: 5000 }, (_, i) => `?? generated/file-${i}.txt`);
 		const status = lines.join("\n");
 		const clipped = (shellTool: string) => `${status.substring(0, GIT_STATUS_MAX_CHARS)}${context.gitStatusClipped({ maxChars: GIT_STATUS_MAX_CHARS, shellTool })}`;
-		expect(collectGitStatus("/x", fakeRunner({ ...base, "status --porcelain": status }))).toBe(block({ ...snapshot, status: clipped("bash") }));
-		expect(collectGitStatus("/x", fakeRunner({ ...base, "status --porcelain": status }), "powershell")).toBe(block({ ...snapshot, status: clipped("powershell") }));
+		expect(await collectGitStatus("/x", fakeRunner({ ...base, "status --porcelain": status }))).toBe(block({ ...snapshot, status: clipped("bash") }));
+		expect(await collectGitStatus("/x", fakeRunner({ ...base, "status --porcelain": status }), "powershell")).toBe(block({ ...snapshot, status: clipped("powershell") }));
 		// At the limit exactly, nothing is cut.
 		const exact = "x".repeat(GIT_STATUS_MAX_CHARS);
-		expect(collectGitStatus("/x", fakeRunner({ ...base, "status --porcelain": exact }))).toBe(block({ ...snapshot, status: exact }));
+		expect(await collectGitStatus("/x", fakeRunner({ ...base, "status --porcelain": exact }))).toBe(block({ ...snapshot, status: exact }));
+	});
+
+	it("asks git nothing more outside a work tree", async () => {
+		const asked: string[] = [];
+		const block = await collectGitStatus("/x", (args) => {
+			asked.push(args.join(" "));
+			return null;
+		});
+		expect(block).toBeNull();
+		expect(asked).toEqual(["rev-parse --is-inside-work-tree"]);
+	});
+
+	it("starts the work tree's commands together, not one after another", async () => {
+		const started: string[] = [];
+		const release: Array<() => void> = [];
+		const answer = fakeRunner(base);
+		const pending = collectGitStatus("/x", (args) => {
+			const key = args.join(" ");
+			if (key === "rev-parse --is-inside-work-tree") return answer(args);
+			started.push(key);
+			return new Promise((resolve) => release.push(() => resolve(answer(args))));
+		});
+		await new Promise((resolve) => setImmediate(resolve));
+		// Nothing has answered yet, and every command is already running.
+		expect(started).toEqual(expect.arrayContaining(["branch --show-current", "config user.name", "status --porcelain", "log -5 --format=%h %s"]));
+		for (const go of release) go();
+		expect(await pending).toBe(block(snapshot));
+	});
+
+	it("is null, not a rejection, when git cannot even start in the directory", async () => {
+		// A working directory that is a file: Node throws from the spawn itself.
+		expect(await collectGitStatus(fileURLToPath(import.meta.url))).toBeNull();
 	});
 });

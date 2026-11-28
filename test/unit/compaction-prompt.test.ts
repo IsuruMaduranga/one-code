@@ -4,7 +4,7 @@
  * profile/test/profile-compaction-text.test.ts.
  */
 import { describe, expect, it } from "vitest";
-import { extractSummary } from "../../extensions/context/compaction/prompt.ts";
+import { combinedUsage, extractSummary } from "../../extensions/context/compaction/prompt.ts";
 
 describe("extractSummary", () => {
 	it("keeps only the summary block, dropping the analysis scratch work", () => {
@@ -32,14 +32,21 @@ describe("extractSummary", () => {
 		expect(extractSummary(reply)).toBe("1. Primary Request: build x");
 	});
 
-	it("uses an untagged reply whole rather than losing the compaction to a formatting slip", () => {
-		expect(extractSummary("<analysis>x</analysis>\nplain summary text")).toBe("plain summary text");
-		expect(extractSummary("just text")).toBe("just text");
+	it("reports an untagged reply as undefined, so the hook asks once more instead of storing an answer", () => {
+		expect(extractSummary("<analysis>x</analysis>\nplain summary text")).toBeUndefined();
+		expect(extractSummary("The marker in f2.txt is MARKER-B.")).toBeUndefined();
 	});
 
 	it("reports nothing usable as undefined", () => {
 		expect(extractSummary("<summary>   </summary>")).toBeUndefined();
 		expect(extractSummary("<analysis>only scratch</analysis>")).toBeUndefined();
 		expect(extractSummary("")).toBeUndefined();
+	});
+});
+
+describe("combinedUsage", () => {
+	it("adds every token count and cost field of the two calls", () => {
+		const usage = (n: number) => ({ input: n, output: n, cacheRead: n, cacheWrite: n, totalTokens: 4 * n, cost: { input: n, output: n, cacheRead: n, cacheWrite: n, total: 4 * n } });
+		expect(combinedUsage(usage(1), usage(2))).toEqual(usage(3));
 	});
 });

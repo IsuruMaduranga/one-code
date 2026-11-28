@@ -9,6 +9,8 @@
  * limit and to the room the context window leaves.
  */
 
+import type { Usage } from "@earendil-works/pi-ai";
+
 export const COMPACTION_MAX_TOKENS = 128_000;
 
 /**
@@ -18,9 +20,9 @@ export const COMPACTION_MAX_TOKENS = 128_000;
  * run's analysis said "wrapped in `<analysis>` and `<summary>` tags", the
  * loose regex anchored on that mention, and the stored summary began with the
  * tail of the analysis. Greedy to the last closing tag, so an embedded example
- * cannot truncate the real block. A response without a well-formed block
- * (small models drift) is used whole minus any analysis — losing the whole
- * compaction over a formatting slip would hurt more than untidy text.
+ * cannot truncate the real block. A response without a block is undefined:
+ * stored whole, a small model's answer to the newest message replaced the
+ * conversation it should have summarized, so the hook asks once more instead.
  */
 export function extractSummary(text: string): string | undefined {
 	const lineAnchored = text.match(/^[ \t]*<summary>[ \t]*\n([\s\S]*)\n[ \t]*<\/summary>[ \t]*$/m);
@@ -28,7 +30,24 @@ export function extractSummary(text: string): string | undefined {
 	// Loose fallback, only after dropping analysis blocks so an inline mention
 	// there cannot become the anchor again.
 	const withoutAnalysis = text.replace(/<analysis>[\s\S]*?<\/analysis>/g, "");
-	const loose = withoutAnalysis.match(/<summary>([\s\S]*)<\/summary>/);
-	if (loose) return loose[1].trim() || undefined;
-	return withoutAnalysis.trim() || undefined;
+	return withoutAnalysis.match(/<summary>([\s\S]*)<\/summary>/)?.[1].trim() || undefined;
+}
+
+/** The field-wise sum of two calls' usage: a retried compaction reports both. */
+export function combinedUsage(first: Usage, second: Usage): Usage {
+	return {
+		...second,
+		input: first.input + second.input,
+		output: first.output + second.output,
+		cacheRead: first.cacheRead + second.cacheRead,
+		cacheWrite: first.cacheWrite + second.cacheWrite,
+		totalTokens: first.totalTokens + second.totalTokens,
+		cost: {
+			input: first.cost.input + second.cost.input,
+			output: first.cost.output + second.cost.output,
+			cacheRead: first.cost.cacheRead + second.cost.cacheRead,
+			cacheWrite: first.cost.cacheWrite + second.cost.cacheWrite,
+			total: first.cost.total + second.cost.total,
+		},
+	};
 }

@@ -56,8 +56,59 @@ describe("compaction summarizer failures", () => {
 		const { fake, ctx, event } = setup();
 		complete.mockRejectedValueOnce(new Error("Connection closed"));
 		expect(await fake.fireOne("session_before_compact", event, ctx)).toBeUndefined();
-		complete.mockResolvedValueOnce(response("stop", "<analysis>Thinking</analysis><summary> </summary>") as never);
+		const empty = response("stop", "<analysis>Thinking</analysis><summary> </summary>");
+		complete.mockResolvedValueOnce(empty as never).mockResolvedValueOnce(empty as never);
 		expect(await fake.fireOne("session_before_compact", event, ctx)).toBeUndefined();
+	});
+
+	it("asks once more when the reply has no summary block, and stores the second reply's summary", async () => {
+		const { fake, ctx, event } = setup();
+		complete.mockResolvedValueOnce(response("stop", "The answer to your question is 42.") as never);
+		const result = await fake.fireOne<{ compaction: { summary: string } }>("session_before_compact", event, ctx);
+		expect(complete).toHaveBeenCalledTimes(2);
+		expect(result?.compaction.summary).toContain("Preserved context.");
+		expect(result?.compaction.summary).not.toContain("42");
+		const [first, retry] = complete.mock.calls.map((call) => JSON.stringify(call[1]));
+		const retried = (body: string) => body.includes('\\"retry\\":true') || body.includes("For this reply only");
+		expect(retried(first)).toBe(false);
+		expect(retried(retry)).toBe(true);
+	});
+
+	it("sends the retry as the first request with only its last message changed, and reports both calls' usage", async () => {
+		const { fake, ctx, event } = setup();
+		const billed = (input: number) => ({ ...reply("The answer is 42."), usage: { input, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: input + 1, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: input / 1000 } } });
+		complete.mockResolvedValueOnce(billed(100) as never).mockResolvedValueOnce({ ...billed(30), content: [{ type: "text", text: "<summary>Kept.</summary>" }] } as never);
+		const result = await fake.fireOne<{ compaction: { usage: { input: number; cost: { total: number } } } }>("session_before_compact", event, ctx);
+		const [first, retry] = complete.mock.calls.map((call) => call[1] as unknown as { systemPrompt: string; messages: { content: unknown }[]; tools?: unknown });
+		expect(retry.systemPrompt).toBe(first.systemPrompt);
+		expect(retry.tools).toEqual(first.tools);
+		expect(retry.messages.slice(0, -1)).toEqual(first.messages.slice(0, -1));
+		expect(retry.messages.at(-1)?.content).not.toEqual(first.messages.at(-1)?.content);
+		expect(result?.compaction.usage.input).toBe(130);
+		expect(result?.compaction.usage.cost.total).toBeCloseTo(0.13);
+	});
+
+	it("puts the standalone request's cache marker on the conversation, not on the instruction", async () => {
+		const { fake, ctx, event } = setup();
+		await fake.fireOne("session_before_compact", event, ctx);
+		const options = complete.mock.calls[0][2] as unknown as { onPayload: (payload: unknown) => unknown };
+		const payload = {
+			messages: [
+				{ role: "user", content: [{ type: "text", text: "Current session task" }] },
+				{ role: "user", content: [{ type: "text", text: "instruction", cache_control: { type: "ephemeral" } }] },
+			],
+		};
+		const sent = options.onPayload(payload) as typeof payload;
+		expect(sent.messages[0].content[0]).toHaveProperty("cache_control");
+		expect(sent.messages[1].content[0]).not.toHaveProperty("cache_control");
+	});
+
+	it("leaves the compaction to pi when the retry has no summary block either", async () => {
+		const { fake, ctx, event } = setup();
+		const answer = response("stop", "The answer to your question is 42.");
+		complete.mockResolvedValueOnce(answer as never).mockResolvedValueOnce(answer as never);
+		expect(await fake.fireOne("session_before_compact", event, ctx)).toBeUndefined();
+		expect(complete).toHaveBeenCalledTimes(2);
 	});
 
 	it("keeps a successful summary and manual instructions", async () => {
@@ -142,5 +193,35 @@ describe("compaction fallback reporting", () => {
 		await fake.fireOne("session_before_compact", event, ctx);
 		expect(notify).toHaveBeenCalledTimes(1);
 		expect(notify.mock.calls[0][0]).toContain("Connection closed");
+	});
+});
+
+/** What the hook told the profile about the kept tail, read from either profile's rendering of the summary. */
+function recentKeptOf(summary: string | undefined): string | undefined {
+	if (!summary) return undefined;
+	if (summary.includes('"recentKept":"unseen"') || summary.includes("written without seeing them")) return "unseen";
+	if (summary.includes('"recentKept":"seen"') || summary.includes("kept verbatim.")) return "seen";
+	return undefined;
+}
+
+describe("compaction kept-tail note", () => {
+	it("says the summarizer did not see the kept reply when the request was built without it", async () => {
+		const { fake, ctx, event } = setup();
+		const result = await fake.fireOne<{ compaction: { summary: string } }>("session_before_compact", event, ctx);
+		expect(recentKeptOf(result?.compaction.summary)).toBe("unseen");
+	});
+
+	it("says the summarizer saw the kept reply only when the replay sent it", async () => {
+		const sent = setup();
+		await sent.fake.fire("context", { messages: sent.messages }, sent.ctx);
+		const seen = await sent.fake.fireOne<{ compaction: { summary: string } }>("session_before_compact", sent.event, sent.ctx);
+		expect(JSON.stringify(complete.mock.calls.at(-1)?.[1])).toContain("Current session reply");
+		expect(recentKeptOf(seen?.compaction.summary)).toBe("seen");
+
+		const missing = setup();
+		await missing.fake.fire("context", { messages: [missing.messages[0]] }, missing.ctx);
+		const unseen = await missing.fake.fireOne<{ compaction: { summary: string } }>("session_before_compact", missing.event, missing.ctx);
+		expect(JSON.stringify(complete.mock.calls.at(-1)?.[1])).not.toContain("Current session reply");
+		expect(recentKeptOf(unseen?.compaction.summary)).toBe("unseen");
 	});
 });

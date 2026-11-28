@@ -69,7 +69,7 @@ const WALL_CLOCK_CAP_MS = 30 * 60 * 1000;
 /**
  * Tools the runtime injects into a child; the permission gate must never gate
  * them. `SubagentHandback` only returns the child's report to its caller.
- * `Agent` is the injected child-spawn tool (index.ts) — the spawn itself
+ * `Agent` is the injected child-spawn tool (nested-agent-tool.ts) — the spawn itself
  * is free (matching the main conversation's auto-allowed Agent tool); every
  * tool call the spawned grandchild makes still runs through the real gate.
  */
@@ -155,7 +155,7 @@ export interface ResidentRunOptions extends Omit<ChildSessionSpec, "sessionFile"
  */
 export function newChildSessionManager(spec: Pick<ChildSessionSpec, "cwd" | "forkFrom" | "forkMessages" | "sessionFile" | "sessionDir">): SessionManager {
 	// The resume cwd is passed explicitly: a worktree run's persisted cwd may
-	// be gone by the time it is messaged (index.ts substitutes the parent cwd).
+	// be gone by the time it is messaged (send-message.ts substitutes the parent cwd).
 	if (spec.sessionFile) return SessionManager.open(spec.sessionFile, undefined, spec.cwd);
 	// pi writes a session file with its first assistant reply, so a parent with
 	// no transcript yet (or run with --no-session) has nothing to clone.

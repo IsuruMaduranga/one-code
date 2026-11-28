@@ -37,7 +37,7 @@ import { defaultDiscoverRoots, discoverPlugins } from "../../lib/plugins/plugins
 import { childExtensionPaths } from "../../lib/agents/child-extensions.ts";
 import { oneTurnHandbackSlot, subagentHandbackExtension } from "../../lib/agents/subagent-handback.ts";
 import type { SubagentDefault } from "../../lib/models/subagent-default.ts";
-import { expensiveModelGate, resolveSubagentModel, subagentModelMenu } from "../../lib/models/subagent-model.ts";
+import { expensiveModelGate, refusedChoiceMenuLines, resolveSubagentModel } from "../../lib/models/subagent-model.ts";
 import { withoutUnusable } from "../../lib/models/model-unusable.ts";
 import { cleanupWorktree, createWorktree, isGitRepo, type Worktree } from "../../lib/agents/agent-worktree.ts";
 import type { AgentCallOptions, AgentCallResult, AgentEffort, AgentRunUpdate, KeptWorktree } from "./types.ts";
@@ -91,7 +91,7 @@ export interface AgentRunnerOptions {
 /**
  * Judge one `agent()` prompt as a delegation before the child starts — the
  * same `Agent` check the main conversation's spawns and a subagent's nested
- * spawns go through (matcher DELEGATION_TOOLS; agents/subagents/index.ts). The one
+ * spawns go through (matcher DELEGATION_TOOLS; agents/subagents/nested-agent-tool.ts). The one
  * `workflow` call was classified when the script was submitted, but every
  * prompt is computed inside the vm afterwards, often from an earlier agent's
  * output, and until 2026-09-05 none of them was judged
@@ -167,19 +167,7 @@ export function resolveWorkflowAgentModel(input: WorkflowModelInput): {
 		requireImageInput: supportsImageInput(input.sessionModel),
 	});
 	if (resolution.unresolved) {
-		const fallback = resolveSubagentModel({
-			configuredDefault: input.configuredDefault,
-			sessionModel: input.sessionModel,
-			available: input.available,
-			requireImageInput: supportsImageInput(input.sessionModel),
-		});
-		const menu = subagentModelMenu({
-			available: input.available,
-			sessionModel: input.sessionModel,
-			defaultModel: fallback.model,
-			defaultSource: fallback.source,
-			requireImageInput: supportsImageInput(input.sessionModel),
-		});
+		const menu = refusedChoiceMenuLines({ configuredDefault: input.configuredDefault, sessionModel: input.sessionModel, available: input.available });
 		throw new WorkflowScriptError(
 			workflowResultText.callProblem({
 				kind: "modelUnavailable",

@@ -5,7 +5,7 @@
  * under `noExtensions`. Broadly Claude Code's model: a child gets project
  * context, file freshness and a working toolset (search, skills, web, notebook),
  * but NOT the frontier chrome (banner, spinner, recap) or the orchestration
- * extensions. Nested spawning is an injected tool instead (agents/subagents/index.ts).
+ * extensions. Nested spawning is an injected tool instead (agents/subagents/nested-agent-tool.ts).
  *
  * `lsp` is deliberately NOT here (matching Claude Code, findings §17.3): a child
  * session is torn down with the raw `AgentSession.dispose()`, which never fires
@@ -78,7 +78,7 @@ export function childExtensionPaths(): string[] {
 /** The features a child session loads an entry of. */
 const CHILD_FEATURES = new Set(CHILD_EXTENSIONS.map(featureOfEntry));
 
-/** The tools the subagent runtime hands a child itself: the nested Agent, and SendMessage to its caller (agents/subagents/index.ts). */
+/** The tools the subagent runtime hands a child itself: the nested Agent, and SendMessage to its caller (agents/subagents/nested-agent-tool.ts, send-to-main-tool.ts). */
 const HANDED_TO_CHILDREN: ReadonlySet<string> = new Set(["Agent", "SendMessage"]);
 
 const childView = memoOn((profile: ResolvedProfile): { live: LiveTools; features: LiveFeatures; text: ProfileText } => {

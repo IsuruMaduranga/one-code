@@ -21,6 +21,7 @@ import { leadingToolsItem, toolsItemFor } from "./ledger/wire.ts";
 import { RESPONSES_APIS } from "./system-role.ts";
 import { normalizeToolName } from "../rules/matcher.ts";
 
+import { MCP_RESOURCE_TOOLS } from "./deferrable-tools.ts";
 import { deferTool, type DeferRequest } from "./deferred-channel.ts";
 import { LOADED_SENTENCE, toolSearchResultText } from "./tool-search-text.ts";
 
@@ -59,11 +60,14 @@ export function queryDeferred(events: { emit(channel: string, data: unknown): vo
 
 /**
  * The tools a child gets from its parent rather than its own extensions: the
- * shared MCP tools (`mcp__*`, which no child extension owns) and `extra`, the
- * ones the caller injects by name (the spawn and cron tools).
+ * shared MCP tools (`mcp__*` and the three resource tools, which no child
+ * extension owns) and `extra`, the ones the caller injects by name (the spawn
+ * and cron tools). A shared tool left out here is declared up front in every
+ * child while its parent keeps it behind `tool_search`; in a fork that puts
+ * tools after the parent's and the fork misses the parent's prompt cache.
  */
 export function injectedByParent(extra: readonly { name: string }[]): (name: string) => boolean {
-	const names = new Set(extra.map((tool) => tool.name));
+	const names = new Set<string>([...MCP_RESOURCE_TOOLS, ...extra.map((tool) => tool.name)]);
 	return (name) => name.startsWith("mcp__") || names.has(name);
 }
 

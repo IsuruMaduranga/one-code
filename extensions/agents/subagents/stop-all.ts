@@ -10,7 +10,7 @@
  * `ctrl+x` is also pi's copy key and the prefix of send now's
  * `ctrl+x ctrl+s`: the chord is registered on the shared prefix
  * (lib/ui/ctrl-x-chord.ts), which holds `ctrl+x` only while some chord
- * applies, this one while an agent runs. index.ts wires the keys, the strip
+ * applies, this one while an agent runs. stop-agents.ts wires the keys, the strip
  * and the stop.
  */
 
@@ -50,7 +50,7 @@ export class StopAllPresses {
 	}
 }
 
-/** What the strip reads about the chord at each render (index.ts owns the predicate). */
+/** What the strip reads about the chord at each render (stop-agents.ts owns the predicate). */
 export interface StopAllState {
 	/** The chord would act now: an agent it stops is running (the same predicate the key's `applies` uses). */
 	applies: boolean;

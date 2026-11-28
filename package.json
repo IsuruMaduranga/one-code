@@ -53,6 +53,7 @@
 			"extensions/tools/powershell/index.ts",
 			"extensions/agents/subagents/index.ts",
 			"extensions/agents/workflow/index.ts",
+			"extensions/agents/peers/index.ts",
 			"extensions/ui/effort/index.ts",
 			"extensions/ui/spinner/index.ts",
 			"extensions/ui/model-default/index.ts",

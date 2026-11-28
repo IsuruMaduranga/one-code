@@ -62,14 +62,16 @@ child.stdout.on("data", (chunk) => {
 		const line = buffer.slice(0, idx);
 		buffer = buffer.slice(idx + 1);
 		if (!line.trim()) continue;
-		// The prompt never contains this tag, so only the harness's frame can match.
-		if (line.includes("<task-notification>")) sawCompletion = true;
 		let event;
 		try {
 			event = JSON.parse(line);
 		} catch {
 			continue;
 		}
+		// The child's completion notification, read from its own message. A raw
+		// line is no evidence: the stream carries the system prompt, whose
+		// workflow tool description names the <task-notification> tag.
+		if (event.type === "message_end" && event.message?.role === "custom" && event.message.customType === "subagent-result") sawCompletion = true;
 		if (event.type === "extension_ui_request" && event.method === "select") {
 			const title = String(event.title ?? "");
 			// The child's bash prompt — approve it so the command runs.

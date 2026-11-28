@@ -23,6 +23,7 @@
 
 import { brand, brandedId } from "../../lib/profile/brand.mjs";
 import { feature } from "../../lib/profile/feature.ts";
+import { processState } from "../../lib/profile/process-state.ts";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import os from "node:os";
@@ -54,8 +55,20 @@ const PRODUCT_REMINDER_KEY = `${brand.idPrefix}-context`;
 const CONTEXT_REMINDER_KEY = "instructions-context";
 const DATE_REMINDER_KEY = "instructions-date";
 
-/** The account email Claude Code stamps as `# userEmail`. git config is our proxy. */
+/**
+ * The account email Claude Code stamps as `# userEmail`. git config is our
+ * proxy. Asked once per directory for the life of the process: every session
+ * start, compaction and child session wants it, and the lookup blocks.
+ */
 function resolveEmail(cwd: string): string | null {
+	const known = processState("instructions:email", () => new Map<string, string>());
+	const found = known.get(cwd) ?? lookUpEmail(cwd);
+	// Only a found email is kept: one configured later is read at the next session start or compaction.
+	if (found) known.set(cwd, found);
+	return found;
+}
+
+function lookUpEmail(cwd: string): string | null {
 	try {
 		const email = execFileSync("git", [...HARNESS_GIT_CONFIG, "config", "user.email"], { cwd, encoding: "utf8" }).trim();
 		if (email) return email;
@@ -204,11 +217,13 @@ function instructionsExtension(pi: ExtensionAPI) {
 		).map((path) => tryRealpath(path) ?? path));
 		for (const path of startupShown) attachedNested.add(path);
 	};
-	const snapshotGit = (cwd: string) => {
+	/** The shell tool the snapshot's clip note names: PowerShell only without bash. */
+	const shellTool = () => {
 		const tools = pi.getActiveTools();
-		const shellTool = tools.includes("powershell") && !tools.includes("bash") ? "powershell" : "bash";
-		return takesGitSnapshot ? collectGitStatus(cwd, undefined, shellTool) : null;
+		return tools.includes("powershell") && !tools.includes("bash") ? "powershell" : "bash";
 	};
+	/** The snapshot of `cwd`; git runs without blocking the terminal. */
+	const snapshotGit = async (cwd: string) => (takesGitSnapshot ? collectGitStatus(cwd, undefined, shellTool()) : null);
 
 	/** The project instruction file's name, as the dialog and /config show it. */
 	const instructionFile = () => instructionTargets().project;
@@ -414,8 +429,8 @@ function instructionsExtension(pi: ExtensionAPI) {
 
 	// Claude Code snapshots git "at the start of the conversation": on the first
 	// turn, typed or opened from idle, never in session_start, so the several
-	// synchronous git spawns never delay the prompt opening (findings §15). The
-	// clip note names the shell tool the model has (PowerShell only without bash).
+	// git spawns never delay the prompt opening (findings §15). The clip note
+	// names the shell tool the model has (PowerShell only without bash).
 	pi.on("turn_start", async (_event, ctx) => {
 		const gen = sessionGeneration;
 		await drainApproval();
@@ -427,16 +442,21 @@ function instructionsExtension(pi: ExtensionAPI) {
 		// The fold is shared with tool-search and the ledger: one fold per branch state (lib/request/ledger/fold-memo.ts).
 		const fold = foldSession(ctx.sessionManager, sessionIdentity(pi, ctx.model));
 		if (fold.opensEpoch && fold.cause === "compaction") {
-			refreshForCompaction(ctx);
+			await refreshForCompaction(ctx);
 			return;
 		}
-		gitStatus = snapshotGit(ctx.cwd);
+		const workCwd = sessionWorkCwd(entered, ctx.cwd);
+		// An entered worktree's snapshot is taken now too: the resumed-session
+		// check reads it inside a render, which cannot wait for git.
+		const [snapshot, worktreeSnapshot] = await Promise.all([snapshotGit(ctx.cwd), workCwd === ctx.cwd || !files ? null : snapshotGit(workCwd)]);
+		// A session that ended while git ran: the next one takes its own snapshot.
+		if (gen !== sessionGeneration) return;
+		gitStatus = snapshot;
 		if (files) {
 			const atStart = liveFingerprints(files, gitStatus, takesGitSnapshot);
-			const workCwd = sessionWorkCwd(entered, ctx.cwd);
 			// The entered worktree's, read only if the epoch's facts came from a compaction there.
 			let inWorktree: LiveFingerprints | undefined;
-			const atCompaction = () => (inWorktree ??= liveFingerprints(readFiles(workCwd), snapshotGit(workCwd), takesGitSnapshot));
+			const atCompaction = () => (inWorktree ??= liveFingerprints(readFiles(workCwd), worktreeSnapshot, takesGitSnapshot));
 			livePrints = { atStart, atCompaction: workCwd === ctx.cwd ? () => atStart : atCompaction };
 		}
 		emitContextBlock(gitStatus, false);
@@ -475,15 +495,21 @@ function instructionsExtension(pi: ExtensionAPI) {
 
 	// All successful compactions (manual, automatic and idle) fire this hook. The
 	// summary opens an epoch, which renders these blocks: refresh them from the
-	// workspace now, in the entered worktree if any.
+	// workspace now, in the entered worktree if any. pi waits for this handler
+	// (and for the turn_start one) before it builds the next request, so the
+	// blocks are live by then; git runs first, and the blocks change together.
 	pi.on("session_compact", (_event, ctx) => refreshForCompaction(ctx));
-	function refreshForCompaction(ctx: ExtensionContext) {
+	async function refreshForCompaction(ctx: ExtensionContext) {
+		const gen = sessionGeneration;
 		const cwd = sessionWorkCwd(entered, ctx.cwd);
+		const snapshot = await snapshotGit(cwd);
+		// A session that ended while git ran has no blocks to refresh.
+		if (gen !== sessionGeneration) return;
 		refreshInstructions(cwd);
 		// Only discarded carriers need reattachment; pi can retain the recent read/tool-result tail.
 		keepRetainedAttachments(ctx);
 		email = resolveEmail(cwd);
-		gitStatus = snapshotGit(cwd);
+		gitStatus = snapshot;
 		emitContextBlock(compactionGitStatus(gitStatus), true);
 		emitDate(localDate());
 	}

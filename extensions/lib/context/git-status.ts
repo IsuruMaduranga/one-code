@@ -19,12 +19,13 @@
  * snapshot.
  *
  * The module is pure apart from `defaultRunner`; `collectGitStatus` takes an
- * injectable runner so the git commands can be faked in unit tests.
+ * injectable runner so the git commands can be faked in unit tests. It never
+ * blocks: after the work-tree check every command runs at once, so the
+ * terminal keeps painting while git works.
  */
 
 import { brandedId } from "../profile/brand.mjs";
-import { execFileSync } from "node:child_process";
-import { HARNESS_GIT_CONFIG } from "./git.ts";
+import { gitStatusOutput } from "./git.ts";
 import { contextWords } from "./context-words.ts";
 
 export interface GitSnapshot {
@@ -61,35 +62,26 @@ export function formatGitStatus(s: GitSnapshot): string {
 	return contextWords().gitStatus({ snapshot: s, at: "start" });
 }
 
-/** Runs one git command in `cwd`, returning trimmed stdout or null on any failure. */
-export type GitRunner = (args: string[]) => string | null;
+/** Runs one git command in `cwd`: trimmed stdout, or null on any failure. A test's fake may answer at once. */
+export type GitRunner = (args: string[]) => Promise<string | null> | string | null;
 
 function defaultRunner(cwd: string): GitRunner {
-	return (args) => {
-		try {
-			return execFileSync("git", [...HARNESS_GIT_CONFIG, ...args], {
-				cwd,
-				encoding: "utf8",
-				stdio: ["ignore", "pipe", "ignore"],
-				timeout: GIT_TIMEOUT_MS,
-				// A status over the 1 MiB default would fail instead of being clipped.
-				maxBuffer: 64 * 1024 * 1024,
-			}).trim();
-		} catch {
-			return null;
-		}
-	};
+	// A status over the 1 MiB default would fail instead of being clipped.
+	return async (args) => (await gitStatusOutput(cwd, args, { timeoutMs: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 }))?.trim() ?? null;
 }
 
-/** The main branch: `origin/HEAD` if set, else a local `main`/`master`, else the current branch. */
-function resolveMainBranch(run: GitRunner, branch: string): string {
-	const originHead = run(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
-	if (originHead) return originHead.replace(/^origin\//, "");
-	for (const candidate of ["main", "master"]) {
-		if (run(["rev-parse", "--verify", "--quiet", candidate])) return candidate;
-	}
-	return branch;
-}
+const IS_WORK_TREE = ["rev-parse", "--is-inside-work-tree"];
+/** What a snapshot asks git once `cwd` is a work tree, by the name of each answer. */
+const COMMANDS = {
+	branch: ["branch", "--show-current"],
+	originHead: ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+	main: ["rev-parse", "--verify", "--quiet", "main"],
+	master: ["rev-parse", "--verify", "--quiet", "master"],
+	user: ["config", "user.name"],
+	status: ["status", "--porcelain"],
+	commits: ["log", "-5", "--format=%h %s"],
+} as const;
+type Answer = keyof typeof COMMANDS;
 
 /**
  * CC's `gitStatus:` block for `cwd`, or null when `cwd` is not inside a git work
@@ -98,20 +90,16 @@ function resolveMainBranch(run: GitRunner, branch: string): string {
  * dropping the whole block. `shellTool` is the tool the clip note tells the
  * model to run `git status` with.
  */
-export function collectGitStatus(cwd: string, runner?: GitRunner, shellTool = "bash"): string | null {
+export async function collectGitStatus(cwd: string, runner?: GitRunner, shellTool = "bash"): Promise<string | null> {
 	const run = runner ?? defaultRunner(cwd);
-	if (run(["rev-parse", "--is-inside-work-tree"]) !== "true") return null;
+	if ((await run(IS_WORK_TREE)) !== "true") return null;
 
-	const branch = run(["branch", "--show-current"]) ?? "";
-	const mainBranch = resolveMainBranch(run, branch);
-	const user = run(["config", "user.name"]) ?? "";
-	const status = run(["status", "--porcelain"]);
-	if (status === null) return null;
-	return formatGitStatus({
-		branch,
-		mainBranch,
-		user,
-		status: clipGitStatus(status, shellTool),
-		commits: run(["log", "-5", "--format=%h %s"]) ?? "",
-	});
+	const names = Object.keys(COMMANDS) as Answer[];
+	const answers = await Promise.all(names.map((name) => run([...COMMANDS[name]])));
+	const git = Object.fromEntries(names.map((name, i) => [name, answers[i]])) as Record<Answer, string | null>;
+	if (git.status === null) return null;
+	const branch = git.branch ?? "";
+	// The main branch: `origin/HEAD` if set, else a local `main`/`master`, else the current branch.
+	const mainBranch = git.originHead ? git.originHead.replace(/^origin\//, "") : git.main ? "main" : git.master ? "master" : branch;
+	return formatGitStatus({ branch, mainBranch, user: git.user ?? "", status: clipGitStatus(git.status, shellTool), commits: git.commits ?? "" });
 }

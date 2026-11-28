@@ -8,7 +8,7 @@
  *   "2 shells · ↓ to manage" → focused: "[2 shells] · Enter to view tasks"
  *
  * Task objects arrive over TASK_REGISTER_CHANNEL (lib/shell-run/shell-tasks.ts) and stay
- * live; status is read at render time. Key wiring lives in index.ts; this file
+ * live; status is read at render time. Key wiring lives in view-host.ts; this file
  * owns layout and the focus reducer only.
  */
 

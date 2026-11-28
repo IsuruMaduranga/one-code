@@ -9,7 +9,7 @@
  * space, as Claude Code's do; they are written `\x20` so editors keep them.
  */
 
-import type { CompactionReason, CompactionText, KeptTail, KeptTailLandmark } from "../../../extensions/sdk/profile.ts";
+import type { CompactionReason, CompactionText, KeptTail, KeptTailLandmark, RecentKept } from "../../../extensions/sdk/profile.ts";
 
 export const COMPACTION_INSTRUCTION = `CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.
 
@@ -119,15 +119,25 @@ When you are using compact - please focus on test output and code changes. Inclu
 REMINDER: Do NOT call any tools. Respond with plain text only — an <analysis> block followed by a <summary> block. Tool calls will be rejected and you will fail the task.`;
 
 /**
+ * Appended to the instruction when the first reply had no <summary> block,
+ * the usual slip of a small model that answers the newest message instead
+ * of summarizing it.
+ */
+export const COMPACTION_RETRY_NOTE = `
+
+For this reply only: write what the instructions above ask for, with the summary inside <summary></summary> tags. Every message before those instructions, the newest one included, is conversation to summarize: do not answer it, and do not do the work that it asks for. What it says on how to summarize still holds. This paragraph is about how to write this summary. The user did not write it.`;
+
+/**
  * The full text of the appended user message: one <system-reminder> holding
  * the trigger notice directly above the verbatim instruction, preceded by an
  * optional "## Compact Instructions" reminder (the included-context
  * affordance the instruction itself describes). A previous compaction's
  * summary is NOT injected here: the base reattaches it upstream as the
  * leading compactionSummary message, the exact shape the live context carries
- * it in.
+ * it in. A retry, after a reply with no <summary> block, appends
+ * COMPACTION_RETRY_NOTE to the instruction.
  */
-export function buildCompactionInstruction(options: { reason: CompactionReason; customInstructions?: string; keptTail?: KeptTail }): string {
+export function buildCompactionInstruction(options: { reason: CompactionReason; customInstructions?: string; keptTail?: KeptTail; retry?: boolean }): string {
 	const notice =
 		options.reason === "manual"
 			? "The user has triggered a /compact command to summarize this conversation to reduce token usage and reduce the context window."
@@ -137,7 +147,7 @@ export function buildCompactionInstruction(options: { reason: CompactionReason; 
 		parts.push(`<system-reminder>\n## Compact Instructions\n${options.customInstructions.trim()}\n</system-reminder>`);
 	}
 	const tail = options.keptTail && options.keptTail.count > 0 ? keptTailNote(options.keptTail) : "";
-	parts.push(`<system-reminder>\n${notice}${tail}\n${COMPACTION_INSTRUCTION}\n</system-reminder>`);
+	parts.push(`<system-reminder>\n${notice}${tail}\n${COMPACTION_INSTRUCTION}${options.retry ? COMPACTION_RETRY_NOTE : ""}\n</system-reminder>`);
 	return parts.join("\n\n");
 }
 
@@ -166,29 +176,39 @@ export function keptTailNote(tail: KeptTail): string {
 }
 
 /**
- * Claude Code's continuation preamble, baked into the *stored* summary so
- * every future context (and the reattached compactionSummary message on a
- * re-compaction) carries it. pi's own renderer then wraps the whole thing in
- * its "compacted into the following summary: <summary>…</summary>" frame.
+ * The summary message, Claude Code-compatible, baked into the *stored*
+ * summary so every future context (and the reattached compactionSummary
+ * message on a re-compaction) carries it. pi's own renderer then wraps the
+ * whole thing in its "compacted into the following summary:
+ * <summary>…</summary>" frame.
  *
- * The transcript pointer makes the summary's losses recoverable: a detail
- * that did not survive summarization can be grepped out of the session JSONL.
- * The warning matters as much as the path: the transcript is far larger than
- * the context that was just freed, so reading it whole would undo the
- * compaction.
+ * In order: the preamble, the summary under a "Summary:" label with runs of
+ * blank lines collapsed to one, the transcript pointer, the resume-directly
+ * paragraph, and, when messages stay verbatim after the summary, a note
+ * saying so. The note's second sentence, that the summary was written
+ * without seeing them, is added only when that is true (`"unseen"`: the
+ * standalone request, or a replay that did not carry the kept tail); a
+ * replay that carries it names it in the instruction instead.
  */
-export function continuationSummary(summary: string, transcriptPath?: string): string {
+export function continuationSummary({ summary, transcriptPath, recentKept }: { summary: string; transcriptPath?: string; recentKept?: RecentKept }): string {
 	const preamble =
 		"This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.";
-	const transcript = transcriptPath
-		? `\n\nThe full transcript of the summarized conversation is at ${transcriptPath} (JSONL, one entry per line). It is far larger than your context — NEVER read it whole. If the summary is missing a specific detail you need, grep it for a distinctive string (an error message, a file path, a function name) or read a narrow line range.`
-		: "";
-	return `${preamble}\n${summary}${transcript}`;
+	let text = `${preamble}\n\nSummary:\n${summary.trim()}`.replace(/\n\n+/g, "\n\n");
+	if (transcriptPath) {
+		text += `\n\nIf you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: ${transcriptPath}`;
+	}
+	text +=
+		'\nContinue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, do not preface with "I\'ll continue" or similar. Pick up the last task as if the break never happened.';
+	if (recentKept) {
+		text += "\n\nThe messages after this summary are the most recent messages from before compaction, kept verbatim.";
+		if (recentKept === "unseen") text += " The summary was written without seeing them, so something it says has not happened yet may already have happened in them.";
+	}
+	return text;
 }
 
 export const compaction: CompactionText = {
 	instruction: buildCompactionInstruction,
-	continuation: ({ summary, transcriptPath }) => continuationSummary(summary, transcriptPath),
+	continuation: continuationSummary,
 	standaloneSystemPrompt:
 		"You are the coding assistant from the conversation below, asked to summarize it so work can continue in a fresh context. Respond with text only.",
 };

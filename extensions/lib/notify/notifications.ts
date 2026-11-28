@@ -14,6 +14,10 @@
  *    separate kind=agent `<task-notification>` whose `<result>` only points at
  *    that message — CC's two-message split (working-docs/decisions/subagents-workflows.md).
  *
+ * A message from another session on the machine has a frame of its own,
+ * `<peer-message>`, in peer-message.ts beside this file: its sender is not an
+ * agent of this session, so it shares none of the words below.
+ *
  * Wakeups are neither: CC re-invokes the session with the scheduled prompt
  * verbatim (findings §21), so `tools/background/wakeup.ts` sends the prompt as-is.
  *

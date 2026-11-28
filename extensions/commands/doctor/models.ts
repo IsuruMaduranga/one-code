@@ -83,7 +83,7 @@ export function collectModelFacts(available: Model<Api>[], session: SessionView,
 	const sessionModel = session.model;
 	const configuredAll = loadSubagentDefault(home, env);
 	const configured = applicableSubagentDefault(configuredAll, sessionModel);
-	// The live resolver's image gate (agents/subagents/index.ts), so the preview names what a spawn gets.
+	// The live resolver's image gate (agents/subagents/agent-tool.ts), so the preview names what a spawn gets.
 	const subagent = resolveSubagentModel({ configuredDefault: configured, sessionModel, available, requireImageInput: supportsImageInput(sessionModel) });
 	const suggestNewer = readSuggestNewerModels(home, env);
 	const autoConfig = loadAutoModeConfig(home);

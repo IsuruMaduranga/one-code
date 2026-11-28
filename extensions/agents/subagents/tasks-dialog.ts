@@ -21,7 +21,7 @@
  * to list it reads `No tasks currently running`. Enter on a shell
  * shows its details in the same dialog (renderShellDetail), and ← goes back
  * to the list. The shells chip below the editor opens this dialog too.
- * index.ts owns the dialog and what Enter and x do.
+ * tasks-command.ts owns the dialog and what Enter and x do.
  */
 
 import type { BackgroundTask } from "../../lib/agents/task-registry.ts";

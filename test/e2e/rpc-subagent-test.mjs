@@ -137,6 +137,11 @@ sampler.start(child.pid);
 
 const send = (obj) => child.stdin.write(`${JSON.stringify(obj)}\n`);
 
+// What the agents handed back: the text of the notifications the harness
+// delivered. The raw stream is no evidence of a marker, since pi prints every
+// prompt (and the model's Agent call) on it, and each prompt names its marker.
+let handedBack = "";
+/** Everything pi printed, saved beside the scratch dir when a run fails. */
 let rawStdout = "";
 let buffer = "";
 const seenMarkers = new Set();
@@ -144,9 +149,9 @@ const MARKERS = ["FG-MARK-42", "FORK-MARK-5", "WT-MARK-3", "BG-MARK-7", "MSG-MAR
 
 const waiters = []; // { needle, resolve }
 const noteMarkers = () => {
-	for (const m of MARKERS) if (rawStdout.includes(m)) seenMarkers.add(m);
+	for (const m of MARKERS) if (handedBack.includes(m)) seenMarkers.add(m);
 	for (let i = waiters.length - 1; i >= 0; i--) {
-		if (rawStdout.includes(waiters[i].needle)) {
+		if (handedBack.includes(waiters[i].needle)) {
 			waiters[i].resolve();
 			waiters.splice(i, 1);
 		}
@@ -159,6 +164,13 @@ const noteMarkers = () => {
 // spuriously even though production behavior is correct.
 let turnEnds = 0; // count of agent_settled events (top-level turns and follow-up turns)
 const turnWaiters = [];
+// A completion notification starts a turn of its own (the model answers it),
+// and pi refuses a prompt sent while one runs: the next prompt waits for idle.
+let turnRunning = false;
+const idleWaiters = [];
+const whenIdle = () => new Promise((resolve) => (turnRunning ? idleWaiters.push(resolve) : resolve()));
+/** Prompt id → what to call when pi refuses it. */
+const refusals = new Map();
 
 child.stdout.on("data", (chunk) => {
 	rawStdout += chunk.toString();
@@ -177,9 +189,23 @@ child.stdout.on("data", (chunk) => {
 		// Auto-answer any UI request (skip-permissions should prevent these, but be safe).
 		if (event.type === "extension_ui_request") {
 			send({ type: "extension_ui_response", id: event.id, cancelled: true, confirmed: false });
+		} else if (event.type === "agent_start") {
+			turnRunning = true;
 		} else if (event.type === "agent_settled") {
+			turnRunning = false;
 			turnEnds += 1;
 			for (const w of turnWaiters.splice(0)) w();
+			for (const w of idleWaiters.splice(0)) w();
+		} else if (event.type === "response" && event.command === "prompt" && event.success === false) {
+			refusals.get(event.id)?.(new Error(`pi refused the prompt: ${event.error}`));
+		} else if (event.type === "message_end" && event.message?.role === "custom") {
+			// A report rides the task notification's <result> (its summary can
+			// quote the task), or, in auto mode, an agent message ahead of it.
+			// Other extensions' custom messages can carry a plain string.
+			const { content, customType } = event.message;
+			const text = Array.isArray(content) ? content.map((block) => block.text ?? "").join("\n") : String(content ?? "");
+			if (customType === "subagent-result") handedBack += `${text.split("<result>")[1] ?? ""}\n`;
+			else if (customType === "subagent-message") handedBack += `${text}\n`;
 		}
 	}
 	noteMarkers();
@@ -187,7 +213,7 @@ child.stdout.on("data", (chunk) => {
 
 const waitFor = (needle, ms, label) =>
 	new Promise((resolve, reject) => {
-		if (rawStdout.includes(needle)) return resolve();
+		if (handedBack.includes(needle)) return resolve();
 		const w = { needle, resolve };
 		waiters.push(w);
 		setTimeout(() => {
@@ -202,17 +228,30 @@ let reqN = 0;
 // on timeout so a wedged turn fails its own scenario rather than the whole run.
 const promptTurn = (message, ms, label) =>
 	new Promise((resolve, reject) => {
-		const before = turnEnds;
-		const to = setTimeout(() => reject(new Error(`turn did not settle${label ? ` (${label})` : ""}`)), ms);
-		turnWaiters.push(function settle() {
-			if (turnEnds <= before) {
-				turnWaiters.push(settle); // an earlier turn's end; keep waiting for ours
-				return;
-			}
+		// The limit covers the wait for idle too: a wedged notification turn fails this scenario, not the run.
+		let expired = false;
+		const to = setTimeout(() => {
+			expired = true; // a prompt still waiting for idle is not sent after its scenario failed
+			reject(new Error(`turn did not settle${label ? ` (${label})` : ""}`));
+		}, ms);
+		const id = `req-${++reqN}`;
+		refusals.set(id, (error) => {
 			clearTimeout(to);
-			resolve();
+			reject(error);
 		});
-		send({ id: `req-${++reqN}`, type: "prompt", message });
+		void whenIdle().then(() => {
+			if (expired) return;
+			const before = turnEnds;
+			turnWaiters.push(function settle() {
+				if (turnEnds <= before) {
+					turnWaiters.push(settle); // an earlier turn's end; keep waiting for ours
+					return;
+				}
+				clearTimeout(to);
+				resolve();
+			});
+			send({ id, type: "prompt", message });
+		});
 	});
 
 // ---------------------------------------------------------------------------

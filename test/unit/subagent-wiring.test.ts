@@ -251,6 +251,26 @@ describe("subagent shutdown during launch", () => {
 		expect(h.tasks.size).toBe(0);
 	});
 
+	it("starts no blocking run when shutdown begins while its worktree is created", async () => {
+		const runtime = fakeResident();
+		const created: Worktree = { path: join(dir, "wt"), branch: "agent-wt", baseCommit: "abc" };
+		let release!: () => void;
+		vi.spyOn(worktrees, "isGitRepo").mockResolvedValue(true);
+		vi.spyOn(worktrees, "createWorktree").mockReturnValue(new Promise((resolve) => { release = () => resolve(created); }));
+		const cleanup = vi.spyOn(worktrees, "cleanupWorktree").mockResolvedValue(true);
+		// A one-shot run: the Agent call blocks until its child finishes (executeRun).
+		const h = await mount([], session, "print");
+		const running = h.call("Agent", { subagent_type: "general-purpose", task: "Check the code", isolation: "worktree" });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(worktrees.createWorktree).toHaveBeenCalledOnce();
+		await h.fake.fire("session_shutdown", {}, h.ctx);
+		release();
+		const result = (await running) as { content: Array<{ text: string }>; isError?: boolean };
+		expect(result.content[0].text).toContain(subagentResultText().failure({ kind: "failed", osMessage: subagentResultText().runtimeProblem({ kind: "sessionEnded" }) }));
+		expect(runtime.runner.run).not.toHaveBeenCalled();
+		expect(cleanup).toHaveBeenCalledWith(dir, created);
+	});
+
 	it("disposes a resident constructed after shutdown without starting its task", async () => {
 		const runtime = fakeResident();
 		let release!: () => void;

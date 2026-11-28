@@ -135,6 +135,12 @@ export function spanMessages<E extends CutEntry, M extends { role: string }>(spa
 	});
 }
 
+/** Whether any message stays verbatim after the summary: the entries from the first kept one on project to at least one. */
+export function keepsMessages<E extends CutEntry, M extends { role: string }>(entries: readonly E[], firstKeptEntryId: string, toMessages: (entry: E) => M[]): boolean {
+	const index = entries.findIndex((entry) => entry.id === firstKeptEntryId);
+	return index >= 0 && spanMessages(entries.slice(index), entries, toMessages).length > 0;
+}
+
 /**
  * pi's preparation with the doomed span moved to the new cut, the split turn's
  * prefix folded in: `messages` appended when the reply is `later` than pi's

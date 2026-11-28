@@ -76,6 +76,7 @@ import { powerShellParser } from "../../lib/shell-run/shell-spawn.ts";
 import { grantCommandHosts, sandboxGateFacts } from "../../lib/shell-run/sandbox.ts";
 import { powershellReadOnly } from "../../lib/shell/powershell-rules.ts";
 import { isShellTool } from "../../lib/rules/matcher.ts";
+import { isPeerSend } from "../../lib/peers/address.ts";
 import { gitStatusOutput } from "../../lib/context/git.ts";
 import { gitStatusMeta, gitStatusMetaArgs, reachesIgnoredFiles, wantsGitStatusMeta } from "./auto-mode/git-status-meta.ts";
 import { actionResolvedPaths } from "./auto-mode/resolved-paths-meta.ts";
@@ -1477,6 +1478,7 @@ function permissionsExtension(pi: ExtensionAPI) {
 				secretPaths,
 				workspaceDirs: dirs,
 				claudeCodeFastPaths: usesClaudeCodeFastPaths(ctx.model),
+				peerSend: isPeerSend(normalizedTool, event.input),
 				blockReadsOutsideWorkingDirectories: blockOutsideReads,
 				readOnlyDirs: readOnlyDirPaths,
 				powershellParse,
@@ -1810,6 +1812,7 @@ function permissionsExtension(pi: ExtensionAPI) {
 			workspaceDirs,
 			// The child's own model: a cheaper subagent gets the stricter gate.
 			claudeCodeFastPaths: usesClaudeCodeFastPaths(call.model),
+			peerSend: isPeerSend(normalizedTool, input),
 			blockReadsOutsideWorkingDirectories: blockOutsideReads,
 			readOnlyDirs: call.resultsDirPath && resultsDirPath ? [...readOnlyDirPaths, resultsDirPath] : readOnlyDirPaths,
 			powershellParse,

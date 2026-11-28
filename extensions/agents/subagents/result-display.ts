@@ -10,6 +10,8 @@
  * usual renderer shows its text.
  */
 
+import { peerAddress } from "../../lib/peers/address.ts";
+
 interface RunDetails {
 	agentRuns?: Array<{ name?: unknown }>;
 	background?: unknown;
@@ -37,7 +39,8 @@ export function agentResultDisplay(details: unknown, view: { expanded: boolean; 
 /** A SendMessage result: the line for a message whose reply comes later as a notification (a one-shot reply is a report and shows as text). */
 export function sendMessageResultDisplay(details: unknown): string | undefined {
 	const d = details as RunDetails | undefined;
-	const name = d?.agentRuns?.[0]?.name;
+	const peer = (details as { peer?: unknown } | undefined)?.peer;
+	const name = d?.agentRuns?.[0]?.name ?? (typeof peer === "string" ? peerAddress(peer) : undefined);
 	if (d?.pending !== true || typeof name !== "string" || !name) return undefined;
 	return d.steered === true ? `Message queued for ${name}` : `Message sent to ${name}`;
 }

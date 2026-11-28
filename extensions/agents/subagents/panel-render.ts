@@ -3,7 +3,7 @@
  * and its Enter-to-view child transcript. All lines are cut/padded as PLAIN
  * text before painting so ANSI escapes never enter width accounting (pi-tui
  * crashes on an overwide line). Wiring (widget + ctx.ui.custom) lives in
- * index.ts; this file owns layout only, mirroring agents/workflow/viewer.ts.
+ * view-host.ts; this file owns layout only, mirroring agents/workflow/viewer.ts.
  */
 
 import { cutPlainText as cut, formatDuration, hintLines, splitCell, splitRow, visibleWidth, wrapProse } from "../../lib/ui/tui-render.ts";
@@ -216,7 +216,7 @@ export function spinnerVerb(startedAt: number, now: number): string {
  * Renders one prose unit (assistant text) to painted lines at width. `ref`
  * identifies the unit across frames so implementations can cache: a settled
  * block passes the block object, the streaming tail passes a per-run string
- * key. The default is plain `wrapProse`; index.ts injects a pi-tui Markdown
+ * key. The default is plain `wrapProse`; view-host.ts injects a pi-tui Markdown
  * renderer (prose.ts) so the child's text matches the main transcript.
  */
 export type ProseRenderer = (ref: object | string, text: string, width: number) => string[];

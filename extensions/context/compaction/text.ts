@@ -6,7 +6,7 @@
  * result is here (`compactionResultText`). The summarizer's answer is read back by
  * the base (prompt.ts extractSummary), so the instruction must ask for the
  * surviving context inside a `<summary>` block, with any scratch work in an
- * `<analysis>` block.
+ * `<analysis>` block; a reply without the block is asked for once more.
  */
 
 export type CompactionReason = "manual" | "threshold" | "overflow";
@@ -26,11 +26,21 @@ export interface KeptTail {
 	landmark?: KeptTailLandmark;
 }
 
+/** Messages kept verbatim after the summary, and whether the summarizer saw them (a replay sends them, a standalone request does not). */
+export type RecentKept = "seen" | "unseen";
+
 export interface CompactionText {
-	/** The user message appended to the conversation to ask for the summary. */
-	instruction(p: { reason: CompactionReason; customInstructions?: string; keptTail?: KeptTail }): string;
-	/** The summary as stored and sent from then on; `transcriptPath` is the session file the summary replaced, when there is one. */
-	continuation(p: { summary: string; transcriptPath?: string }): string;
+	/**
+	 * The user message appended to the conversation to ask for the summary. `retry` is set when
+	 * the first reply had no <summary> block: the words then say the newest message is
+	 * conversation to summarize, not a request to answer.
+	 */
+	instruction(p: { reason: CompactionReason; customInstructions?: string; keptTail?: KeptTail; retry?: boolean }): string;
+	/**
+	 * The summary as stored and sent from then on. `transcriptPath` is the session file the summary
+	 * replaced, when there is one; `recentKept` is set when messages stay verbatim after the summary.
+	 */
+	continuation(p: { summary: string; transcriptPath?: string; recentKept?: RecentKept }): string;
 	/** The system prompt of a standalone compaction request (no tools, not cache-replayed). */
 	standaloneSystemPrompt: string;
 }
