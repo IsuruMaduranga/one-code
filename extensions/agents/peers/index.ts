@@ -132,7 +132,10 @@ function peersExtension(pi: ExtensionAPI) {
 		if (!own.exitHook) {
 			own.exitHook = true;
 			process.on("exit", () => {
-				if (own.dir && own.id) removeRecord(own.dir, own.id);
+				// Never a throw from here: it would change the exit code and skip the exit listeners after this one. A record left behind is dead, and the next session's sweep removes it.
+				try {
+					if (own.dir && own.id) removeRecord(own.dir, own.id);
+				} catch {}
 			});
 		}
 		stopTimer = unrefEvery(SCAN_MS, () => {

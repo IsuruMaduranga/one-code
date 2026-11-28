@@ -21,6 +21,7 @@ import { inertPeerBody, parsePeerMessages, peerMessage } from "../../extensions/
 import { claimMessages, type PeerMessage, sendPeerMessage } from "../../extensions/lib/peers/mailbox.ts";
 import { registerCli } from "../../extensions/lib/peers/register.ts";
 import { livePeers, peersDir, readRecords } from "../../extensions/lib/peers/registry.ts";
+import * as registry from "../../extensions/lib/peers/registry.ts";
 import { heldMailNotice, peerResultText } from "../../extensions/lib/peers/text.ts";
 import { brand, envName } from "../../extensions/lib/profile/brand.mjs";
 import { processState } from "../../extensions/lib/profile/process-state.ts";
@@ -95,6 +96,27 @@ describe("a session that outlives its turn", () => {
 		const h = await mount();
 		expect(livePeers(dir).map((r) => [r.name, r.kind, r.status, r.cwd])).toEqual([["alpha-a1", "session", "idle", cwd]]);
 		await h.fake.fire("session_shutdown", { reason: "quit" }, h.ctx);
+		expect(readRecords(dir)).toEqual([]);
+	});
+
+	// A throw from an exit listener changes the exit code and skips the listeners after it.
+	it("removes its record when the process exits, and never throws from that hook", async () => {
+		Object.assign(processState("peers:registration", () => ({ exitHook: false })), { exitHook: false });
+		const hooks: Array<() => void> = [];
+		const on = vi.spyOn(process, "on").mockImplementation(((event: string, listener: () => void) => {
+			if (event === "exit") hooks.push(listener);
+			return process;
+		}) as never);
+		await mount();
+		on.mockRestore();
+		expect(hooks).toHaveLength(1);
+		const remove = vi.spyOn(registry, "removeRecord").mockImplementation(() => {
+			throw new Error("EBUSY: resource busy or locked");
+		});
+		expect(() => hooks[0]()).not.toThrow();
+		expect(remove).toHaveBeenCalledTimes(1);
+		remove.mockRestore();
+		hooks[0]();
 		expect(readRecords(dir)).toEqual([]);
 	});
 
