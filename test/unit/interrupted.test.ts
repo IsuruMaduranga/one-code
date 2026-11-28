@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RunOutcomeLatch, runOutcome, wasInterrupted } from "../../extensions/lib/notify/interrupt.ts";
+import { completedRunText } from "../../extensions/lib/notify/run-text.ts";
 import { INTERRUPTED_TEXT } from "../../extensions/ui/interrupted/line.ts";
 import { brand } from "../../extensions/lib/profile/brand.mjs";
 
@@ -117,5 +118,24 @@ describe("RunOutcomeLatch", () => {
 	// no run ended at all, rather than read a default as success.
 	it("reads undefined before any run has ended", () => {
 		expect(new RunOutcomeLatch().take()).toBeUndefined();
+	});
+});
+
+describe("completedRunText", () => {
+	const assistant = (content: unknown, stopReason = "stop") => ({ role: "assistant", stopReason, content });
+
+	it("is the last assistant message's text, trimmed, when the run completed", () => {
+		expect(completedRunText([{ role: "user", content: "q" }, assistant("first"), { role: "toolResult" }, assistant([{ type: "text", text: " 2+2 is 4. " }])], false)).toBe("2+2 is 4.");
+		expect(completedRunText([assistant([{ type: "text", text: "a" }, { type: "toolCall" }, { type: "text", text: "b" }])], false)).toBe("a\n\nb");
+	});
+
+	it("is undefined for an interrupted or failed run, no messages, or a last assistant message with no text", () => {
+		expect(completedRunText([assistant("partial", "aborted")], false)).toBeUndefined();
+		expect(completedRunText([assistant("partial", "error")], false)).toBeUndefined();
+		expect(completedRunText([assistant("partial", "error")], true)).toBeUndefined();
+		expect(completedRunText(undefined, false)).toBeUndefined();
+		expect(completedRunText([{ role: "user", content: "q" }], false)).toBeUndefined();
+		// The last assistant message alone counts: an earlier one's text is not the run's.
+		expect(completedRunText([assistant("earlier"), assistant([{ type: "toolCall" }])], false)).toBeUndefined();
 	});
 });

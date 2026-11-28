@@ -28,7 +28,7 @@ import { productStateDir } from "../../lib/profile/paths.ts";
 import { processState } from "../../lib/profile/process-state.ts";
 import { unrefEvery } from "../../lib/core/timer-ops.ts";
 import { createTaskNotifier, NOTIFICATION_BATCH_KEY, sessionOutlivesTurn } from "../../lib/notify/notifications.ts";
-import { runOutcome } from "../../lib/notify/interrupt.ts";
+import { completedRunText } from "../../lib/notify/run-text.ts";
 import { peerMessage } from "../../lib/notify/peer-message.ts";
 import { persistIfLarge, sessionResultsDir } from "../../lib/request/persisted-output.ts";
 import { isUserRun } from "../../lib/ui/prompt-options.ts";
@@ -65,15 +65,6 @@ interface ProcessPeer {
 	id?: string;
 	name?: string;
 	exitHook: boolean;
-}
-
-/** The text of the last assistant message of a run, when the run completed. */
-function finalText(messages: ReadonlyArray<{ role: string; stopReason?: string; content?: unknown }> | undefined, aborted: boolean): string | undefined {
-	if (!messages || runOutcome(messages, aborted) !== "ok") return undefined;
-	for (let i = messages.length - 1; i >= 0; i--) {
-		if (messages[i].role === "assistant") return customMessageText(messages[i].content).trim() || undefined;
-	}
-	return undefined;
 }
 
 /** The `replyId`s a delivered notification carried: its own, or those of every message merged into it. */
@@ -197,7 +188,7 @@ function peersExtension(pi: ExtensionAPI) {
 		session?.setBusy(true);
 	});
 	pi.on("agent_end", (event, ctx) => {
-		lastReply = finalText(event.messages as never, ctx.signal?.aborted === true);
+		lastReply = completedRunText(event.messages as never, ctx.signal?.aborted === true);
 	});
 	pi.on("agent_settled", () => {
 		// The answers go out before the record says idle: a blocked sender reads the two in that order.
