@@ -1,5 +1,5 @@
 {
-	"fetchedAt": "2026-11-26T14:48:08.340Z",
+	"fetchedAt": "2026-11-28T22:19:55.766Z",
 	"source": "https://openrouter.ai/api/v1/models",
 	"payload": {
 		"data": [
@@ -661,8 +661,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.000000571",
-					"completion": "0.000002286"
+					"prompt": "0.0000005",
+					"completion": "0.00000218"
 				}
 			},
 			{
@@ -721,8 +721,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.000000047",
-					"completion": "0.0000003"
+					"prompt": "0.0000000456",
+					"completion": "0.00000027"
 				}
 			},
 			{
@@ -745,8 +745,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.00000044",
-					"completion": "0.00000132"
+					"prompt": "0.0000002156",
+					"completion": "0.0000006468"
 				}
 			},
 			{
@@ -757,8 +757,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.000000855302",
-					"completion": "0.0000015228"
+					"prompt": "0.00000089",
+					"completion": "0.0000015069"
 				}
 			},
 			{
@@ -769,8 +769,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.000000111",
-					"completion": "0.00000444"
+					"prompt": "0.0000000999",
+					"completion": "0.000005"
 				}
 			},
 			{
@@ -781,8 +781,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.0000000507",
-					"completion": "0.0000002028"
+					"prompt": "0.000000051",
+					"completion": "0.000000567"
 				}
 			},
 			{
@@ -1335,7 +1335,7 @@
 				],
 				"pricing": {
 					"prompt": "0.00000008",
-					"completion": "0.00000045"
+					"completion": "0.00000016"
 				}
 			},
 			{
@@ -1355,8 +1355,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.00000009",
-					"completion": "0.0000003"
+					"prompt": "0.0000000675",
+					"completion": "0.000000225"
 				}
 			},
 			{
@@ -1493,15 +1493,27 @@
 				}
 			},
 			{
-				"id": "inclusionai/ling-3.2-flash:free",
+				"id": "inclusionai/ling-3.2-flash",
 				"created": 1794591958,
 				"hugging_face_id": "inclusionAI/Ling-3.2-flash",
 				"supported_parameters": [
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0",
-					"completion": "0"
+					"prompt": "0.0000003",
+					"completion": "0.0000009"
+				}
+			},
+			{
+				"id": "inclusionai/lingsante-3.1-air-vl",
+				"created": 1795705284,
+				"hugging_face_id": "inclusionAI/LingSante-3.1-air-VL",
+				"supported_parameters": [
+					"tools"
+				],
+				"pricing": {
+					"prompt": "0.00000006",
+					"completion": "0.00000018"
 				}
 			},
 			{
@@ -1618,8 +1630,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.00000071",
-					"completion": "0.00000071"
+					"prompt": "0.00000059",
+					"completion": "0.00000079"
 				}
 			},
 			{
@@ -1674,8 +1686,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.00000035",
-					"completion": "0.0000015"
+					"prompt": "0.0000003",
+					"completion": "0.0000012"
 				}
 			},
 			{
@@ -1821,8 +1833,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.00000015",
-					"completion": "0.0000006"
+					"prompt": "0.000000075",
+					"completion": "0.0000003"
 				}
 			},
 			{
@@ -2145,6 +2157,18 @@
 				}
 			},
 			{
+				"id": "moonshotai/kimi-k2-0905",
+				"created": 1757021147,
+				"hugging_face_id": "moonshotai/Kimi-K2-Instruct-0905",
+				"supported_parameters": [
+					"tools"
+				],
+				"pricing": {
+					"prompt": "0.0000006",
+					"completion": "0.0000025"
+				}
+			},
+			{
 				"id": "moonshotai/kimi-k2.5",
 				"created": 1769487076,
 				"hugging_face_id": "moonshotai/Kimi-K2.5",
@@ -2152,8 +2176,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.0000005",
-					"completion": "0.0000025"
+					"prompt": "0.0000006",
+					"completion": "0.000003"
 				}
 			},
 			{
@@ -2201,7 +2225,7 @@
 				],
 				"pricing": {
 					"prompt": "0.0000002403",
-					"completion": "0.0000084023"
+					"completion": "0.0000081523"
 				}
 			},
 			{
@@ -2359,7 +2383,7 @@
 				],
 				"pricing": {
 					"prompt": "0.0000005",
-					"completion": "0.0000022"
+					"completion": "0.00000215"
 				}
 			},
 			{
@@ -2391,7 +2415,7 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.00000007",
+					"prompt": "0.00000005",
 					"completion": "0.0000002"
 				}
 			},
@@ -2416,7 +2440,7 @@
 				],
 				"pricing": {
 					"prompt": "0.00000015",
-					"completion": "0.00000047"
+					"completion": "0.00000045"
 				}
 			},
 			{
@@ -3891,18 +3915,6 @@
 				}
 			},
 			{
-				"id": "qwen/qwen3-235b-a22b-thinking-2507",
-				"created": 1753449557,
-				"hugging_face_id": "Qwen/Qwen3-235B-A22B-Thinking-2507",
-				"supported_parameters": [
-					"tools"
-				],
-				"pricing": {
-					"prompt": "0.00000045",
-					"completion": "0.0000035"
-				}
-			},
-			{
 				"id": "qwen/qwen3-30b-a3b",
 				"created": 1745878604,
 				"hugging_face_id": "Qwen/Qwen3-30B-A3B",
@@ -4089,8 +4101,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.0000001",
-					"completion": "0.00000025"
+					"prompt": "0.000000085",
+					"completion": "0.000000125"
 				}
 			},
 			{
@@ -4544,8 +4556,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.000000132",
-					"completion": "0.000000528"
+					"prompt": "0.0000000825",
+					"completion": "0.00000033"
 				}
 			},
 			{
@@ -4580,8 +4592,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.000000834",
-					"completion": "0.000002501"
+					"prompt": "0.0000007506",
+					"completion": "0.0000022509"
 				}
 			},
 			{
@@ -4631,8 +4643,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.000000075",
-					"completion": "0.0000003"
+					"prompt": "0.00000006",
+					"completion": "0.00000024"
 				}
 			},
 			{
@@ -4643,8 +4655,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.0000003",
-					"completion": "0.000001"
+					"prompt": "0.00000015",
+					"completion": "0.0000005"
 				}
 			},
 			{
@@ -5022,8 +5034,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.00000062",
-					"completion": "0.00000242"
+					"prompt": "0.000000007",
+					"completion": "0.0000068"
 				}
 			},
 			{
@@ -5192,8 +5204,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.000000111",
-					"completion": "0.00000444"
+					"prompt": "0.0000000999",
+					"completion": "0.000005"
 				}
 			},
 			{
@@ -5203,8 +5215,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.000000047",
-					"completion": "0.0000003"
+					"prompt": "0.00000004532",
+					"completion": "0.00000013596"
 				}
 			},
 			{
@@ -5236,8 +5248,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.0000001824",
-					"completion": "0.0000110055"
+					"prompt": "0.0000001453",
+					"completion": "0.0000122894"
 				}
 			},
 			{
