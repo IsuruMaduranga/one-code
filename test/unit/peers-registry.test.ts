@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isPeerAddress, isPeerName, isPeerSend, peerAddress, peerNameOf, sessionPeerName } from "../../extensions/lib/peers/address.ts";
-import { inboxDir, sendPeerMessage } from "../../extensions/lib/peers/mailbox.ts";
+import { createInbox, inboxDir, sendPeerMessage, waitingCount } from "../../extensions/lib/peers/mailbox.ts";
 import { CliRegisterError, registerCli, registerSession } from "../../extensions/lib/peers/register.ts";
 import {
 	CLI_TTL_MS,
@@ -195,6 +195,39 @@ describe("registering", () => {
 		expect(again.updatedAt).toBe(now);
 		expect(registerCli(dir, { cwd: "/w", pid: 903 }, clock).name).toMatch(/^cli-[a-f0-9]{4}$/);
 		expect(registerCli(dir, { stem: "claude", cwd: "/w", pid: 904 }, clock).name).toMatch(/^claude-[a-f0-9]{4}$/);
+	});
+
+	it("leaves one record when two commands register one new label in the same instant", () => {
+		// The other command's record lands between this one's lookup and its own write.
+		const race = (otherId: string) => {
+			let armed = true;
+			const racing: Clock = {
+				pidAlive: clock.pidAlive,
+				now: () => {
+					if (armed) {
+						armed = false;
+						createInbox(dir, otherId);
+						writeRecord(dir, record({ id: otherId, name: "claude", kind: "cli", pid: 902, ttlMs: CLI_TTL_MS }));
+					}
+					return now;
+				},
+			};
+			return registerCli(dir, { label: "claude", cwd: "/w", pid: 901 }, racing);
+		};
+		// The name is the smaller id's: this command takes that record over and removes its own.
+		const low = "0".repeat(32);
+		expect(race(low).id).toBe(low);
+		expect(readRecords(dir).map((r) => [r.id, r.name])).toEqual([[low, "claude"]]);
+		expect(readdirSync(dir).sort()).toEqual([low, `${low}.json`]);
+		// Mail to the label reaches the one inbox either command reads.
+		sendPeerMessage(dir, { from: "x", to: "claude", text: "hi" }, clock);
+		expect(waitingCount(dir, low)).toBe(1);
+		rmSync(dir, { recursive: true, force: true });
+		// With the larger id it is the other command that gives way: this one keeps its record.
+		const high = "f".repeat(32);
+		const kept = race(high);
+		expect(kept.id).not.toBe(high);
+		expect(findLivePeer(dir, "claude", clock)?.id).toBe(kept.id);
 	});
 
 	it("refuses a label that is no name, or a running session's name", () => {

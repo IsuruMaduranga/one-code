@@ -13,7 +13,7 @@ import { randomBytes } from "node:crypto";
 import { basename } from "node:path";
 import { isPeerName, sessionPeerName } from "./address.ts";
 import { createInbox } from "./mailbox.ts";
-import { CLI_TTL_MS, type Clock, holdsName, livePeers, newPeerId, PEER_RECORD_VERSION, type PeerRecord, SESSION_TTL_MS, sweepDeadPeers, systemClock, writeRecord } from "./registry.ts";
+import { CLI_TTL_MS, type Clock, findLivePeer, holdsName, livePeers, newPeerId, PEER_RECORD_VERSION, type PeerRecord, removeRecord, SESSION_TTL_MS, sweepDeadPeers, systemClock, writeRecord } from "./registry.ts";
 
 export interface SessionIdentity {
 	cwd: string;
@@ -105,5 +105,12 @@ export function registerCli(dir: string, caller: { label?: string; stem?: string
 	};
 	createInbox(dir, id);
 	writeRecord(dir, record);
-	return record;
+	// Two commands that register one new label in the same instant each write a record. Each looks again:
+	// the name is the smaller id's (`findLivePeer`), and the other takes that record over and removes its own.
+	const winner = caller.label !== undefined ? findLivePeer(dir, name, clock) : undefined;
+	if (!winner || winner.id === id || winner.kind !== "cli") return record;
+	removeRecord(dir, id);
+	const shared: PeerRecord = { ...record, id: winner.id };
+	writeRecord(dir, shared);
+	return shared;
 }
