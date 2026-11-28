@@ -25,7 +25,7 @@
  */
 
 import { brandedId } from "../profile/brand.mjs";
-import { gitStatusOutput, HARNESS_GIT_CONFIG } from "./git.ts";
+import { gitStatusOutput } from "./git.ts";
 import { contextWords } from "./context-words.ts";
 
 export interface GitSnapshot {

@@ -61,9 +61,11 @@ const DATE_REMINDER_KEY = "instructions-date";
  * start, compaction and child session wants it, and the lookup blocks.
  */
 function resolveEmail(cwd: string): string | null {
-	const known = processState("instructions:email", () => new Map<string, string | null>());
-	if (!known.has(cwd)) known.set(cwd, lookUpEmail(cwd));
-	return known.get(cwd) ?? null;
+	const known = processState("instructions:email", () => new Map<string, string>());
+	const found = known.get(cwd) ?? lookUpEmail(cwd);
+	// Only a found email is kept: one configured later is read at the next session start or compaction.
+	if (found) known.set(cwd, found);
+	return found;
 }
 
 function lookUpEmail(cwd: string): string | null {
@@ -446,7 +448,7 @@ function instructionsExtension(pi: ExtensionAPI) {
 		const workCwd = sessionWorkCwd(entered, ctx.cwd);
 		// An entered worktree's snapshot is taken now too: the resumed-session
 		// check reads it inside a render, which cannot wait for git.
-		const [snapshot, worktreeSnapshot] = await Promise.all([snapshotGit(ctx.cwd), workCwd === ctx.cwd ? null : snapshotGit(workCwd)]);
+		const [snapshot, worktreeSnapshot] = await Promise.all([snapshotGit(ctx.cwd), workCwd === ctx.cwd || !files ? null : snapshotGit(workCwd)]);
 		// A session that ended while git ran: the next one takes its own snapshot.
 		if (gen !== sessionGeneration) return;
 		gitStatus = snapshot;

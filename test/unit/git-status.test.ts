@@ -3,6 +3,7 @@
  * the snapshot the base gathers from git, clipped where the status is long.
  * The block's words: git-status-wording.test.ts.
  */
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { collectGitStatus, formatGitStatus, GIT_STATUS_MAX_CHARS, type GitSnapshot } from "../../extensions/lib/context/git-status.ts";
 import { fakeRunner, IN_WORK_TREE } from "./helpers/git-runner.ts";
@@ -95,5 +96,10 @@ describe("collectGitStatus", () => {
 		expect(started).toEqual(expect.arrayContaining(["branch --show-current", "config user.name", "status --porcelain", "log -5 --format=%h %s"]));
 		for (const go of release) go();
 		expect(await pending).toBe(block(snapshot));
+	});
+
+	it("is null, not a rejection, when git cannot even start in the directory", async () => {
+		// A working directory that is a file: Node throws from the spawn itself.
+		expect(await collectGitStatus(fileURLToPath(import.meta.url))).toBeNull();
 	});
 });

@@ -109,6 +109,26 @@ describe("the instructions extension's git snapshot", () => {
 		expect(email.mock.calls.map((call) => call[0].email)).toEqual(["first@example.invalid", "first@example.invalid"]);
 	});
 
+	it("does not keep a missing email: one configured later is read at the next session start", async () => {
+		vi.unstubAllEnvs();
+		stubHome(dir);
+		vi.stubEnv("CLAUDE_CONFIG_DIR", join(dir, ".claude"));
+		// No global or system config either, so the first lookup finds nothing.
+		vi.stubEnv("GIT_CONFIG_GLOBAL", join(dir, "no-gitconfig"));
+		vi.stubEnv("GIT_CONFIG_NOSYSTEM", "1");
+		const email = vi.spyOn(contextWords(), "email");
+		const fake = createFakePi();
+		instructionsExtension(fake.pi as never);
+		const ctx = createFakeCtx({ cwd: dir, sessionManager: { getBranch: () => [] } });
+		await fake.fireOne("session_start", {}, ctx);
+		await fake.fireOne("turn_start", {}, ctx);
+		expect(email).not.toHaveBeenCalled();
+		execFileSync("git", ["config", "user.email", "later@example.invalid"], { cwd: dir });
+		await fake.fireOne("session_start", { reason: "new" }, ctx);
+		await fake.fireOne("turn_start", {}, ctx);
+		expect(email.mock.calls.map((call) => call[0].email)).toEqual(["later@example.invalid"]);
+	});
+
 	it("drops a snapshot that returns after its session ended", async () => {
 		const fake = createFakePi();
 		const texts: Array<{ key?: string; text?: string }> = [];

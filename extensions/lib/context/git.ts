@@ -33,9 +33,14 @@ export const HARNESS_GIT_NO_HOOKS: readonly string[] = ["-c", `core.hooksPath=${
 export function gitStatusOutput(cwd: string, args: readonly string[], limits: { timeoutMs?: number; maxBuffer?: number } = {}): Promise<string | undefined> {
 	return new Promise((resolvePromise) => {
 		const options = { cwd, encoding: "utf8" as const, timeout: limits.timeoutMs ?? 5_000, windowsHide: true, ...(limits.maxBuffer === undefined ? {} : { maxBuffer: limits.maxBuffer }) };
-		execFile("git", [...HARNESS_GIT_CONFIG, ...args], options, (error, stdout) => {
-			resolvePromise(error ? undefined : stdout);
-		});
+		try {
+			execFile("git", [...HARNESS_GIT_CONFIG, ...args], options, (error, stdout) => {
+				resolvePromise(error ? undefined : stdout);
+			});
+		} catch {
+			// Node throws at once for some spawn failures (a `cwd` that is not a directory): git could not say.
+			resolvePromise(undefined);
+		}
 	});
 }
 
