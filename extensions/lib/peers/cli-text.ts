@@ -28,7 +28,8 @@ export function usage(command: CommandName): string {
 		"",
 		"<peer> is a name from list, with or without its peer: prefix. Pass - as <text> to read it from standard input.",
 		"Timeouts default to 110 seconds. Exit codes: 0 done, 1 not sent, 2 the session ended its turn without answering,",
-		"3 the session went away, 4 the session is holding mail for its user, 124 timed out.",
+		"3 the session went away, 4 the session is holding mail for its user, 70 the command itself failed, 124 timed out,",
+		"130 stopped by a signal.",
 	].join("\n");
 }
 
@@ -56,6 +57,8 @@ export function registerFailure(failure: CliRegisterFailure): string {
 }
 
 export const cliText = {
+	/** The command itself broke: one line, with the reason the system gave. */
+	failed: (reason: string): string => `The command could not finish: ${reason}`,
 	sent: (to: PeerRecord, label: string, command: CommandName): string =>
 		`Sent to ${peerAddress(to.name)} (${to.kind === "cli" ? "a command-line caller" : `that session is ${to.status}`}). Its replies go to ${peerAddress(label)}: read them with ${command} wait --as ${label}`,
 	/** One received message: who sent it, then its text. */

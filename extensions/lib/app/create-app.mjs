@@ -125,8 +125,9 @@ export async function createApp({ appVersion, corePath, argv: processArgv, resol
 			const { runPeersCli, processOptions } = await loadCli(join("extensions", "agents", "peers", "cli.ts"));
 			process.exitCode = await runPeersCli(argv.slice(1), processOptions());
 		} catch (error) {
+			// 70 is the command's own code for "the command itself failed" (extensions/agents/peers/cli.ts EXIT.failed); 2 means "no answer" there.
 			process.stderr.write(`${brand.bin} peers: could not run: ${error?.stack ?? error}\n`);
-			process.exitCode = 2;
+			process.exitCode = 70;
 		}
 		return;
 	}

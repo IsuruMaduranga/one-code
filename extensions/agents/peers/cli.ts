@@ -52,7 +52,8 @@ export interface PeersCliOptions {
 	signal?: AbortSignal;
 }
 
-export const EXIT = { ok: 0, refused: 1, noAnswer: 2, gone: 3, holding: 4, stopped: 130, timedOut: 124 } as const;
+/** `failed`: the command itself broke (it could not load, or threw); the launcher uses the same number (lib/app/create-app.mjs). */
+export const EXIT = { ok: 0, refused: 1, noAnswer: 2, gone: 3, holding: 4, failed: 70, timedOut: 124, stopped: 130 } as const;
 
 const DEFAULT_TIMEOUT_SECONDS = 110;
 
@@ -95,8 +96,26 @@ function timeoutOf(flags: Map<string, string>): number | undefined {
 
 const peerName = (value: string): string => (isPeerAddress(value) ? peerNameOf(value) : value);
 
-/** Run one `peers` command; resolves to the exit code. */
+/**
+ * Run one `peers` command; resolves to the exit code. A failure nobody
+ * expected (a write to a closed stream, an unreadable state folder) ends with
+ * one plain line and `EXIT.failed`: never a stack trace, and never a code
+ * that means something else.
+ */
 export async function runPeersCli(args: readonly string[], options: PeersCliOptions): Promise<number> {
+	try {
+		return await runCommand(args, options);
+	} catch (error) {
+		try {
+			options.writeError(`${cliText.failed(error instanceof Error ? error.message : String(error))}\n`);
+		} catch {
+			// The streams themselves are gone: the exit code is all that is left to say.
+		}
+		return EXIT.failed;
+	}
+}
+
+async function runCommand(args: readonly string[], options: PeersCliOptions): Promise<number> {
 	const { dir, command, write, writeError } = options;
 	const clock = options.clock ?? systemClock;
 	const pollMs = options.pollMs ?? 250;

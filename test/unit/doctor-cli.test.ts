@@ -83,6 +83,9 @@ describe("the app launcher (lib/app/create-app.mjs) doctor routing (pin against 
 		const from = source.indexOf('argv[0] === "peers"');
 		const block = source.slice(from, source.indexOf("// --- 2. Register the extension package", from));
 		expect(block).toContain("process.exitCode = ");
+		// A launcher that cannot load the command exits with the command's own failure code, never 2 ("no answer").
+		expect(block).toContain("process.exitCode = 70;");
+		expect(block).not.toContain("process.exitCode = 2;");
 		expect(block).not.toMatch(/process\.exit\(/);
 		expect(block).toMatch(/\n\t\treturn;\n\t}\n/);
 	});

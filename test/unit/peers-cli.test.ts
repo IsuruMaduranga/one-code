@@ -100,6 +100,35 @@ describe("list, send and wait", () => {
 	});
 });
 
+describe("a command that fails", () => {
+	it("ends with one plain line and its own exit code, not the code for no answer", async () => {
+		let err = "";
+		const code = await runPeersCli(["list"], {
+			dir,
+			cwd: "/caller",
+			pid: process.pid,
+			command: COMMAND,
+			write: () => {
+				throw new Error("write EPIPE");
+			},
+			writeError: (text) => (err += text),
+			readInput: () => "",
+		});
+		expect(code).toBe(EXIT.failed);
+		expect(EXIT.failed).toBe(70);
+		expect(new Set(Object.values(EXIT)).size).toBe(Object.values(EXIT).length);
+		expect(err).toBe(`${cliText.failed("write EPIPE")}\n`);
+		// Even with nowhere to say so.
+		const silent = await runPeersCli(["list"], { dir, cwd: "/caller", pid: process.pid, command: COMMAND, write: () => { throw new Error("gone"); }, writeError: () => { throw new Error("gone too"); }, readInput: () => "" });
+		expect(silent).toBe(EXIT.failed);
+	});
+
+	it("lists every exit code in the usage text", async () => {
+		const { out } = await cli(["--help"]);
+		for (const code of Object.values(EXIT)) expect(out, String(code)).toMatch(new RegExp(`(^|[ ,:])${code} `, "m"));
+	});
+});
+
 describe("ask", () => {
 	it("prints the model's answer and leaves no record of its own", async () => {
 		const a = session((message, s) => {
