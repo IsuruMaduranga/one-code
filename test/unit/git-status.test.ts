@@ -4,7 +4,7 @@
  * The block's words: git-status-wording.test.ts.
  */
 import { describe, expect, it } from "vitest";
-import { collectGitStatus, formatGitStatus, GIT_STATUS_MAX_CHARS, type GitSnapshot } from "../../extensions/lib/context/git-status.ts";
+import { collectGitStatus, collectGitStatusAsync, formatGitStatus, GIT_STATUS_MAX_CHARS, type GitSnapshot } from "../../extensions/lib/context/git-status.ts";
 import { fakeRunner, IN_WORK_TREE } from "./helpers/git-runner.ts";
 import { contextWords } from "../../extensions/lib/context/context-words.ts";
 
@@ -68,5 +68,63 @@ describe("collectGitStatus", () => {
 		// At the limit exactly, nothing is cut.
 		const exact = "x".repeat(GIT_STATUS_MAX_CHARS);
 		expect(collectGitStatus("/x", fakeRunner({ ...base, "status --porcelain": exact }))).toBe(block({ ...snapshot, status: exact }));
+	});
+});
+
+describe("collectGitStatusAsync", () => {
+	const base = IN_WORK_TREE;
+	/** The synchronous fake, answering on a later tick. */
+	const later = (map: Record<string, string>) => {
+		const run = fakeRunner(map);
+		return async (args: string[]) => run(args);
+	};
+
+	it("is collectGitStatus's block, whichever way the main branch is found", async () => {
+		const cases: Array<Record<string, string>> = [
+			base,
+			{ ...base, "symbolic-ref --short refs/remotes/origin/HEAD": "origin/trunk" },
+			{ ...base, "rev-parse --verify --quiet main": "abc" },
+			{ ...base, "rev-parse --verify --quiet master": "abc" },
+			{ ...base, "status --porcelain": "" },
+			{ ...base, "status --porcelain": "M a.ts\n".repeat(GIT_STATUS_MAX_CHARS) },
+		];
+		for (const map of cases) {
+			const expected = collectGitStatus("/x", fakeRunner(map));
+			expect(expected).not.toBeNull();
+			expect(await collectGitStatusAsync("/x", later(map))).toBe(expected);
+		}
+		expect(await collectGitStatusAsync("/x", later(base), "powershell")).toBe(collectGitStatus("/x", fakeRunner(base), "powershell"));
+	});
+
+	it("returns null outside a git work tree, having asked git nothing else", async () => {
+		const asked: string[] = [];
+		const block = await collectGitStatusAsync("/x", async (args) => {
+			asked.push(args.join(" "));
+			return null;
+		});
+		expect(block).toBeNull();
+		expect(asked).toEqual(["rev-parse --is-inside-work-tree"]);
+	});
+
+	it("returns null when git status fails", async () => {
+		const { "status --porcelain": _dropped, ...noStatus } = base;
+		expect(await collectGitStatusAsync("/x", later(noStatus))).toBeNull();
+	});
+
+	it("starts the work tree's commands together, not one after another", async () => {
+		const started: string[] = [];
+		const release: Array<() => void> = [];
+		const sync = fakeRunner(base);
+		const pending = collectGitStatusAsync("/x", (args) => {
+			const key = args.join(" ");
+			if (key === "rev-parse --is-inside-work-tree") return Promise.resolve(sync(args));
+			started.push(key);
+			return new Promise((resolve) => release.push(() => resolve(sync(args))));
+		});
+		await new Promise((resolve) => setImmediate(resolve));
+		// Nothing has answered yet, and every command is already running.
+		expect(started).toEqual(expect.arrayContaining(["branch --show-current", "config user.name", "status --porcelain", "log -5 --format=%h %s"]));
+		for (const answer of release) answer();
+		expect(await pending).toBe(collectGitStatus("/x", sync));
 	});
 });

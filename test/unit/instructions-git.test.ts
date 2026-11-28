@@ -91,4 +91,20 @@ describe("the instructions extension's git snapshot", () => {
 		expect(carries("compaction")).toBe(true);
 		expect(carries("start")).toBe(false);
 	});
+
+	it("drops a snapshot that returns after its session ended", async () => {
+		const fake = createFakePi();
+		const texts: Array<{ key?: string; text?: string }> = [];
+		fake.events.on(REMINDER_CHANNEL, (data) => texts.push(data as never));
+		instructionsExtension(fake.pi as never);
+		const ctx = createFakeCtx({ cwd: dir, sessionManager: { getBranch: () => [] } });
+		await fake.fireOne("session_start", {}, ctx);
+		fake.events.emit(GIT_SNAPSHOT_OWNER_CHANNEL, {});
+		const turn = fake.fireOne("turn_start", {}, ctx);
+		// Past the handler's first checks: git is running when the session ends.
+		await new Promise((resolve) => setImmediate(resolve));
+		await fake.fireOne("session_shutdown", {}, ctx);
+		await turn;
+		expect(texts.some((t) => t.key === "instructions-context" && t.text !== undefined)).toBe(false);
+	});
 });

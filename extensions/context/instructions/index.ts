@@ -30,7 +30,7 @@ import { dirname } from "node:path";
 import { type ExtensionAPI, type ExtensionContext, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { buildClaudeMdBlock, buildContextBlock, buildProductBlock, dateBlock, dateChangeReminder, localDate, nestedInstructionText } from "./instructions.ts";
 import { collectImportedPaths, type ExternalInclude, instructionTargets, openInstructions } from "../../lib/context/instructions.ts";
-import { collectGitStatus, GIT_SNAPSHOT_OWNER_CHANNEL } from "../../lib/context/git-status.ts";
+import { collectGitStatus, collectGitStatusAsync, GIT_SNAPSHOT_OWNER_CHANNEL } from "../../lib/context/git-status.ts";
 import { readMemoryIndex } from "./memory-index.ts";
 import { tildify, tryRealpath } from "../../lib/profile/paths.ts";
 import { fitToWindow, restoredInstructionNotice, type SkippedInstruction, skippedInstructionWarning } from "../../lib/context/instruction-budget.ts";
@@ -204,11 +204,15 @@ function instructionsExtension(pi: ExtensionAPI) {
 		).map((path) => tryRealpath(path) ?? path));
 		for (const path of startupShown) attachedNested.add(path);
 	};
-	const snapshotGit = (cwd: string) => {
+	/** The shell tool the snapshot's clip note names: PowerShell only without bash. */
+	const shellTool = () => {
 		const tools = pi.getActiveTools();
-		const shellTool = tools.includes("powershell") && !tools.includes("bash") ? "powershell" : "bash";
-		return takesGitSnapshot ? collectGitStatus(cwd, undefined, shellTool) : null;
+		return tools.includes("powershell") && !tools.includes("bash") ? "powershell" : "bash";
 	};
+	/** A turn's and a compaction's snapshot: git runs without blocking the terminal. */
+	const snapshotGit = async (cwd: string) => (takesGitSnapshot ? collectGitStatusAsync(cwd, undefined, shellTool()) : null);
+	/** The same, blocking, for the resumed-session check, which reads it inside a render. */
+	const snapshotGitSync = (cwd: string) => (takesGitSnapshot ? collectGitStatus(cwd, undefined, shellTool()) : null);
 
 	/** The project instruction file's name, as the dialog and /config show it. */
 	const instructionFile = () => instructionTargets().project;
@@ -427,16 +431,19 @@ function instructionsExtension(pi: ExtensionAPI) {
 		// The fold is shared with tool-search and the ledger: one fold per branch state (lib/request/ledger/fold-memo.ts).
 		const fold = foldSession(ctx.sessionManager, sessionIdentity(pi, ctx.model));
 		if (fold.opensEpoch && fold.cause === "compaction") {
-			refreshForCompaction(ctx);
+			await refreshForCompaction(ctx);
 			return;
 		}
-		gitStatus = snapshotGit(ctx.cwd);
+		const snapshot = await snapshotGit(ctx.cwd);
+		// A session that ended while git ran: the next one takes its own snapshot.
+		if (gen !== sessionGeneration) return;
+		gitStatus = snapshot;
 		if (files) {
 			const atStart = liveFingerprints(files, gitStatus, takesGitSnapshot);
 			const workCwd = sessionWorkCwd(entered, ctx.cwd);
 			// The entered worktree's, read only if the epoch's facts came from a compaction there.
 			let inWorktree: LiveFingerprints | undefined;
-			const atCompaction = () => (inWorktree ??= liveFingerprints(readFiles(workCwd), snapshotGit(workCwd), takesGitSnapshot));
+			const atCompaction = () => (inWorktree ??= liveFingerprints(readFiles(workCwd), snapshotGitSync(workCwd), takesGitSnapshot));
 			livePrints = { atStart, atCompaction: workCwd === ctx.cwd ? () => atStart : atCompaction };
 		}
 		emitContextBlock(gitStatus, false);
@@ -475,15 +482,21 @@ function instructionsExtension(pi: ExtensionAPI) {
 
 	// All successful compactions (manual, automatic and idle) fire this hook. The
 	// summary opens an epoch, which renders these blocks: refresh them from the
-	// workspace now, in the entered worktree if any.
+	// workspace now, in the entered worktree if any. pi waits for this handler
+	// (and for the turn_start one) before it builds the next request, so the
+	// blocks are live by then; git runs first, and the blocks change together.
 	pi.on("session_compact", (_event, ctx) => refreshForCompaction(ctx));
-	function refreshForCompaction(ctx: ExtensionContext) {
+	async function refreshForCompaction(ctx: ExtensionContext) {
+		const gen = sessionGeneration;
 		const cwd = sessionWorkCwd(entered, ctx.cwd);
+		const snapshot = await snapshotGit(cwd);
+		// A session that ended while git ran has no blocks to refresh.
+		if (gen !== sessionGeneration) return;
 		refreshInstructions(cwd);
 		// Only discarded carriers need reattachment; pi can retain the recent read/tool-result tail.
 		keepRetainedAttachments(ctx);
 		email = resolveEmail(cwd);
-		gitStatus = snapshotGit(cwd);
+		gitStatus = snapshot;
 		emitContextBlock(compactionGitStatus(gitStatus), true);
 		emitDate(localDate());
 	}
