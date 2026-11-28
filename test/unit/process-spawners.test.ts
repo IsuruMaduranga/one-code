@@ -35,7 +35,6 @@ const SPAWNERS: Record<string, Lifetime> = {
 	"extensions/context/instructions/index.ts": { kind: "awaited", how: "`git config user.email`, synchronous, once per directory" },
 	"extensions/context/memory/open-external.ts": { kind: "exception", how: "opens the user's editor or file manager, detached and unref'd: it is meant to outlive One Code" },
 	"extensions/lib/agents/agent-worktree.ts": { kind: "awaited", how: "git, promisified" },
-	"extensions/lib/context/git-status.ts": { kind: "awaited", how: "git with a timeout: a callback for a turn's snapshot, synchronous for the resumed-session check" },
 	"extensions/lib/context/git.ts": { kind: "awaited", how: "git, with a timeout" },
 	"extensions/lib/shell-run/bash-background.ts": {
 		kind: "registered",

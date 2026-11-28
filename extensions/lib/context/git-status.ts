@@ -18,16 +18,14 @@
  * past the timeout drops the whole block, as Claude Code does on a failed
  * snapshot.
  *
- * The module is pure apart from its two default runners; both collectors take
- * an injectable runner so the git commands can be faked in unit tests.
- * `collectGitStatusAsync` is the one a session's turn uses, so the terminal
- * keeps painting while git runs; `collectGitStatus` holds the logic and serves
- * the one caller that cannot wait (the resumed-session check, inside a render).
+ * The module is pure apart from `defaultRunner`; `collectGitStatus` takes an
+ * injectable runner so the git commands can be faked in unit tests. It never
+ * blocks: after the work-tree check every command runs at once, so the
+ * terminal keeps painting while git works.
  */
 
 import { brandedId } from "../profile/brand.mjs";
-import { execFile, execFileSync } from "node:child_process";
-import { HARNESS_GIT_CONFIG } from "./git.ts";
+import { gitStatusOutput, HARNESS_GIT_CONFIG } from "./git.ts";
 import { contextWords } from "./context-words.ts";
 
 export interface GitSnapshot {
@@ -64,56 +62,26 @@ export function formatGitStatus(s: GitSnapshot): string {
 	return contextWords().gitStatus({ snapshot: s, at: "start" });
 }
 
-/** Runs one git command in `cwd`, returning trimmed stdout or null on any failure. */
-export type GitRunner = (args: string[]) => string | null;
-
-/** The same, without blocking: resolves to trimmed stdout or null on any failure. */
-export type AsyncGitRunner = (args: string[]) => Promise<string | null>;
-
-const RUN_OPTIONS = {
-	encoding: "utf8",
-	timeout: GIT_TIMEOUT_MS,
-	// A status over the 1 MiB default would fail instead of being clipped.
-	maxBuffer: 64 * 1024 * 1024,
-} as const;
+/** Runs one git command in `cwd`: trimmed stdout, or null on any failure. A test's fake may answer at once. */
+export type GitRunner = (args: string[]) => Promise<string | null> | string | null;
 
 function defaultRunner(cwd: string): GitRunner {
-	return (args) => {
-		try {
-			return execFileSync("git", [...HARNESS_GIT_CONFIG, ...args], { ...RUN_OPTIONS, cwd, stdio: ["ignore", "pipe", "ignore"] }).trim();
-		} catch {
-			return null;
-		}
-	};
-}
-
-function defaultAsyncRunner(cwd: string): AsyncGitRunner {
-	return (args) =>
-		new Promise((resolve) => {
-			execFile("git", [...HARNESS_GIT_CONFIG, ...args], { ...RUN_OPTIONS, cwd, windowsHide: true }, (error, stdout) => resolve(error ? null : stdout.trim()));
-		});
+	// A status over the 1 MiB default would fail instead of being clipped.
+	return async (args) => (await gitStatusOutput(cwd, args, { timeoutMs: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 }))?.trim() ?? null;
 }
 
 const IS_WORK_TREE = ["rev-parse", "--is-inside-work-tree"];
-const ORIGIN_HEAD = ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"];
-const LOCAL_MAIN_CANDIDATES = ["main", "master"];
-const verifyBranch = (name: string) => ["rev-parse", "--verify", "--quiet", name];
-const CURRENT_BRANCH = ["branch", "--show-current"];
-const USER_NAME = ["config", "user.name"];
-const STATUS = ["status", "--porcelain"];
-const RECENT_COMMITS = ["log", "-5", "--format=%h %s"];
-/** Every command a snapshot of a work tree can ask for: what `collectGitStatusAsync` runs together. */
-const WORK_TREE_COMMANDS = [CURRENT_BRANCH, ORIGIN_HEAD, ...LOCAL_MAIN_CANDIDATES.map(verifyBranch), USER_NAME, STATUS, RECENT_COMMITS];
-
-/** The main branch: `origin/HEAD` if set, else a local `main`/`master`, else the current branch. */
-function resolveMainBranch(run: GitRunner, branch: string): string {
-	const originHead = run(ORIGIN_HEAD);
-	if (originHead) return originHead.replace(/^origin\//, "");
-	for (const candidate of LOCAL_MAIN_CANDIDATES) {
-		if (run(verifyBranch(candidate))) return candidate;
-	}
-	return branch;
-}
+/** What a snapshot asks git once `cwd` is a work tree, by the name of each answer. */
+const COMMANDS = {
+	branch: ["branch", "--show-current"],
+	originHead: ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+	main: ["rev-parse", "--verify", "--quiet", "main"],
+	master: ["rev-parse", "--verify", "--quiet", "master"],
+	user: ["config", "user.name"],
+	status: ["status", "--porcelain"],
+	commits: ["log", "-5", "--format=%h %s"],
+} as const;
+type Answer = keyof typeof COMMANDS;
 
 /**
  * CC's `gitStatus:` block for `cwd`, or null when `cwd` is not inside a git work
@@ -122,43 +90,16 @@ function resolveMainBranch(run: GitRunner, branch: string): string {
  * dropping the whole block. `shellTool` is the tool the clip note tells the
  * model to run `git status` with.
  */
-export function collectGitStatus(cwd: string, runner?: GitRunner, shellTool = "bash"): string | null {
+export async function collectGitStatus(cwd: string, runner?: GitRunner, shellTool = "bash"): Promise<string | null> {
 	const run = runner ?? defaultRunner(cwd);
-	if (run(IS_WORK_TREE) !== "true") return null;
-
-	const branch = run(CURRENT_BRANCH) ?? "";
-	const mainBranch = resolveMainBranch(run, branch);
-	const user = run(USER_NAME) ?? "";
-	const status = run(STATUS);
-	if (status === null) return null;
-	return formatGitStatus({
-		branch,
-		mainBranch,
-		user,
-		status: clipGitStatus(status, shellTool),
-		commits: run(RECENT_COMMITS) ?? "",
-	});
-}
-
-/**
- * `collectGitStatus` without blocking the event loop: the same block from the
- * same commands. After the work-tree check, every command the snapshot can
- * ask for runs at once, and `collectGitStatus` reads the answers. A command
- * it asks for that was not run is a bug here, so it throws.
- */
-export async function collectGitStatusAsync(cwd: string, runner?: AsyncGitRunner, shellTool = "bash"): Promise<string | null> {
-	const run = runner ?? defaultAsyncRunner(cwd);
-	const key = (args: string[]) => args.join("\0");
 	if ((await run(IS_WORK_TREE)) !== "true") return null;
-	const answers = new Map<string, string | null>([[key(IS_WORK_TREE), "true"]]);
-	await Promise.all(WORK_TREE_COMMANDS.map(async (args) => answers.set(key(args), await run(args))));
-	return collectGitStatus(
-		cwd,
-		(args) => {
-			const answer = answers.get(key(args));
-			if (answer === undefined) throw new Error(`git snapshot: \`git ${args.join(" ")}\` was not run`);
-			return answer;
-		},
-		shellTool,
-	);
+
+	const names = Object.keys(COMMANDS) as Answer[];
+	const answers = await Promise.all(names.map((name) => run([...COMMANDS[name]])));
+	const git = Object.fromEntries(names.map((name, i) => [name, answers[i]])) as Record<Answer, string | null>;
+	if (git.status === null) return null;
+	const branch = git.branch ?? "";
+	// The main branch: `origin/HEAD` if set, else a local `main`/`master`, else the current branch.
+	const mainBranch = git.originHead ? git.originHead.replace(/^origin\//, "") : git.main ? "main" : git.master ? "master" : branch;
+	return formatGitStatus({ branch, mainBranch, user: git.user ?? "", status: clipGitStatus(git.status, shellTool), commits: git.commits ?? "" });
 }

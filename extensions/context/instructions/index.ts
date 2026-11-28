@@ -31,7 +31,7 @@ import { dirname } from "node:path";
 import { type ExtensionAPI, type ExtensionContext, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { buildClaudeMdBlock, buildContextBlock, buildProductBlock, dateBlock, dateChangeReminder, localDate, nestedInstructionText } from "./instructions.ts";
 import { collectImportedPaths, type ExternalInclude, instructionTargets, openInstructions } from "../../lib/context/instructions.ts";
-import { collectGitStatus, collectGitStatusAsync, GIT_SNAPSHOT_OWNER_CHANNEL } from "../../lib/context/git-status.ts";
+import { collectGitStatus, GIT_SNAPSHOT_OWNER_CHANNEL } from "../../lib/context/git-status.ts";
 import { readMemoryIndex } from "./memory-index.ts";
 import { tildify, tryRealpath } from "../../lib/profile/paths.ts";
 import { fitToWindow, restoredInstructionNotice, type SkippedInstruction, skippedInstructionWarning } from "../../lib/context/instruction-budget.ts";
@@ -220,10 +220,8 @@ function instructionsExtension(pi: ExtensionAPI) {
 		const tools = pi.getActiveTools();
 		return tools.includes("powershell") && !tools.includes("bash") ? "powershell" : "bash";
 	};
-	/** A turn's and a compaction's snapshot: git runs without blocking the terminal. */
-	const snapshotGit = async (cwd: string) => (takesGitSnapshot ? collectGitStatusAsync(cwd, undefined, shellTool()) : null);
-	/** The same, blocking, for the resumed-session check, which reads it inside a render. */
-	const snapshotGitSync = (cwd: string) => (takesGitSnapshot ? collectGitStatus(cwd, undefined, shellTool()) : null);
+	/** The snapshot of `cwd`; git runs without blocking the terminal. */
+	const snapshotGit = async (cwd: string) => (takesGitSnapshot ? collectGitStatus(cwd, undefined, shellTool()) : null);
 
 	/** The project instruction file's name, as the dialog and /config show it. */
 	const instructionFile = () => instructionTargets().project;
@@ -429,8 +427,8 @@ function instructionsExtension(pi: ExtensionAPI) {
 
 	// Claude Code snapshots git "at the start of the conversation": on the first
 	// turn, typed or opened from idle, never in session_start, so the several
-	// synchronous git spawns never delay the prompt opening (findings §15). The
-	// clip note names the shell tool the model has (PowerShell only without bash).
+	// git spawns never delay the prompt opening (findings §15). The clip note
+	// names the shell tool the model has (PowerShell only without bash).
 	pi.on("turn_start", async (_event, ctx) => {
 		const gen = sessionGeneration;
 		await drainApproval();
@@ -445,16 +443,18 @@ function instructionsExtension(pi: ExtensionAPI) {
 			await refreshForCompaction(ctx);
 			return;
 		}
-		const snapshot = await snapshotGit(ctx.cwd);
+		const workCwd = sessionWorkCwd(entered, ctx.cwd);
+		// An entered worktree's snapshot is taken now too: the resumed-session
+		// check reads it inside a render, which cannot wait for git.
+		const [snapshot, worktreeSnapshot] = await Promise.all([snapshotGit(ctx.cwd), workCwd === ctx.cwd ? null : snapshotGit(workCwd)]);
 		// A session that ended while git ran: the next one takes its own snapshot.
 		if (gen !== sessionGeneration) return;
 		gitStatus = snapshot;
 		if (files) {
 			const atStart = liveFingerprints(files, gitStatus, takesGitSnapshot);
-			const workCwd = sessionWorkCwd(entered, ctx.cwd);
 			// The entered worktree's, read only if the epoch's facts came from a compaction there.
 			let inWorktree: LiveFingerprints | undefined;
-			const atCompaction = () => (inWorktree ??= liveFingerprints(readFiles(workCwd), snapshotGitSync(workCwd), takesGitSnapshot));
+			const atCompaction = () => (inWorktree ??= liveFingerprints(readFiles(workCwd), worktreeSnapshot, takesGitSnapshot));
 			livePrints = { atStart, atCompaction: workCwd === ctx.cwd ? () => atStart : atCompaction };
 		}
 		emitContextBlock(gitStatus, false);
