@@ -1284,6 +1284,16 @@ export interface DecideInput {
 	 */
 	blockReadsOutsideWorkingDirectories?: boolean;
 	/**
+	 * A `SendMessage` to another session: its `to` starts with `peer:`
+	 * (lib/peers/address.ts `isPeerSend`, which the caller runs on the call's own
+	 * input, the bytes the tool routes on). `SendMessage` is auto-allowed because
+	 * the agent it reaches is this session's child and inherits its mode. A peer
+	 * is another session with its own mode and its own user prompts, so a send
+	 * to one asks outside auto mode and is classified in it. An allow rule the
+	 * user wrote for `SendMessage` still allows it outside auto mode.
+	 */
+	peerSend?: boolean;
+	/**
 	 * Documentation the harness ships and reads (lib/agents/guide-docs.ts: One Code's
 	 * user guide, the running pi's docs and examples), absolute and resolved.
 	 * A read inside one is allowed like a working-directory read, on every model
@@ -1990,6 +2000,9 @@ export function decide(params: DecideInput): Decision {
 		}
 		return outsideWorkingDir();
 	}
+	// A message to another session leaves this one (`DecideInput.peerSend`): never
+	// the auto-allow below. Auto mode already sent it to the classifier above, as a delegation.
+	if (params.peerSend) return mode === "auto" ? { decision: "classify", cause: "mode" } : askOrDeny();
 	if (isAutoAllowedTool(toolName, tool)) return { decision: "allow", cause: "tier" };
 	// Auto mode skips the classifier for an edit acceptEdits would allow, on a
 	// model that gets Claude Code's fast paths: anywhere in the working space,
