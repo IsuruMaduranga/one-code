@@ -104,7 +104,9 @@ const CHILD_PROBE_CHANNEL = brandedId("child-session-probe");
  */
 export function markChildBus<B extends { on(channel: string, handler: (data: unknown) => void): unknown }>(bus: B, agent?: string): B {
 	bus.on(CHILD_PROBE_CHANNEL, (data) => {
-		Object.assign(data as { child: boolean; agent?: string }, { child: true, ...(agent === undefined ? {} : { agent }) });
+		const probe = data as { child: boolean; agent?: string };
+		probe.child = true;
+		probe.agent = agent;
 	});
 	return bus;
 }
