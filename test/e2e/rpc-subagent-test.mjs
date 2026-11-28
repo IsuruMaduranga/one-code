@@ -229,13 +229,18 @@ let reqN = 0;
 const promptTurn = (message, ms, label) =>
 	new Promise((resolve, reject) => {
 		// The limit covers the wait for idle too: a wedged notification turn fails this scenario, not the run.
-		const to = setTimeout(() => reject(new Error(`turn did not settle${label ? ` (${label})` : ""}`)), ms);
+		let expired = false;
+		const to = setTimeout(() => {
+			expired = true; // a prompt still waiting for idle is not sent after its scenario failed
+			reject(new Error(`turn did not settle${label ? ` (${label})` : ""}`));
+		}, ms);
 		const id = `req-${++reqN}`;
 		refusals.set(id, (error) => {
 			clearTimeout(to);
 			reject(error);
 		});
 		void whenIdle().then(() => {
+			if (expired) return;
 			const before = turnEnds;
 			turnWaiters.push(function settle() {
 				if (turnEnds <= before) {
