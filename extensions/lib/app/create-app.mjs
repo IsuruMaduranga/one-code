@@ -222,7 +222,11 @@ export async function createApp({ appVersion, corePath, argv: processArgv, resol
 
 	if (runDoctor) {
 		process.exitCode = await runDoctorCli();
-		process.exit();
+		// Exit once the report is flushed: process.exit() right after a write can
+		// cut piped output past 64 KB on macOS, and without an exit the update
+		// lookup's socket keeps the process open for about a second.
+		process.stdout.write("", () => process.exit());
+		return;
 	}
 
 	/**
