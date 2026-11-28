@@ -216,6 +216,52 @@ describe("a sender that blocks for the answer", () => {
 		expect(a.record().answering).toBeUndefined();
 	});
 
+	it("sends no automatic answer to a peer the model's own send to was refused in the turn", () => {
+		const a = mount();
+		const claude = caller("claude");
+		const script = caller("script");
+		ask(a, claude, "r1");
+		ask(a, script, "r2");
+		a.session.tick();
+		a.session.delivered(["r1", "r2"]);
+		a.session.sendRefused("claude");
+		a.session.turnEnded("the answer the user said not to send");
+		expect(answers(claude)).toEqual([]);
+		expect(answers(script)).toEqual([["the answer the user said not to send", "r2"]]);
+		expect(a.record().answering).toBeUndefined();
+	});
+
+	it("sends the model's own answer when a later send to that peer goes through", () => {
+		const a = mount();
+		const claude = caller();
+		ask(a, claude, "r1");
+		a.session.tick();
+		a.session.delivered(["r1"]);
+		a.session.sendRefused("claude");
+		expect(a.session.send("claude", "4")).toMatchObject({ ok: true, answered: true });
+		a.session.turnEnded("done");
+		expect(answers(claude)).toEqual([["4", "r1"]]);
+	});
+
+	it("sends no automatic answer the host says the session may not send", () => {
+		const a = mount();
+		const claude = caller("claude");
+		const script = caller("script");
+		ask(a, claude, "r1");
+		ask(a, script, "r2");
+		a.session.tick();
+		a.session.delivered(["r1", "r2"]);
+		const asked: string[][] = [];
+		a.session.turnEnded("final words", (to, text) => {
+			asked.push([to, text]);
+			return to !== "claude";
+		});
+		expect(asked).toEqual([["claude", "final words"], ["script", "final words"]]);
+		expect(answers(claude)).toEqual([]);
+		expect(answers(script)).toEqual([["final words", "r2"]]);
+		expect(a.record().answering).toBeUndefined();
+	});
+
 	it("answers each of two senders its own question", () => {
 		const a = mount();
 		const claude = caller("claude");

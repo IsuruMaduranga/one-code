@@ -21,6 +21,7 @@
  * this file is the wiring.
  */
 
+import { homedir } from "node:os";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { feature } from "../../lib/profile/feature.ts";
 import { productStateDir } from "../../lib/profile/paths.ts";
@@ -33,7 +34,11 @@ import { persistIfLarge, sessionResultsDir } from "../../lib/request/persisted-o
 import { isUserRun } from "../../lib/ui/prompt-options.ts";
 import { ClickToggles, clickToExpand, customMessageText, expandHintFor, liveUiCtx } from "../../lib/ui/tui-render.ts";
 import { PEER_LIST_CHANNEL, PEER_SEND_CHANNEL, type PeerListQuery, type PeerSendRequest } from "../../lib/peers/channel.ts";
+import { isPeerSend, peerAddress, peerNameOf } from "../../lib/peers/address.ts";
 import { peersDir, removeRecord } from "../../lib/peers/registry.ts";
+import { decide, extractSubject, normalizeToolName, parseRules, type PermissionMode } from "../../lib/rules/matcher.ts";
+import { PERMISSION_STATUS_CHANNEL, type PermissionStatus } from "../../lib/rules/modes.ts";
+import { loadPermissionSettings } from "../../lib/rules/settings.ts";
 import { heldMailNotice, peerRow } from "../../lib/peers/text.ts";
 import { PeerSession, RUNAWAY_LIMIT } from "./peer-session.ts";
 import { peerMessageComponent } from "./render.ts";
@@ -146,6 +151,41 @@ function peersExtension(pi: ExtensionAPI) {
 		lastCtx = undefined;
 	});
 
+	/** The permission mode in force, as the gate announces it. */
+	let mode: PermissionMode = "default";
+	pi.events.on(PERMISSION_STATUS_CHANNEL, (data) => {
+		const next = (data as Partial<PermissionStatus> | undefined)?.mode;
+		if (typeof next === "string") mode = next as PermissionMode;
+	});
+	/**
+	 * Whether the automatic answer to a blocked sender may go out. It passes no
+	 * prompt and no classifier, so it must not go where the gate would refuse a
+	 * peer send outright: the gate's own decision (lib/rules/matcher.ts decide)
+	 * on the deny rules and the mode in force, which asks nobody. Where the gate
+	 * would ask or classify, the answer goes.
+	 */
+	const mayReply = (to: string, text: string): boolean => {
+		if (!lastCtx) return false;
+		try {
+			const input = { to: peerAddress(to), message: text };
+			const deny = parseRules(loadPermissionSettings(lastCtx.cwd, homedir()).deny);
+			return decide({ toolName: "SendMessage", subject: extractSubject("SendMessage", input), cwd: lastCtx.cwd, mode, deny, ask: [], allow: [], peerSend: true }).decision !== "deny";
+		} catch {
+			return false;
+		}
+	};
+	/** The peer each running `SendMessage` addresses, by call id: a refused call's end event carries no arguments. */
+	const peerSends = new Map<string, string>();
+	pi.on("tool_execution_start", (event) => {
+		if (isPeerSend(normalizeToolName(event.toolName), event.args)) peerSends.set(event.toolCallId, peerNameOf((event.args as { to: string }).to));
+	});
+	pi.on("tool_execution_end", (event) => {
+		const to = peerSends.get(event.toolCallId);
+		peerSends.delete(event.toolCallId);
+		// The gate refused the model's reply, or it failed: the turn's final text must not go out in its place.
+		if (to !== undefined && event.isError) session?.sendRefused(to);
+	});
+
 	pi.on("before_agent_start", (event) => {
 		if (isUserRun(event)) session?.userInput();
 	});
@@ -158,7 +198,7 @@ function peersExtension(pi: ExtensionAPI) {
 	});
 	pi.on("agent_settled", () => {
 		// The answers go out before the record says idle: a blocked sender reads the two in that order.
-		session?.turnEnded(lastReply);
+		session?.turnEnded(lastReply, mayReply);
 		lastReply = undefined;
 		session?.setBusy(false);
 	});

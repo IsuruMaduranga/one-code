@@ -28,7 +28,11 @@
  * which is only sound in that order: the answer is written first, the id is
  * dropped from the record after. The first `SendMessage` to the sender
  * carries the answer; when the turn ends without one, the turn's final text
- * goes out as the answer.
+ * goes out as the answer. That automatic answer passes no permission prompt,
+ * so it never overrides a decision already made: it is not sent when the
+ * model's own send to that peer was refused or failed in the turn, nor when
+ * the host says the session's gate would refuse such a send outright. The
+ * question is then closed unanswered.
  */
 
 import { type Clock, livePeers, type PeerRecord, removeRecord, SESSION_REFRESH_MS, systemClock, writeRecord } from "../../lib/peers/registry.ts";
@@ -54,6 +58,8 @@ interface Question {
 	from: string;
 	/** The question reached the conversation: the turn that ends next owes its answer. */
 	delivered: boolean;
+	/** A send the model made to the asker was refused or failed since: no automatic answer. */
+	refused?: boolean;
 }
 
 export class PeerSession {
@@ -162,6 +168,11 @@ export class PeerSession {
 		}
 	}
 
+	/** A `SendMessage` the model made to this peer ended in an error (the gate refused it, or it failed): its open questions get no automatic answer. */
+	sendRefused(to: string): void {
+		for (const question of this.questions.values()) if (question.from === to) question.refused = true;
+	}
+
 	/** Send for the session's model. The oldest open question from that peer, if any, gets this as its answer. */
 	send(to: string, text: string): PeerSendOutcome {
 		if (to === this.record.name) return { ok: false, failure: { kind: "self", name: to } };
@@ -181,14 +192,16 @@ export class PeerSession {
 
 	/**
 	 * The turn ended. Every question it received and did not answer gets
-	 * `finalText` as its answer; with no text (an interrupted or failed turn)
-	 * the question is closed unanswered, which its sender reads as such.
+	 * `finalText` as its answer. The question is closed unanswered, which its
+	 * sender reads as such, when there is no text (an interrupted or failed
+	 * turn), when the model's own send to the asker was refused in the turn, or
+	 * when `mayReply` says the session may not send to that peer.
 	 */
-	turnEnded(finalText: string | undefined): void {
+	turnEnded(finalText: string | undefined, mayReply: (to: string, text: string) => boolean = () => true): void {
 		let changed = false;
 		for (const [replyId, question] of [...this.questions]) {
 			if (!question.delivered) continue;
-			if (finalText?.trim()) {
+			if (finalText?.trim() && !question.refused && mayReply(question.from, finalText)) {
 				try {
 					sendPeerMessage(this.dir, { from: this.record.name, to: question.from, text: finalText, inReplyTo: replyId }, this.clock);
 				} catch {

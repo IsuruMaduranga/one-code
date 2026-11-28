@@ -64,7 +64,7 @@ export const cliText = {
 	gone: (name: string, withdrawn: boolean): string => `${peerAddress(name)} went away before it answered.${withdrawn ? " It had not read the question, which was taken back." : ""}`,
 	holding: (name: string): string =>
 		`${peerAddress(name)} is holding peer messages for its user: it took too many in a row without input from them. The question was taken back. Ask the user to type something in that session, then ask again.`,
-	noAnswer: (name: string): string => `${peerAddress(name)} finished its turn without replying. It read the question; its turn was interrupted, failed or ended with no text.`,
+	noAnswer: (name: string): string => `${peerAddress(name)} finished its turn without replying. It read the question; its turn was interrupted, failed or ended with no text, or its reply was not allowed there.`,
 	timedOut: (name: string, seconds: number, read: boolean, command: CommandName): string =>
 		read
 			? `No answer from ${peerAddress(name)} after ${seconds} seconds. It has read the question and may still be working; an answer that comes now is lost. For long work, ask again with a longer --timeout, or use ${command} send with --from and ${command} wait.`

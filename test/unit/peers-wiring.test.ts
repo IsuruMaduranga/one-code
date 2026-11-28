@@ -26,6 +26,9 @@ import { brand, envName } from "../../extensions/lib/profile/brand.mjs";
 import { processState } from "../../extensions/lib/profile/process-state.ts";
 import { requireText, setActiveProfileForTest } from "../../extensions/lib/profile/profile.ts";
 import { createFakeCtx, createFakePi, type FakePi } from "./helpers/fake-pi.ts";
+import { stubHome } from "./helpers/home.ts";
+import { writeUserSettings } from "./helpers/settings-files.ts";
+import { PERMISSION_STATUS_CHANNEL } from "../../extensions/lib/rules/modes.ts";
 import { useProfile } from "./helpers/profile.ts";
 
 let root: string;
@@ -35,7 +38,8 @@ let cwd: string;
 beforeEach(() => {
 	root = mkdtempSync(join(tmpdir(), "peers-wiring-"));
 	cwd = join(root, "alpha");
-	vi.stubEnv(envName("STATE_DIR"), join(root, brand.stateDir));
+	// The home too: the gate's rules are read from the user's settings files.
+	stubHome(root);
 	dir = peersDir(join(root, brand.stateDir));
 	vi.useFakeTimers();
 	// One process registration per test, and no exit hook from a test run.
@@ -266,6 +270,61 @@ describe("a sender that blocks for the answer", () => {
 		await turn(h, [assistant("partial", "aborted")]);
 		expect(answers()).toEqual([]);
 		expect(livePeers(dir).find((r) => r.name === "alpha-a1")?.answering).toBeUndefined();
+	});
+
+	// The model's reply went through the gate and was refused (the user said No, a rule, the classifier): its final text must not go out instead.
+	it("sends nothing when the model's own SendMessage to the sender was refused in the turn", async () => {
+		const h = await mount();
+		const answers = ask();
+		await h.tick();
+		await h.fake.fire("agent_start", {}, h.ctx);
+		await h.confirm();
+		await h.fake.fire("tool_execution_start", { toolCallId: "t1", toolName: "SendMessage", args: { to: "peer:claude", message: "4" } }, h.ctx);
+		await h.fake.fire("tool_execution_end", { toolCallId: "t1", toolName: "SendMessage", isError: true, result: {} }, h.ctx);
+		await h.fake.fire("agent_end", { messages: [assistant("The user did not let me send it, but the answer is 4.")] }, h.ctx);
+		await h.fake.fire("agent_settled", {}, h.ctx);
+		expect(answers()).toEqual([]);
+		expect(livePeers(dir).find((r) => r.name === "alpha-a1")?.answering).toBeUndefined();
+	});
+
+	it("still sends the final text when another call failed, or a send to another peer did", async () => {
+		const h = await mount();
+		const answers = ask();
+		await h.tick();
+		await h.fake.fire("agent_start", {}, h.ctx);
+		await h.confirm();
+		await h.fake.fire("tool_execution_start", { toolCallId: "t1", toolName: "bash", args: { command: "false" } }, h.ctx);
+		await h.fake.fire("tool_execution_end", { toolCallId: "t1", toolName: "bash", isError: true, result: {} }, h.ctx);
+		await h.fake.fire("tool_execution_start", { toolCallId: "t2", toolName: "SendMessage", args: { to: "peer:someone-else", message: "hi" } }, h.ctx);
+		await h.fake.fire("tool_execution_end", { toolCallId: "t2", toolName: "SendMessage", isError: true, result: {} }, h.ctx);
+		await h.fake.fire("tool_execution_start", { toolCallId: "t3", toolName: "SendMessage", args: { to: "worker", message: "claude" } }, h.ctx);
+		await h.fake.fire("tool_execution_end", { toolCallId: "t3", toolName: "SendMessage", isError: true, result: {} }, h.ctx);
+		await h.fake.fire("agent_end", { messages: [assistant("4")] }, h.ctx);
+		await h.fake.fire("agent_settled", {}, h.ctx);
+		expect(answers()).toEqual([["4", "r1"]]);
+	});
+
+	it.each([
+		["the mode refuses what it would have to ask about", { mode: "dontAsk" }, {}],
+		["a deny rule covers SendMessage", { mode: "default" }, { permissions: { deny: ["SendMessage"] } }],
+	])("sends no automatic answer when the gate would refuse the send outright: %s", async (_name, status, settings) => {
+		writeUserSettings(cwd, root, settings);
+		const h = await mount();
+		h.fake.events.emit(PERMISSION_STATUS_CHANNEL, { ...status, paused: false });
+		const answers = ask();
+		await h.tick();
+		await turn(h, [assistant("2+2 is 4.")]);
+		expect(answers()).toEqual([]);
+		expect(livePeers(dir).find((r) => r.name === "alpha-a1")?.answering).toBeUndefined();
+	});
+
+	it.each(["default", "acceptEdits", "plan", "auto", "bypassPermissions"])("sends the automatic answer in %s mode, where the gate would ask, classify or allow", async (mode) => {
+		const h = await mount();
+		h.fake.events.emit(PERMISSION_STATUS_CHANNEL, { mode, paused: false });
+		const answers = ask();
+		await h.tick();
+		await turn(h, [assistant("2+2 is 4.")]);
+		expect(answers()).toEqual([["2+2 is 4.", "r1"]]);
 	});
 
 	it("leaves a question that has not reached the conversation open at a turn's end", async () => {
