@@ -56,14 +56,14 @@ import { findProjectRoot } from "../../lib/context/git.ts";
 import { followEnteredWorktree, registerWorktreeIsolation } from "../../lib/agents/worktree-isolation.ts";
 import { sessionWorkCwd } from "../../lib/agents/worktree-channel.ts";
 import { sanitizeDisplayText } from "../../lib/ui/terminal-text.ts";
-import { ClickToggles, clickToExpand, elbowIndent, rowRenderers, shownLine, toolRenderers, withResultDisplay, customMessageText, expandHintFor, liveUiCtx, notificationComponent } from "../../lib/ui/tui-render.ts";
+import { ClickToggles, clickToExpand, elbowIndent, rowRenderers, toolRenderers, withResultDisplay, customMessageText, expandHintFor, liveUiCtx, notificationComponent } from "../../lib/ui/tui-render.ts";
 import { LiveRunRegistry } from "./live-runs.ts";
 import { SubagentWidget } from "./panel-widget.ts";
 import { PERMISSION_STATUS_CHANNEL, type PermissionStatus } from "../../lib/rules/modes.ts";
 import { trackShellTasks } from "../../lib/shell-run/shell-tasks.ts";
 import { readStringsState, recordState } from "../../lib/request/ledger/state.ts";
 import { dockRowsReporter, trackDockRows } from "../../lib/ui/dock-rows.ts";
-import { type SubagentRefusal, refusalShownLine, subagentResultText } from "../../lib/agents/subagent-text.ts";
+import { subagentResultText } from "../../lib/agents/subagent-text.ts";
 import { type Resident, residentPending, type SharedFlags, type StopKind, type LiveHandle } from "./run-shapes.ts";
 import { subagentParams, type SubagentParams } from "./tool-params.ts";
 import { createForkInputs } from "./fork-inputs.ts";
@@ -86,16 +86,6 @@ const REFUSED_MODELS_STATE = "subagents:refused-models";
 function subagentsExtension(pi: ExtensionAPI) {
 	/** The profile's subagent words (fails closed: every Agent call reads them). */
 	const words = subagentWords();
-	/** A refused Agent call (the nested Agent tool's too). */
-	const refuseCall = (r: SubagentRefusal) => {
-		const line = refusalShownLine(r);
-		return { content: [{ type: "text" as const, text: subagentResultText().refused(r) }], details: line ? shownLine(line, "error") : {}, isError: true };
-	};
-	/**
-	 * A launch that started nothing: `refusal` normally, but in an ending session
-	 * a retry cannot help, whichever step failed, so `lines` (what to show) say so.
-	 */
-	const refuseLaunch = (lines: string[], refusal: SubagentRefusal) => refuseCall(shared.shuttingDown ? { kind: "sessionEnding", lines } : refusal);
 	const requestTier = sessionModelTier(pi);
 	const registry = new RunRegistry();
 	const shared: SharedFlags = { permissionMode: "auto", lastCtx: undefined, shuttingDown: false, parentBusy: false };
@@ -401,7 +391,11 @@ function subagentsExtension(pi: ExtensionAPI) {
 	const { stopThatEnded, stopAgent, stopAllAgents } = createStops({ pi, registry, liveRuns, liveHandles, stoppedTaskIds, panel, notify });
 
 	// The agent view over the transcript and the keys of the strip below the editor (view-host.ts).
-	const { openView, closeView, viewOpen, registerPanelInputHook } = createViewHost({ pi, shared, liveRuns, panel, dock, stopAgent, openTasksDialog: (ctx) => openTasksDialog(ctx) });
+	const { openView, closeView, viewOpen, registerPanelInputHook } = createViewHost({
+		pi, shared, liveRuns, panel, dock, stopAgent,
+		// Assembled below: the view opens the tasks dialog, and the dialog opens a view.
+		openTasksDialog: (ctx) => openTasksDialog(ctx),
+	});
 
 	// Compact transcript rendering for the notifications this extension injects
 	// (full body on ctrl+o); the verbose framing stays model-only.
@@ -424,8 +418,9 @@ function subagentsExtension(pi: ExtensionAPI) {
 	const { forkInputs, readForkPrompt, readForkRequest, forkResumeTools } = createForkInputs(pi);
 	// What a child may spawn itself: the nested Agent tool and its cron tools (nested-agent-tool.ts).
 	const { spawnToolsFor } = createNestedAgentTool({
-		pi, shared, words, refuseCall, registry, residents, parentTaskOf, mainCallOf, usableModels, getPermissionBridge,
+		pi, shared, words, registry, residents, parentTaskOf, mainCallOf, usableModels, getPermissionBridge,
 		loadAgents, catalogLines, childCatalog, notifyModelOnce, bounded,
+		// Assembled below: a nested Agent call runs a child, and a child is handed this tool.
 		executeRun: (...args) => executeRun(...args),
 	});
 	// Starting a child and seeing it through: a blocking run, a background resident, a `/btw` fork (run-launch.ts).
@@ -440,7 +435,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 	const agentParams = subagentParams(words);
 	// What an Agent call does: check it, resolve its model, then run it blocking or launch a resident (agent-tool.ts).
 	const runAgentCall = createAgentCall({
-		pi, registry, mainCallFor, refuseCall, refuseLaunch, workCwd, usableModels, runtimeOrError,
+		pi, shared, registry, mainCallFor, workCwd, usableModels, runtimeOrError,
 		loadAgents, describeAgents, resolveAutoDefault, notifyModelOnce, bounded, executeRun, forgetRuns, launchResident,
 	});
 	const agentTool = defineTool({
@@ -486,10 +481,10 @@ function subagentsExtension(pi: ExtensionAPI) {
 		execute: (toolCallId, params, signal, _onUpdate, ctx) => sendMessage(toolCallId, params, signal, ctx),
 	});
 	pi.registerTool(sendMessageTool);
+	deferBaseTool(pi.events, "SendMessage", ["message", "agent", "resume", "continue", "teammate"]);
 
 	// `/tasks`: the dialog of running shells and agents (tasks-command.ts).
 	const { openTasksDialog } = createTasksCommand({ pi, shellTasks, liveRuns, stopAgent, openView });
-	deferBaseTool(pi.events, "SendMessage", ["message", "agent", "resume", "continue", "teammate"]);
 	// `list_agents`' answer and `/agents` (agents-commands.ts).
 	const { listAgents } = createAgentsCommands({ pi, registry, residents, runningIds, panel, openView, describeAgents });
 

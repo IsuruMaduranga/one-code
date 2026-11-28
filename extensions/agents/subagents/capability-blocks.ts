@@ -30,7 +30,7 @@ import type { SubagentsText } from "./text.ts";
 import { liveUiCtx } from "../../lib/ui/tui-render.ts";
 import { SUBAGENT_DEFAULT_CHANGED_CHANNEL } from "../../lib/rules/settings-channels.ts";
 import { subagentResultText } from "../../lib/agents/subagent-text.ts";
-import type { SharedFlags } from "./run-shapes.ts";
+import type { SharedFlags, SubagentHost } from "./run-shapes.ts";
 import type { createAgentCatalog } from "./catalog.ts";
 
 /** The three capability blocks subagents owns on message 1. */
@@ -44,12 +44,12 @@ const BLOCK_ORDER: Record<SubagentBlockKey, number> = {
 export function createCapabilityBlocks(
 	deps: {
 		pi: ExtensionAPI;
-		shared: SharedFlags;
+		shared: Readonly<SharedFlags>;
 		words: SubagentsText;
 		requestTier: ReturnType<typeof sessionModelTier>;
-		usableModels: (ctx: ExtensionContext) => Model<Api>[];
 		unusableModels: ReadonlySet<string>;
-	} & Pick<ReturnType<typeof createAgentCatalog>, "agentSources" | "describeAgents">,
+	} & Pick<SubagentHost, "usableModels"> &
+		Pick<ReturnType<typeof createAgentCatalog>, "agentSources" | "describeAgents">,
 ) {
 	const { pi, shared, words, requestTier, usableModels, unusableModels, agentSources, describeAgents } = deps;
 	/** Notices about model fallbacks/crossings, shown once per distinct message. */

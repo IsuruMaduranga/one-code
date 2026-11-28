@@ -30,7 +30,7 @@ import { writeSpool } from "./run-files.ts";
 export function createHandBack(
 	deps: {
 		pi: ExtensionAPI;
-		shared: SharedFlags;
+		shared: Readonly<SharedFlags>;
 		registry: RunRegistry;
 		residents: Map<string, Resident>;
 	},

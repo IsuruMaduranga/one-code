@@ -8,7 +8,6 @@
  */
 
 import os from "node:os";
-import type { Api, Model } from "@earendil-works/pi-ai";
 import type { AgentToolResult, ExtensionAPI, ExtensionContext, AgentToolUpdateCallback } from "@earendil-works/pi-coding-agent";
 import { SUBAGENT_ACTIONS_CHANNEL, type SubagentActionsPayload } from "../../lib/rules/auto-mode-actions.ts";
 import { modelSpec, supportsImageInput } from "../../lib/models/model-policy.ts";
@@ -23,12 +22,11 @@ import {
 import { generateTaskId } from "../../lib/agents/task-registry.ts";
 import { OUTPUT_CAP } from "./outcome.ts";
 import { type AgentRunRecord, FORK_AGENT, resolveRunName, type RunRegistry } from "./runs.ts";
-import type { SubagentRuntime } from "./runner.ts";
 import { emptyUsage, formatStats } from "../../lib/agents/usage.ts";
 import { isGitRepo, keptWorktreeNote } from "../../lib/agents/agent-worktree.ts";
 import { oneShotNote, sessionOutlivesTurn } from "../../lib/notify/notifications.ts";
 import { type SubagentRefusal, subagentResultText } from "../../lib/agents/subagent-text.ts";
-import { type PreparedRun, type RunRequest, spawnFallbackModel } from "./run-shapes.ts";
+import { type PreparedRun, type RunRequest, spawnFallbackModel, type SubagentHost, refuseCall, type SharedFlags } from "./run-shapes.ts";
 import type { SubagentParams } from "./tool-params.ts";
 import { runFiles } from "./run-files.ts";
 import type { createAgentCatalog } from "./catalog.ts";
@@ -41,17 +39,19 @@ export function createAgentCall(
 		pi: ExtensionAPI;
 		registry: RunRegistry;
 		mainCallFor: Map<string, string>;
-		refuseCall: (refusal: SubagentRefusal) => AgentToolResult<unknown>;
-		refuseLaunch: (lines: string[], refusal: SubagentRefusal) => AgentToolResult<unknown>;
-		workCwd: (ctx: ExtensionContext) => string;
-		usableModels: (ctx: ExtensionContext) => Model<Api>[];
-		runtimeOrError: (ctx: ExtensionContext) => Promise<SubagentRuntime | string>;
-	} & Pick<ReturnType<typeof createAgentCatalog>, "loadAgents" | "describeAgents"> &
+		shared: Readonly<SharedFlags>;
+	} & Pick<SubagentHost, "usableModels" | "workCwd" | "runtimeOrError"> &
+		Pick<ReturnType<typeof createAgentCatalog>, "loadAgents" | "describeAgents"> &
 		Pick<ReturnType<typeof createCapabilityBlocks>, "resolveAutoDefault" | "notifyModelOnce"> &
 		Pick<ReturnType<typeof createHandBack>, "bounded"> &
 		Pick<ReturnType<typeof createRunLaunch>, "executeRun" | "forgetRuns" | "launchResident">,
 ) {
-	const { pi, registry, mainCallFor, refuseCall, refuseLaunch, workCwd, usableModels, runtimeOrError, loadAgents, describeAgents, resolveAutoDefault, notifyModelOnce, bounded, executeRun, forgetRuns, launchResident } = deps;
+	const { pi, shared, registry, mainCallFor, workCwd, usableModels, runtimeOrError, loadAgents, describeAgents, resolveAutoDefault, notifyModelOnce, bounded, executeRun, forgetRuns, launchResident } = deps;
+	/**
+	 * A launch that started nothing: `refusal` normally, but in an ending session
+	 * a retry cannot help, whichever step failed, so `lines` (what to show) say so.
+	 */
+	const refuseLaunch = (lines: string[], refusal: SubagentRefusal) => refuseCall(shared.shuttingDown ? { kind: "sessionEnding", lines } : refusal);
 	return async (toolCallId: string, params: SubagentParams, signal: AbortSignal | undefined, onUpdate: AgentToolUpdateCallback<unknown> | undefined, ctx: ExtensionContext): Promise<AgentToolResult<unknown>> => {
 		const agents = loadAgents(ctx.cwd);
 

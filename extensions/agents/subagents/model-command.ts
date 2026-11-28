@@ -7,7 +7,6 @@
 import { brand } from "../../lib/profile/brand.mjs";
 import { knobLimit, knobNames } from "../../lib/profile/knobs.ts";
 import os from "node:os";
-import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { modelIdentity, supportsImageInput } from "../../lib/models/model-policy.ts";
 import { applicableSubagentDefault, AUTO_SUBAGENT_MODEL, loadSubagentDefault, persistSubagentModel, SUBAGENT_MODEL_KNOB } from "../../lib/models/subagent-default.ts";
@@ -20,12 +19,13 @@ import { registerLocalCommand } from "../../lib/ui/local-command.ts";
 import { extendingCompletions } from "../../lib/ui/argument-hints.ts";
 import { panelUi } from "../../lib/ui/panel-focus.ts";
 import type { createCapabilityBlocks } from "./capability-blocks.ts";
+import type { SubagentHost } from "./run-shapes.ts";
 
 export function registerSubagentModelCommand(
 	deps: {
 		pi: ExtensionAPI;
-		usableModels: (ctx: ExtensionContext) => Model<Api>[];
-	} & Pick<ReturnType<typeof createCapabilityBlocks>, "emitModelStatus" | "noticedModels">,
+	} & Pick<SubagentHost, "usableModels"> &
+		Pick<ReturnType<typeof createCapabilityBlocks>, "emitModelStatus" | "noticedModels">,
 ): void {
 	const { pi, usableModels, emitModelStatus, noticedModels } = deps;
 	const subagentKnobs = () => ({ names: knobNames(SUBAGENT_MODEL_KNOB), limit: knobLimit(SUBAGENT_MODEL_KNOB) });

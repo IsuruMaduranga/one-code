@@ -1,9 +1,10 @@
 /**
  * The shapes the subagent extension's modules pass between them: a run as it
  * is requested, prepared and reported, a resident agent, and the flags the
- * modules share for one session. Types and two small functions; no state.
+ * modules share for one session. Types and three small functions; no state.
  */
 
+import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { AgentDefinition } from "../../lib/agents/agent-catalog.ts";
 import { modelSpec } from "../../lib/models/model-policy.ts";
@@ -12,8 +13,11 @@ import type { BackgroundTask } from "../../lib/agents/task-registry.ts";
 import type { ChildAction } from "../../lib/rules/auto-mode-actions.ts";
 import type { ChildOutcome, RpcChildHandle } from "./outcome.ts";
 import type { AgentRunRecord } from "./runs.ts";
+import type { SubagentRuntime } from "./runner.ts";
 import type { UsageTotals } from "../../lib/agents/usage.ts";
 import type { HandBackVerdict } from "../../lib/notify/notifications.ts";
+import { type SubagentRefusal, refusalShownLine, subagentResultText } from "../../lib/agents/subagent-text.ts";
+import { shownLine } from "../../lib/ui/tui-render.ts";
 
 export interface RunRequest {
 	agent: string;
@@ -82,10 +86,10 @@ export const LOG_WRITE_INTERVAL_MS = 250;
 /** Idle time after which a resident agent session is released (its session file keeps it reachable). */
 export const RESIDENT_IDLE_MS = 15 * 60_000;
 
-/** A background agent's process, kept alive after its run so it can be messaged. */
 /** How an agent was stopped: on its own (task_stop, the strip's x, teardown) or with every agent at once (stop-all.ts). */
 export type StopKind = "one" | "all";
 
+/** A background agent's process, kept alive after its run so it can be messaged. */
 export interface Resident {
 	handle: RpcChildHandle;
 	/** When the resident was started: its hand-backs report tokens and tool uses cumulatively, so the duration is too. */
@@ -94,9 +98,9 @@ export interface Resident {
 	 * FIFO — the head entry handles the next turn_end (initial task, then one per
 	 * idle-time message). `review` is auto mode's rendered hand-back flag for
 	 * that turn (undefined when clean or auto mode is off); the handler puts it
-	 * ahead of the report in its notification.
+	 * ahead of the report in its notification. `stopped`: how the user or the
+	 * model stopped the turn (stoppedTaskIds), read when it ended.
 	 */
-	/** `stopped`: how the user or the model stopped the turn (stoppedTaskIds), read when it ended. */
 	turnHandlers: Array<(outcome: ChildOutcome, review: HandBackVerdict | undefined, stopped: StopKind | undefined) => void>;
 	/** Finished turns whose hand-back is still waiting on auto mode's review, so not yet delivered. */
 	reviewing: number;
@@ -151,3 +155,26 @@ export interface PreparedRun {
  * runaway fan-out — every session shares one in-process event loop.
  */
 export const MAX_SPAWN_DEPTH = 1;
+
+/**
+ * What index.ts builds once and several modules call. Named here so each
+ * module states the ones it takes and the signatures live in one place.
+ */
+export interface SubagentHost {
+	/** The models a run may use: the registry's, without the ones this account refused. */
+	usableModels: (ctx: ExtensionContext) => Model<Api>[];
+	/** Where the session works: the entered worktree, if any, else its own directory. */
+	workCwd: (ctx: ExtensionContext) => string;
+	/** The runtime, or the startup error as a message a failed run can report. */
+	runtimeOrError: (ctx: ExtensionContext) => Promise<SubagentRuntime | string>;
+	/** The main session's tool call that started a run's current turn (a nested run answers with its parent's). */
+	mainCallOf: (taskId: string) => string | undefined;
+	/** Record a task and announce it to the background extension's registry. */
+	registerTask: (task: BackgroundTask) => void;
+}
+
+/** A refused Agent call (the nested Agent tool's too). */
+export const refuseCall = (r: SubagentRefusal) => {
+	const line = refusalShownLine(r);
+	return { content: [{ type: "text" as const, text: subagentResultText().refused(r) }], details: line ? shownLine(line, "error") : {}, isError: true };
+};

@@ -33,7 +33,7 @@ export function taskToolsHint(): string {
 export function createViewHost(
 	deps: {
 		pi: ExtensionAPI;
-		shared: SharedFlags;
+		shared: Readonly<SharedFlags>;
 		liveRuns: LiveRunRegistry;
 		panel: SubagentWidget;
 		dock: ReturnType<typeof trackDockRows>;

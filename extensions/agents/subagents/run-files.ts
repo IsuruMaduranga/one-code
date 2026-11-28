@@ -19,7 +19,7 @@ export const writeSpool = (path: string, text: string) => {
 		mkdirSync(dirname(path), { recursive: true });
 		writeFileSync(path, text);
 	} catch {
-		// the hand-back below still reports the turn
+		// the hand-back still reports the turn
 	}
 };
 

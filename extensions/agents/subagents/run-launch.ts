@@ -26,7 +26,7 @@ import { awaitHandBackReview } from "./hand-back-review.ts";
 import type { LiveSink } from "./runner.ts";
 import { recordUsage } from "../../lib/notify/usage-bus.ts";
 import { type LaunchLine, subagentResultText } from "../../lib/agents/subagent-text.ts";
-import { LOG_WRITE_INTERVAL_MS, type PreparedRun, type Resident, RESIDENT_IDLE_MS, type RunOutcome, type RunRequest, type SharedFlags, type StopKind, type TaskResult, type LiveHandle } from "./run-shapes.ts";
+import { LOG_WRITE_INTERVAL_MS, type PreparedRun, type Resident, RESIDENT_IDLE_MS, type RunOutcome, type RunRequest, type SharedFlags, type StopKind, type TaskResult, type LiveHandle, type SubagentHost } from "./run-shapes.ts";
 import { runFiles } from "./run-files.ts";
 import type { createForkInputs } from "./fork-inputs.ts";
 import type { createHandBack } from "./hand-back.ts";
@@ -35,7 +35,7 @@ import type { createStops } from "./stop-agents.ts";
 export function createRunLaunch(
 	deps: {
 		pi: ExtensionAPI;
-		shared: SharedFlags;
+		shared: Readonly<SharedFlags>;
 		registry: RunRegistry;
 		residents: Map<string, Resident>;
 		runningIds: Set<string>;
@@ -43,12 +43,9 @@ export function createRunLaunch(
 		liveHandles: Map<string, LiveHandle>;
 		stoppedTaskIds: Map<string, StopKind>;
 		mainCallFor: Map<string, string>;
-		mainCallOf: (taskId: string) => string | undefined;
-		registerTask: (task: BackgroundTask) => void;
-		workCwd: (ctx: ExtensionContext) => string;
-		runtimeOrError: (ctx: ExtensionContext) => Promise<SubagentRuntime | string>;
 		spawnToolsFor: (record: AgentRunRecord, options?: { resident?: boolean }) => ToolDefinition[];
-	} & Pick<ReturnType<typeof createForkInputs>, "forkInputs"> &
+	} & Pick<SubagentHost, "workCwd" | "runtimeOrError" | "mainCallOf" | "registerTask"> &
+		Pick<ReturnType<typeof createForkInputs>, "forkInputs"> &
 		Pick<ReturnType<typeof createHandBack>, "bounded" | "relayToParent" | "notifyAgentMessage" | "outputLogPath" | "updateOutputFile" | "notifyHandBack"> &
 		Pick<ReturnType<typeof createStops>, "stopThatEnded" | "stopAgent">,
 ) {

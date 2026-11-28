@@ -15,7 +15,6 @@ import { modelSpec } from "../../lib/models/model-policy.ts";
 import { type BackgroundTask, generateTaskId } from "../../lib/agents/task-registry.ts";
 import { OUTPUT_CAP } from "./outcome.ts";
 import { FORK_AGENT, type RunRegistry } from "./runs.ts";
-import type { SubagentRuntime } from "./runner.ts";
 import { formatStats } from "../../lib/agents/usage.ts";
 import type { SubagentsText } from "./text.ts";
 import { handBackWarning, oneShotNote, sessionOutlivesTurn } from "../../lib/notify/notifications.ts";
@@ -24,7 +23,7 @@ import { awaitHandBackReview } from "./hand-back-review.ts";
 import type { SubagentWidget } from "./panel-widget.ts";
 import { userMessageForAgent } from "../../lib/agents/agent-view.ts";
 import { subagentResultText } from "../../lib/agents/subagent-text.ts";
-import type { Resident, LiveHandle } from "./run-shapes.ts";
+import type { Resident, LiveHandle, SubagentHost } from "./run-shapes.ts";
 import type { createForkInputs } from "./fork-inputs.ts";
 import type { createAgentCatalog } from "./catalog.ts";
 import type { createHandBack } from "./hand-back.ts";
@@ -43,12 +42,9 @@ export function createSendMessage(
 		liveRuns: LiveRunRegistry;
 		liveHandles: Map<string, LiveHandle>;
 		mainCallFor: Map<string, string>;
-		mainCallOf: (taskId: string) => string | undefined;
-		registerTask: (task: BackgroundTask) => void;
-		workCwd: (ctx: ExtensionContext) => string;
-		runtimeOrError: (ctx: ExtensionContext) => Promise<SubagentRuntime | string>;
 		panel: SubagentWidget;
-	} & Pick<ReturnType<typeof createAgentCatalog>, "loadAgents"> &
+	} & Pick<SubagentHost, "workCwd" | "runtimeOrError" | "mainCallOf" | "registerTask"> &
+		Pick<ReturnType<typeof createAgentCatalog>, "loadAgents"> &
 		Pick<ReturnType<typeof createForkInputs>, "readForkPrompt" | "readForkRequest" | "forkResumeTools"> &
 		Pick<ReturnType<typeof createHandBack>, "bounded" | "notifyAgentMessage" | "outputLogPath" | "notifyHandBack"> &
 		Pick<ReturnType<typeof createStops>, "stopThatEnded" | "stopAgent"> &

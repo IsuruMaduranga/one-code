@@ -10,8 +10,7 @@
 import { AGENT_CRON_CHANNEL, AGENT_CRON_FIRE_CHANNEL, type AgentCronFire, type AgentCronRequest, agentCronTools } from "../../lib/agents/agent-cron.ts";
 import { profileText, toolLive } from "../../lib/profile/profile.ts";
 import os from "node:os";
-import type { Api, Model } from "@earendil-works/pi-ai";
-import type { ExtensionAPI, ExtensionContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { modelSpec, supportsImageInput } from "../../lib/models/model-policy.ts";
 import { applicableSubagentDefault, loadSubagentDefault } from "../../lib/models/subagent-default.ts";
 import { resolveSubagentModel, subagentModelNotes, userNotices } from "../../lib/models/subagent-model.ts";
@@ -23,8 +22,8 @@ import { type AgentRunRecord, FORK_AGENT, resolveRunName, type RunRegistry } fro
 import { formatStats } from "../../lib/agents/usage.ts";
 import type { SubagentsText } from "./text.ts";
 import { cronWords } from "../../lib/agents/cron-text.ts";
-import { type SubagentRefusal, subagentResultText } from "../../lib/agents/subagent-text.ts";
-import { MAX_SPAWN_DEPTH, type Resident, type SharedFlags, spawnFallbackModel } from "./run-shapes.ts";
+import { subagentResultText } from "../../lib/agents/subagent-text.ts";
+import { MAX_SPAWN_DEPTH, type Resident, type SharedFlags, spawnFallbackModel, type SubagentHost, refuseCall } from "./run-shapes.ts";
 import { nestedAgentParams } from "./tool-params.ts";
 import { runFiles } from "./run-files.ts";
 import type { createAgentCatalog } from "./catalog.ts";
@@ -35,21 +34,19 @@ import type { createRunLaunch } from "./run-launch.ts";
 export function createNestedAgentTool(
 	deps: {
 		pi: ExtensionAPI;
-		shared: SharedFlags;
+		shared: Readonly<SharedFlags>;
 		words: SubagentsText;
-		refuseCall: (refusal: SubagentRefusal) => { content: Array<{ type: "text"; text: string }>; details: Record<string, unknown>; isError: boolean };
 		registry: RunRegistry;
 		residents: Map<string, Resident>;
 		parentTaskOf: Map<string, string>;
-		mainCallOf: (taskId: string) => string | undefined;
-		usableModels: (ctx: ExtensionContext) => Model<Api>[];
 		getPermissionBridge: ReturnType<typeof watchPermissionBridge>;
-	} & Pick<ReturnType<typeof createAgentCatalog>, "loadAgents" | "catalogLines" | "childCatalog"> &
+	} & Pick<SubagentHost, "usableModels" | "mainCallOf"> &
+		Pick<ReturnType<typeof createAgentCatalog>, "loadAgents" | "catalogLines" | "childCatalog"> &
 		Pick<ReturnType<typeof createCapabilityBlocks>, "notifyModelOnce"> &
 		Pick<ReturnType<typeof createHandBack>, "bounded"> &
 		Pick<ReturnType<typeof createRunLaunch>, "executeRun">,
 ) {
-	const { pi, shared, words, refuseCall, registry, residents, parentTaskOf, mainCallOf, usableModels, getPermissionBridge, loadAgents, catalogLines, childCatalog, notifyModelOnce, bounded, executeRun } = deps;
+	const { pi, shared, words, registry, residents, parentTaskOf, mainCallOf, usableModels, getPermissionBridge, loadAgents, catalogLines, childCatalog, notifyModelOnce, bounded, executeRun } = deps;
 	/**
 	 * The Agent tool injected into a child session (CC parity: subagents can
 	 * spawn subagents). It delegates to THIS extension's runtime and registries,
