@@ -9,7 +9,7 @@ import { knobLimit, knobNames } from "../../lib/profile/knobs.ts";
 import os from "node:os";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { modelIdentity, supportsImageInput } from "../../lib/models/model-policy.ts";
-import { applicableSubagentDefault, AUTO_SUBAGENT_MODEL, loadSubagentDefault, persistSubagentModel, SUBAGENT_MODEL_KNOB } from "../../lib/models/subagent-default.ts";
+import { applicableSubagentDefault, AUTO_SUBAGENT_MODEL, configuredSubagentDefault, loadSubagentDefault, persistSubagentModel, SUBAGENT_MODEL_KNOB } from "../../lib/models/subagent-default.ts";
 import { resolveSubagentModel, refusedChoiceMenu } from "../../lib/models/subagent-model.ts";
 import { configuredDefaultLine, knobsNotApplied } from "../../lib/models/subagent-model-text.ts";
 import { modelPickerComponent, pickerSpec, toPickerEntries, type PickerEntry } from "../../lib/models/model-picker.ts";
@@ -97,7 +97,7 @@ export function registerSubagentModelCommand(
 			requireImageInput: supportsImageInput(ctx.model),
 		});
 		if (resolution.unresolved) {
-			const menu = refusedChoiceMenu({ configuredDefault: applicableSubagentDefault(loadSubagentDefault(os.homedir()), ctx.model), sessionModel: ctx.model, available });
+			const menu = refusedChoiceMenu({ configuredDefault: configuredSubagentDefault(ctx.model), sessionModel: ctx.model, available });
 			ctx.ui.notify(`${resolution.unresolvedReason ?? `No available model matches "${spec}".`}\n\n${menu}`, "error");
 			return;
 		}

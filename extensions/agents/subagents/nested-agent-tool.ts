@@ -9,10 +9,9 @@
 
 import { AGENT_CRON_CHANNEL, AGENT_CRON_FIRE_CHANNEL, type AgentCronFire, type AgentCronRequest, agentCronTools } from "../../lib/agents/agent-cron.ts";
 import { profileText, toolLive } from "../../lib/profile/profile.ts";
-import os from "node:os";
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { modelSpec, supportsImageInput } from "../../lib/models/model-policy.ts";
-import { applicableSubagentDefault, loadSubagentDefault } from "../../lib/models/subagent-default.ts";
+import { configuredSubagentDefault } from "../../lib/models/subagent-default.ts";
 import { resolveSubagentModel, subagentModelNotes, userNotices } from "../../lib/models/subagent-model.ts";
 import { prepareAgentArguments } from "./agent-args.ts";
 import type { watchPermissionBridge } from "../../lib/agents/subagent-gate.ts";
@@ -99,7 +98,7 @@ export function createNestedAgentTool(
 				const available = usableModels(ctx);
 				const resolution = resolveSubagentModel({
 					agentModel: agentDef.model,
-					configuredDefault: applicableSubagentDefault(loadSubagentDefault(os.homedir()), ctx.model),
+					configuredDefault: configuredSubagentDefault(ctx.model),
 					sessionModel: ctx.model,
 					available,
 					requireImageInput: supportsImageInput(ctx.model),

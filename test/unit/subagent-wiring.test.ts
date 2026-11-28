@@ -46,6 +46,7 @@ beforeEach(() => {
 	dir = mkdtempSync(join(tmpdir(), "subagent-wiring-"));
 	vi.useFakeTimers();
 	vi.spyOn(defaults, "loadSubagentDefault").mockReturnValue(undefined);
+	vi.spyOn(defaults, "configuredSubagentDefault").mockReturnValue(undefined);
 	vi.spyOn(defaults, "persistSubagentModel").mockImplementation(() => {});
 });
 afterEach(() => {
@@ -90,7 +91,9 @@ async function mount(records: AgentRunRecord[] = [], sessionModel = session, mod
 
 describe("subagent model command", () => {
 	it("reports the image-capable effective default for an existing text-only setting", async () => {
-		vi.mocked(defaults.loadSubagentDefault).mockReturnValue({ spec: "openai/gpt-5-flash-text", source: "subagentModel setting" });
+		const setting = { spec: "openai/gpt-5-flash-text", source: "subagentModel setting" } as const;
+		vi.mocked(defaults.loadSubagentDefault).mockReturnValue(setting);
+		vi.mocked(defaults.configuredSubagentDefault).mockReturnValue(setting);
 		const h = await mount();
 		await h.fake.commands.get("subagent")!.handler("status", h.ctx);
 		expect(h.notices()).toContain("effective: openai/gpt-5-main");
@@ -98,7 +101,9 @@ describe("subagent model command", () => {
 	});
 
 	it("rejects a text-only default and offers an image-capable fallback without saving", async () => {
-		vi.mocked(defaults.loadSubagentDefault).mockReturnValue({ spec: "openai/gpt-5-flash-text", source: "subagentModel setting" });
+		const setting = { spec: "openai/gpt-5-flash-text", source: "subagentModel setting" } as const;
+		vi.mocked(defaults.loadSubagentDefault).mockReturnValue(setting);
+		vi.mocked(defaults.configuredSubagentDefault).mockReturnValue(setting);
 		const h = await mount();
 		await h.fake.commands.get("subagent")!.handler("openai/gpt-5-flash-text", h.ctx);
 		expect(defaults.persistSubagentModel).not.toHaveBeenCalled();

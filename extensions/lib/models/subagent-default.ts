@@ -33,6 +33,8 @@
  * as the setting it hides the environment knob below it, which is its point.
  */
 
+import os from "node:os";
+
 import { type Knob, knobAppliesTo, readKnob } from "../profile/knobs.ts";
 import { isBorrowedUserFile, readSettingsFile } from "../profile/settings-files.ts";
 import { productSettingsPath, readSettingsForWrite, writeSettings } from "../profile/product-settings.ts";
@@ -139,6 +141,11 @@ export function applicableSubagentDefault(
 ): SubagentDefault | undefined {
 	if (configured?.source !== "env" || !sessionModel) return configured;
 	return knobAppliesTo(SUBAGENT_MODEL_KNOB, configured, sessionModel) ? configured : undefined;
+}
+
+/** The configured default that applies to this session: the user's settings and environment, filtered for `sessionModel`. */
+export function configuredSubagentDefault(sessionModel: { provider: string; id: string } | undefined): SubagentDefault | undefined {
+	return applicableSubagentDefault(loadSubagentDefault(os.homedir()), sessionModel);
 }
 
 /**

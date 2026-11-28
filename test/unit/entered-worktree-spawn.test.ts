@@ -25,7 +25,7 @@ beforeEach(() => {
 	dir = mkdtempSync(join(tmpdir(), "entered-wt-"));
 	worktree = join(dir, ".claude", "worktrees", "feature");
 	mkdirSync(worktree, { recursive: true });
-	vi.spyOn(defaults, "loadSubagentDefault").mockReturnValue(undefined);
+	vi.spyOn(defaults, "configuredSubagentDefault").mockReturnValue(undefined);
 });
 afterEach(() => {
 	vi.restoreAllMocks();

@@ -12,7 +12,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { agentSourcesStamp } from "../../lib/agents/agent-catalog.ts";
 import { modelSpec, supportsImageInput } from "../../lib/models/model-policy.ts";
-import { applicableSubagentDefault, loadSubagentDefault, type SubagentDefault } from "../../lib/models/subagent-default.ts";
+import { configuredSubagentDefault, type SubagentDefault } from "../../lib/models/subagent-default.ts";
 import {
 	resolveSubagentModel,
 	type SubagentModelResolution,
@@ -131,7 +131,7 @@ export function createCapabilityBlocks(
 	 */
 	const modelMenu = (ctx: ExtensionContext, sessionModel = ctx.model) => {
 		const available = usableModels(ctx);
-		const configured = applicableSubagentDefault(loadSubagentDefault(os.homedir()), sessionModel);
+		const configured = configuredSubagentDefault(sessionModel);
 		const resolution = resolveAutoDefault(sessionModel, available, configured);
 		const text = subagentModelsReminder({
 			available, sessionModel, defaultModel: resolution.model, defaultSource: resolution.source, configured,
