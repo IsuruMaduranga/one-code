@@ -128,7 +128,13 @@ function peersExtension(pi: ExtensionAPI) {
 				if (own.dir && own.id) removeRecord(own.dir, own.id);
 			});
 		}
-		timer = setInterval(() => session?.tick(), SCAN_MS);
+		timer = setInterval(() => {
+			try {
+				session?.tick();
+			} catch {
+				// A throw from a timer would end the process: a failed round is skipped and the next one tries again.
+			}
+		}, SCAN_MS);
 		timer.unref();
 	};
 

@@ -14,6 +14,7 @@ import peersExtension, { deliveredReplyIds, PEER_MESSAGE_TYPE } from "../../exte
 import { PeerSession, RUNAWAY_LIMIT } from "../../extensions/agents/peers/peer-session.ts";
 import { peerMessageLines } from "../../extensions/agents/peers/render.ts";
 import subagentsExtension from "../../extensions/agents/subagents/index.ts";
+import { childExtensionPaths } from "../../extensions/lib/agents/child-extensions.ts";
 import { subagentResultText } from "../../extensions/lib/agents/subagent-text.ts";
 import { DEFAULT_COALESCE_MS, NOTIFICATION_BATCH_KEY, NOTIFICATION_ID_KEY } from "../../extensions/lib/notify/notifications.ts";
 import { inertPeerBody, parsePeerMessages, peerMessage } from "../../extensions/lib/notify/peer-message.ts";
@@ -286,6 +287,11 @@ describe("a sender that blocks for the answer", () => {
 });
 
 describe("where there are no peers", () => {
+	it("a child session never loads the extension", () => {
+		expect(childExtensionPaths().some((path) => path.replaceAll("\\", "/").includes("agents/peers/"))).toBe(false);
+		expect(childExtensionPaths().length).toBeGreaterThan(5);
+	});
+
 	it("a one-shot run neither registers nor receives, and its tools say peers are not running", async () => {
 		const h = await mount("print");
 		expect(readRecords(dir)).toEqual([]);
