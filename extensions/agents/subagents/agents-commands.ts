@@ -13,6 +13,8 @@ import { type RunStatus, subagentResultText } from "../../lib/agents/subagent-te
 import type { Resident } from "./run-shapes.ts";
 import type { createAgentCatalog } from "./catalog.ts";
 import { type createViewHost, taskToolsHint } from "./view-host.ts";
+import { queryPeers } from "../../lib/peers/channel.ts";
+import { peerResultText } from "../../lib/peers/text.ts";
 
 export function createAgentsCommands(
 	deps: {
@@ -36,20 +38,19 @@ export function createAgentsCommands(
 		return record.inline ? "finishedInline" : "finished";
 	};
 
-	/** `list_agents`: every run of this session, with its status. */
-	const listAgents = async (): Promise<AgentToolResult<{ agents: unknown[] }>> => {
+	/**
+	 * `list_agents`: every run of this session, with its status, then the other
+	 * sessions on the machine as peer rows, where this session has a peer
+	 * registry (the peers extension answers; none in a session without it).
+	 */
+	const listAgents = async (): Promise<AgentToolResult<{ agents: unknown[]; peers?: unknown[] }>> => {
 		const runs = registry.list();
-		if (runs.length === 0) {
-			return {
-				content: [{ type: "text", text: subagentResultText().noAgents }],
-				details: { agents: [] as unknown[] },
-			};
-		}
 		const agents = runs.map((r) => ({ name: r.name, agent: r.agent, taskId: r.taskId, status: agentStatus(r) }));
-		const rows = agents.map((a) => subagentResultText().agentRow(a));
+		const own = runs.length === 0 ? subagentResultText().noAgents : subagentResultText().agentList({ rows: agents.map((a) => subagentResultText().agentRow(a)) });
+		const listing = queryPeers(pi.events);
 		return {
-			content: [{ type: "text", text: subagentResultText().agentList({ rows }) }],
-			details: { agents },
+			content: [{ type: "text", text: listing ? `${own}\n\n${peerResultText().list(listing)}` : own }],
+			details: listing ? { agents, peers: listing.peers } : { agents },
 		};
 	};
 

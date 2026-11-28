@@ -30,6 +30,7 @@ import { mcp } from "./text/mcp/index.ts";
 import { nativeWeb } from "./text/native-web/index.ts";
 import { notebook } from "./text/notebook/index.ts";
 import { notifications } from "./text/notifications/index.ts";
+import { peerMessageText } from "./text/notifications/peer-message.ts";
 import { planModeText } from "./text/plan-mode/index.ts";
 import { recap } from "./text/recap/index.ts";
 import { sessionTitle } from "./text/session-title/index.ts";
@@ -37,6 +38,7 @@ import { shellText } from "./text/shell/index.ts";
 import { skill } from "./text/skill/index.ts";
 import { subagentModels } from "./text/subagent-models/index.ts";
 import { subagentsText } from "./text/subagents/index.ts";
+import { peerToolsText } from "./text/subagents/peers.ts";
 import { systemPromptText } from "./text/system-prompt/index.ts";
 import { tasks } from "./text/tasks/index.ts";
 import { toolSearchText } from "./text/tool-search/index.ts";
@@ -92,6 +94,7 @@ export const profile: Profile = {
 		handback,
 		subagentModels,
 		subagents: subagentsText(live),
+		peers: { message: peerMessageText(live), tools: peerToolsText(live) },
 	}),
 	sources: "claude-code/sources.ts",
 	globalAgentsFiles: ["~/.agents/AGENTS.md"],

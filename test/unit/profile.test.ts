@@ -145,7 +145,7 @@ describe("resolveProfile", () => {
 	it("lists every feature that reads an optional text group as one of its readers", () => {
 		// `lib/` belongs to no one feature, so its reads of an optional group are frozen here: each one's
 		// callers are the table's hand-written readers. A new one needs a row here and its callers in the table.
-		const LIB_READS = ["lib/agents/subagent-handback.ts: handback", "lib/agents/subagent-text.ts: subagents", "lib/models/subagent-model.ts: subagentModels"];
+		const LIB_READS = ["lib/agents/subagent-handback.ts: handback", "lib/agents/subagent-text.ts: subagents", "lib/models/subagent-model.ts: subagentModels", "lib/notify/peer-message.ts: peers"];
 		const root = join(import.meta.dirname, "..", "..", "extensions");
 		const sites: string[] = [];
 		const libReads: string[] = [];

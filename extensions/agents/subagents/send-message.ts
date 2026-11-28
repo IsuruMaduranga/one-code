@@ -31,11 +31,16 @@ import type { createStops } from "./stop-agents.ts";
 import type { createViewHost } from "./view-host.ts";
 import type { createRunLaunch } from "./run-launch.ts";
 import type { createNestedAgentTool } from "./nested-agent-tool.ts";
+import { isPeerAddress, isPeerName, peerNameOf } from "../../lib/peers/address.ts";
+import { requestPeerSend } from "../../lib/peers/channel.ts";
+import { peerResultText, type PeerSendRefusal } from "../../lib/peers/text.ts";
 
 export function createSendMessage(
 	deps: {
 		pi: ExtensionAPI;
 		words: SubagentsText;
+		/** What the `to` parameter gains while peers are on; empty otherwise. */
+		peerToWords: string;
 		registry: RunRegistry;
 		residents: Map<string, Resident>;
 		runningIds: Set<string>;
@@ -52,9 +57,9 @@ export function createSendMessage(
 		Pick<ReturnType<typeof createRunLaunch>, "trackLiveRun"> &
 		Pick<ReturnType<typeof createNestedAgentTool>, "spawnToolsFor">,
 ) {
-	const { pi, words, registry, residents, runningIds, liveRuns, liveHandles, mainCallFor, mainCallOf, registerTask, workCwd, runtimeOrError, panel, loadAgents, readForkPrompt, readForkRequest, forkResumeTools, bounded, notifyAgentMessage, outputLogPath, notifyHandBack, stopThatEnded, stopAgent, viewOpen, trackLiveRun, spawnToolsFor } = deps;
+	const { pi, words, peerToWords, registry, residents, runningIds, liveRuns, liveHandles, mainCallFor, mainCallOf, registerTask, workCwd, runtimeOrError, panel, loadAgents, readForkPrompt, readForkRequest, forkResumeTools, bounded, notifyAgentMessage, outputLogPath, notifyHandBack, stopThatEnded, stopAgent, viewOpen, trackLiveRun, spawnToolsFor } = deps;
 	const SendMessageParams = Type.Object({
-		to: Type.String({ description: words.sendMessageParams.to }),
+		to: Type.String({ description: `${words.sendMessageParams.to}${peerToWords}` }),
 		message: Type.String({ description: words.sendMessageParams.message }),
 		summary: Type.Optional(Type.String({ description: words.sendMessageParams.summary })),
 	});
@@ -64,7 +69,25 @@ export function createSendMessage(
 	 * also sends from an input handler, which has no tool context (pi 0.99's
 	 * `ExtensionToolContext` adds nested tool calls this never makes).
 	 */
+	/**
+	 * A message to another session (`to: "peer:<name>"`): into that peer's inbox,
+	 * through the peers extension, which owns this session's registration. The
+	 * prefix alone picks this route, the same bytes the permission gate reads
+	 * (lib/peers/address.ts isPeerSend), so a call the gate judged as a peer
+	 * send is never delivered to an agent of this session, nor the reverse.
+	 */
+	const sendToPeer = (to: string, text: string): AgentToolResult<unknown> => {
+		const refuse = (refusal: PeerSendRefusal) => ({ content: [{ type: "text" as const, text: peerResultText().refused(refusal) }], details: {}, isError: true });
+		const name = peerNameOf(to);
+		if (!isPeerName(name)) return refuse({ kind: "badName", to });
+		const outcome = requestPeerSend(pi.events, name, text);
+		if (!outcome) return refuse({ kind: "unavailable", to });
+		if (!outcome.ok) return refuse(outcome.failure);
+		return { content: [{ type: "text", text: peerResultText().sent(outcome) }], details: { peer: outcome.name, pending: true } };
+	};
+
 	const sendMessage = async (toolCallId: string, params: Static<typeof SendMessageParams>, signal: AbortSignal | undefined, ctx: ExtensionContext): Promise<AgentToolResult<unknown>> => {
+		if (isPeerAddress(params.to)) return sendToPeer(params.to, params.message);
 		if (params.to === "main") {
 			// The main conversation's SendMessage only addresses spawned agents; the
 			// "main" recipient exists only on a subagent's own injected SendMessage.

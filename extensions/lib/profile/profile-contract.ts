@@ -50,6 +50,7 @@ import type { WorktreeText } from "../../safety/worktree/text.ts";
 import type { HandbackText } from "../agents/handback-text.ts";
 import type { NativeWebText } from "../request/native-web-text.ts";
 import type { NotificationsText } from "../notify/notifications-text.ts";
+import type { PeersText } from "../peers/text.ts";
 import type { ContextText } from "../context/context-text.ts";
 import type { ShellText } from "../shell-run/shell-text.ts";
 import type { FeatureId } from "./features.ts";
@@ -105,6 +106,8 @@ export interface ProfileText {
 	subagents?: SubagentsText;
 	/** Used by subagents and workflow agents (the model menu, the notices, the expensive-model gate). */
 	subagentModels?: SubagentModelsText;
+	/** The frame of a message from another session and what the agent tools say about peers (lib/peers/text.ts). */
+	peers?: PeersText;
 }
 
 /** A profile's switches for one tool, by its registered name. Omitted fields keep the base's choice. */

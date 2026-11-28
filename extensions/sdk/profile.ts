@@ -30,6 +30,7 @@ export { type LiveTools, type ToolPassages, withoutOff } from "../lib/profile/li
 export type { PromptTier } from "../lib/models/model-tier.ts";
 export type { NativeWebText } from "../lib/request/native-web-text.ts";
 export type { NotificationsText } from "../lib/notify/notifications-text.ts";
+export type { PeersText } from "../lib/peers/text.ts";
 export type { WorkflowSizeGuideline } from "../lib/profile/product-settings.ts";
 export type { Profile, ProfileText } from "../lib/profile/profile-contract.ts";
 export type { PowerShellEditionName, ShellSandboxText, ShellText } from "../lib/shell-run/shell-text.ts";

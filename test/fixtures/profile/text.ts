@@ -461,3 +461,19 @@ export const subagentModels: NonNullable<ProfileText["subagentModels"]> = {
 	aliasTier: "[subagentModels.aliasTier]",
 };
 
+
+export const peers: NonNullable<ProfileText["peers"]> = {
+	message: {
+		opener: "[peers.message.opener]",
+		openerMidTurn: "[peers.message.openerMidTurn]",
+		guard: "[peers.message.guard]",
+		midTurnHint: "[peers.message.midTurnHint]",
+		replyHint: "[peers.message.replyHint]",
+		askHint: "[peers.message.askHint]",
+	},
+	tools: {
+		sendMessage: "[peers.tools.sendMessage]",
+		sendMessageTo: "[peers.tools.sendMessageTo]",
+		listAgents: "[peers.tools.listAgents]",
+	},
+};

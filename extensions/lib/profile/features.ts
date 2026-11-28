@@ -56,6 +56,7 @@ export const FEATURES = {
 	powershell: { entries: ["tools/powershell/index.ts", "tools/powershell/child.ts"] },
 	subagents: { entries: ["agents/subagents/index.ts"] },
 	workflow: { entries: ["agents/workflow/index.ts"] },
+	peers: { entries: ["agents/peers/index.ts"] },
 	effort: { entries: ["ui/effort/index.ts"] },
 	spinner: { entries: ["ui/spinner/index.ts"] },
 	"model-default": { entries: ["ui/model-default/index.ts"] },

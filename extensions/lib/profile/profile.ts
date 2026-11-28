@@ -154,6 +154,7 @@ export const TEXT_GROUP_READERS: Readonly<Record<OptionalGroup, readonly Feature
 	handback: ["subagents", "workflow"],
 	subagents: ["subagents", "workflow"],
 	subagentModels: ["subagents", "workflow", "doctor"],
+	peers: ["peers"],
 };
 
 /** The text groups every profile supplies: the contract's required members. */
