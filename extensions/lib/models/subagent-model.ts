@@ -563,14 +563,26 @@ export function subagentModelsReminder(options: MenuOptions): string {
 	return subagentModelWordsInForce().menu({ lines: menu, notes: [...(setting ? [setting] : []), ...(warning ? [warning] : [])] });
 }
 
+/** A refused model choice, and what its menu is built around. */
+interface RefusedChoice {
+	configuredDefault: SubagentDefault | undefined;
+	sessionModel: Model<Api> | undefined;
+	available: Model<Api>[];
+}
+
+/** The menu's options around the default a run gets without the refused choice. */
+function refusedChoiceOptions({ configuredDefault, sessionModel, available }: RefusedChoice): MenuOptions {
+	const requireImageInput = supportsImageInput(sessionModel);
+	const fallback = resolveSubagentModel({ configuredDefault, sessionModel, available, requireImageInput });
+	return { available, sessionModel, defaultModel: fallback.model, defaultSource: fallback.source, requireImageInput };
+}
+
 /**
  * The menu a refused model choice carries, so whoever chose can pick again:
  * the models available, around the default a run gets without that choice.
  * The Agent tool's two model refusals and `/subagent` show the same one.
  */
-export function refusedChoiceMenu(options: { configuredDefault: SubagentDefault | undefined; sessionModel: Model<Api> | undefined; available: Model<Api>[] }): string {
-	const { configuredDefault, sessionModel, available } = options;
-	const requireImageInput = supportsImageInput(sessionModel);
-	const fallback = resolveSubagentModel({ configuredDefault, sessionModel, available, requireImageInput });
-	return subagentModelsReminder({ available, sessionModel, defaultModel: fallback.model, defaultSource: fallback.source, requireImageInput });
-}
+export const refusedChoiceMenu = (choice: RefusedChoice): string => subagentModelsReminder(refusedChoiceOptions(choice));
+
+/** The same menu as its lines, for a refusal that words the frame itself (a workflow agent's). */
+export const refusedChoiceMenuLines = (choice: RefusedChoice): string[] => subagentModelMenu(refusedChoiceOptions(choice));
