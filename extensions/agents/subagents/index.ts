@@ -74,8 +74,7 @@ import { recordUsage } from "../../lib/notify/usage-bus.ts";
 import { SubagentWidget } from "./panel-widget.ts";
 import { type ProseRenderer, renderTranscript } from "./panel-render.ts";
 import { decodeStripKey, editorYieldsDown, isStripEntryKey, type StripKey } from "./panel-keys.ts";
-import { StopAllPresses } from "./stop-all.ts";
-import { claimChordKey, CtrlXPrefix } from "../../lib/ui/ctrl-x-chord.ts";
+import { CtrlXPrefix } from "../../lib/ui/ctrl-x-chord.ts";
 import { PERMISSION_STATUS_CHANNEL, type PermissionStatus } from "../../lib/rules/modes.ts";
 import { AGENT_VIEW_CHANNEL, AGENT_VIEW_SCROLL_CHANNEL, type AgentViewAnnouncement, type AgentViewScroll, agentViewTarget, scrolledView, userMessageForAgent, viewportScrollFor } from "../../lib/agents/agent-view.ts";
 import { isKeyRelease, keyId, keyText } from "../../lib/ui/key-input.ts";
@@ -98,6 +97,7 @@ import { createAgentCatalog } from "./catalog.ts";
 import { createCapabilityBlocks } from "./capability-blocks.ts";
 import { registerSubagentModelCommand } from "./model-command.ts";
 import { createHandBack } from "./hand-back.ts";
+import { createStops } from "./stop-agents.ts";
 /** The `one-code:state` key of the models this account refused (lib/models/model-unusable.ts). */
 const REFUSED_MODELS_STATE = "subagents:refused-models";
 
@@ -463,70 +463,6 @@ function subagentsExtension(pi: ExtensionAPI) {
 	});
 
 	// --- The subagent panel: strip soft focus + Enter-to-view transcript swap ---
-
-	/**
-	 * The stop that ended a turn, read when it ends: a stop counts only when the
-	 * turn was cut short. One that lands as the agent finishes on its own (the
-	 * kill finds a turn pi already ended) leaves a completed turn, whose report
-	 * is delivered; a stop of every agent drops only the notifications of the
-	 * turns it really stopped (notifyHandBack).
-	 */
-	const stopThatEnded = (taskId: string, outcome: ChildOutcome): StopKind | undefined =>
-		outcome.aborted ? stoppedTaskIds.get(taskId) : undefined;
-
-	/** Stop an agent, recording its persistent id before kill can settle its turn. */
-	const stopAgent = (taskId: string, handle = liveHandles.get(taskId), how: StopKind = "one") => {
-		// An old task can still await review after the agent has resumed. Its
-		// captured handle must not mark the replacement run as stopped.
-		if (handle && liveHandles.get(taskId) === handle) stoppedTaskIds.set(taskId, how);
-		return handle?.kill();
-	};
-	/** Stop every live agent; returns one settle promise per agent (a resident's exit, a blocking run's result). */
-	const stopAllAgents = (): Promise<unknown>[] => {
-		const exits: Promise<unknown>[] = [];
-		for (const [taskId, handle] of liveHandles) {
-			const killed = stopAgent(taskId, handle);
-			const settled = handle.result ?? killed;
-			if (settled) exits.push(settled);
-		}
-		return exits;
-	};
-
-	// --- ctrl+x ctrl+k: stop every background agent, from the prompt or the strip (stop-all.ts) ---
-
-	/**
-	 * The agents a stop of every agent stops and names: the main conversation's
-	 * own (a nested run goes with its parent, and the model never launched it)
-	 * that are running and can be stopped (a resident still starting has no
-	 * handle yet).
-	 */
-	const runningAgents = () => liveRuns.list().filter((run) => run.status === "running" && run.depth === 0 && liveHandles.has(run.taskId));
-	const runningAgentIds = () => runningAgents().map((run) => run.taskId);
-	const stopAllPresses = new StopAllPresses();
-	// The strip's note and hint read the chord's own predicate, so they name the
-	// key exactly while it would act.
-	panel.setStopAll((now) => {
-		const running = runningAgentIds();
-		return { applies: running.length > 0, asking: stopAllPresses.asking(now, running) };
-	});
-	/**
-	 * Stop every running agent at the user's word, as Claude Code does: idle
-	 * residents stay, and the agents' own notifications are dropped
-	 * (notifyHandBack) for one line naming them all.
-	 */
-	const stopAllByUser = () => {
-		const running = runningAgents();
-		for (const run of running) void stopAgent(run.taskId, undefined, "all");
-		notify("subagent-result", subagentResultText().stoppedByUser({ descriptions: running.map((run) => registry.resolve(run.taskId)?.description ?? run.name) }));
-		panel.refresh();
-	};
-	/** One press of the chord: the first asks (the strip's ticker takes the prompt down), a second inside the window stops. */
-	const pressStopAll = () => {
-		if (stopAllPresses.press(Date.now(), runningAgentIds()) === "stop") stopAllByUser();
-		else panel.refresh();
-	};
-	// ctrl+x ctrl+k, from the prompt (lib/ui/ctrl-x-chord.ts); the focused strip decodes its own.
-	claimChordKey(pi.events, "ctrl+k", { applies: () => panel.editorFocused() && runningAgents().length > 0, act: pressStopAll });
 
 	/**
 	 * Markdown prose for the transcript views — pi-tui's real renderer, loaded
@@ -921,6 +857,8 @@ function subagentsExtension(pi: ExtensionAPI) {
 	}
 	// What reaches the main conversation from an agent: its messages, its reports and its output file (hand-back.ts).
 	const { notify, bounded, relayToParent, notifyAgentMessage, outputLogPath, updateOutputFile, notifyHandBack } = createHandBack({ pi, shared, registry, residents });
+	// Stopping one agent, or every running one with ctrl+x ctrl+k (stop-agents.ts).
+	const { stopThatEnded, stopAgent, stopAllAgents } = createStops({ pi, registry, liveRuns, liveHandles, stoppedTaskIds, panel, notify });
 	// What a fork takes from this conversation, and the files that let it resume (fork-inputs.ts).
 	const { forkInputs, readForkPrompt, readForkRequest, forkResumeTools } = createForkInputs(pi);
 
