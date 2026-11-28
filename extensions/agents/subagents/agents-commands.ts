@@ -56,7 +56,7 @@ export function createAgentsCommands(
 
 	registerLocalCommand(pi, "agents", {
 		description: "Open the live subagent panel, or list available agents",
-		handler: async (args, ctx) => {
+		handler: async (_args, ctx) => {
 			// With live children, focus the strip on the newest and open its view
 			// (Claude Code's agent panel); otherwise there is nothing running, so
 			// list the catalog the way the tool's action:"list" does.
