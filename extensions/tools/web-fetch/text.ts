@@ -72,7 +72,7 @@ export interface FrameFacts {
 	status: number;
 	/** The status's reason phrase (`OK`, `Not Found`). */
 	reason: string;
-	/** The response's media type, without parameters. */
+	/** The response's media type, without parameters, or `unknown` when the header is not a well-formed one (response.ts `shownMediaType`). */
 	mime: string;
 	/** The page text's length. */
 	total: number;

@@ -15,6 +15,7 @@
 
 import { STATUS_CODES } from "node:http";
 import { escapeFetchedContent } from "./page-content.ts";
+import { shownMediaType } from "./response.ts";
 import type { FrameFacts, WebFetchResultText } from "./text.ts";
 
 /** The frame's room: a 50,000-character result less 2,000 for the "Fetched" line and the notes. */
@@ -32,13 +33,31 @@ export function statusReason(status: number): string {
 /** A fetch inside the web-fetch agent that stopped short of a page: an answer about the page, not a failed call. */
 export type AgentStop = { kind: "redirect"; originalUrl: string; redirectUrl: string; status: number } | { kind: "httpStatus"; status: number; retryAfter?: string };
 
+const DAY = "(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)";
+const MONTH = "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)";
+const TIME = "\\d{2}:\\d{2}:\\d{2}";
+/** RFC 9110's HTTP-date: IMF-fixdate, then the obsolete RFC 850 and asctime forms. */
+const HTTP_DATE = new RegExp(
+	`^(?:${DAY}, \\d{2} ${MONTH} \\d{4} ${TIME} GMT|(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day, \\d{2}-${MONTH}-\\d{2} ${TIME} GMT|${DAY} ${MONTH} [ \\d]\\d ${TIME} \\d{4})$`,
+);
+
+/**
+ * A Retry-After header fit to show outside a page's frame: seconds or an HTTP
+ * date. Anything else is the server's free text, and is left out.
+ */
+export function shownRetryAfter(value: string | undefined): string | undefined {
+	if (value === undefined) return undefined;
+	if (/^\d+$/.test(value)) return value;
+	return HTTP_DATE.test(value) && !Number.isNaN(Date.parse(value)) ? value : undefined;
+}
+
 /** The web-fetch agent's result text for a stop, and the status's reason phrase it names. */
 export function agentStopResult(words: Pick<WebFetchResultText, "agentRedirect" | "agentHttpStatus">, stop: AgentStop): { text: string; reason: string } {
 	const reason = statusReason(stop.status);
 	const text =
 		stop.kind === "redirect"
 			? words.agentRedirect({ originalUrl: stop.originalUrl, redirectUrl: stop.redirectUrl, status: stop.status, reason })
-			: words.agentHttpStatus({ status: stop.status, reason, retryAfter: stop.retryAfter });
+			: words.agentHttpStatus({ status: stop.status, reason, retryAfter: shownRetryAfter(stop.retryAfter) });
 	return { text, reason };
 }
 
@@ -67,9 +86,11 @@ export interface FrameInput {
 export async function pageFrame(input: FrameInput): Promise<FrameFacts> {
 	const text = escapeFetchedContent(input.content);
 	const fromOffset = input.offset < text.length ? text.slice(input.offset) : "";
+	// The URL is the call's own, parsed; the reason phrase is Node's for the status, never the server's.
 	const url = new URL(input.url).href;
-	const facts = { url, preapproved: input.preapproved, status: input.status, reason: statusReason(input.status), mime: input.mime, total: text.length, offset: input.offset };
-	const budget = Math.max(0, FRAME_BUDGET - (url.length + input.mime.length));
+	const mime = shownMediaType(input.mime);
+	const facts = { url, preapproved: input.preapproved, status: input.status, reason: statusReason(input.status), mime, total: text.length, offset: input.offset };
+	const budget = Math.max(0, FRAME_BUDGET - (url.length + mime.length));
 	if (fromOffset.length <= budget) return { ...facts, shown: fromOffset };
 
 	const withSummary = budget > SUMMARY_CHARS;
