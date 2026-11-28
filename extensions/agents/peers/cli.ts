@@ -26,6 +26,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { whenAborted } from "../../lib/core/abort.ts";
 import { brand, productStateDir } from "../../lib/profile/brand.mjs";
 import { isPeerAddress, peerNameOf } from "../../lib/peers/address.ts";
 import { cliText, listRows, registerFailure, sendFailure, usage } from "../../lib/peers/cli-text.ts";
@@ -125,11 +126,14 @@ export async function runPeersCli(args: readonly string[], options: PeersCliOpti
 	const pause = (): Promise<boolean> =>
 		new Promise((resolve) => {
 			if (options.signal?.aborted) return resolve(false);
-			const timer = setTimeout(() => resolve(!options.signal?.aborted), pollMs);
-			options.signal?.addEventListener("abort", () => {
+			const timer = setTimeout(() => {
+				off();
+				resolve(true);
+			}, pollMs);
+			const off = whenAborted(options.signal, () => {
 				clearTimeout(timer);
 				resolve(false);
-			}, { once: true });
+			});
 		});
 	/** Keep a blocked command's own record live while it waits. */
 	const keepFresh = (own: PeerRecord): PeerRecord => {
@@ -226,7 +230,7 @@ export async function runPeersCli(args: readonly string[], options: PeersCliOpti
 					}
 				}
 				if (clock.now() >= deadline) return fail(cliText.timedOut(recipient.name, seconds, !waiting || !withdrawMessage(dir, recipient.id, message.id), command), EXIT.timedOut);
-				if (!(await pause())) return fail(cliText.stopped(isWaiting(dir, recipient.id, message.id) && withdrawMessage(dir, recipient.id, message.id)), EXIT.stopped);
+				if (!(await pause())) return fail(cliText.stopped(withdrawMessage(dir, recipient.id, message.id)), EXIT.stopped);
 				own = keepFresh(own);
 			}
 		} finally {

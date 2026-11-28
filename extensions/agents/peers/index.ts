@@ -25,6 +25,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { feature } from "../../lib/profile/feature.ts";
 import { productStateDir } from "../../lib/profile/paths.ts";
 import { processState } from "../../lib/profile/process-state.ts";
+import { unrefEvery } from "../../lib/core/timer-ops.ts";
 import { createTaskNotifier, NOTIFICATION_BATCH_KEY, sessionOutlivesTurn } from "../../lib/notify/notifications.ts";
 import { runOutcome } from "../../lib/notify/interrupt.ts";
 import { peerMessage } from "../../lib/notify/peer-message.ts";
@@ -80,17 +81,18 @@ export function deliveredReplyIds(details: Record<string, unknown>): string[] {
 function peersExtension(pi: ExtensionAPI) {
 	const own = processState<ProcessPeer>("peers:registration", () => ({ exitHook: false }));
 	let session: PeerSession | undefined;
-	let timer: ReturnType<typeof setInterval> | undefined;
+	let stopTimer: (() => void) | undefined;
 	let lastCtx: ExtensionContext | undefined;
 	/** The last completed run's final text, carried from `agent_end` to `agent_settled`. */
 	let lastReply: string | undefined;
 
 	const notify = createTaskNotifier(pi, { onDelivered: (_type, details) => session?.delivered(deliveredReplyIds(details)) });
 
-	const stop = () => {
-		if (timer !== undefined) clearInterval(timer);
-		timer = undefined;
-		session?.close(false);
+	/** Stop receiving. `remove`: the process is ending, so the record and the inbox go too (PeerSession.close). */
+	const stop = (remove = false) => {
+		stopTimer?.();
+		stopTimer = undefined;
+		session?.close(remove);
 		session = undefined;
 	};
 
@@ -128,23 +130,20 @@ function peersExtension(pi: ExtensionAPI) {
 				if (own.dir && own.id) removeRecord(own.dir, own.id);
 			});
 		}
-		timer = setInterval(() => {
+		stopTimer = unrefEvery(SCAN_MS, () => {
 			try {
 				session?.tick();
 			} catch {
 				// A throw from a timer would end the process: a failed round is skipped and the next one tries again.
 			}
-		}, SCAN_MS);
-		timer.unref();
+		});
 	};
 
 	pi.on("session_start", (_event, ctx) => start(ctx));
 	pi.on("session_shutdown", (event) => {
-		const current = session;
-		stop();
-		lastCtx = undefined;
 		// A quit ends the process: the record goes now, and at exit as a second line.
-		if ((event as { reason?: string } | undefined)?.reason === "quit") current?.close(true);
+		stop((event as { reason?: string } | undefined)?.reason === "quit");
+		lastCtx = undefined;
 	});
 
 	pi.on("before_agent_start", (event) => {

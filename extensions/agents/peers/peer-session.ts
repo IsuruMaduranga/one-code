@@ -61,7 +61,6 @@ export class PeerSession {
 	private handed = 0;
 	private holding = false;
 	private heldShown = 0;
-	private lastWrite: number;
 	private closed = false;
 	/** Questions taken from the inbox and not answered yet, by `replyId`, oldest first. */
 	private readonly questions = new Map<string, Question>();
@@ -73,7 +72,6 @@ export class PeerSession {
 		private readonly clock: Clock = systemClock,
 	) {
 		this.record = registerSession(dir, identity, clock);
-		this.lastWrite = clock.now();
 	}
 
 	get id(): string {
@@ -84,7 +82,9 @@ export class PeerSession {
 		return this.record.name;
 	}
 
+	/** Write the record; nothing once closed, so a replaced session never revives the record its successor took over. */
 	private write(): void {
+		if (this.closed) return;
 		const answering = [...this.questions.keys()];
 		this.record = {
 			...this.record,
@@ -93,7 +93,6 @@ export class PeerSession {
 			answering: answering.length > 0 ? answering : undefined,
 			holding: this.holding || undefined,
 		};
-		this.lastWrite = this.record.updatedAt;
 		try {
 			writeRecord(this.dir, this.record);
 		} catch {
@@ -105,7 +104,7 @@ export class PeerSession {
 	tick(): void {
 		if (this.closed) return;
 		let dirty = false;
-		if (this.clock.now() - this.lastWrite >= SESSION_REFRESH_MS) {
+		if (this.clock.now() - this.record.updatedAt >= SESSION_REFRESH_MS) {
 			// A sweep after a long suspension may have removed the folder with the record.
 			try {
 				createInbox(this.dir, this.record.id);
@@ -140,7 +139,7 @@ export class PeerSession {
 
 	/** A turn started or ended. */
 	setBusy(busy: boolean): void {
-		if (this.closed || this.busy === busy) return;
+		if (this.busy === busy) return;
 		this.busy = busy;
 		this.write();
 	}
@@ -149,7 +148,7 @@ export class PeerSession {
 	userInput(): void {
 		this.handed = 0;
 		this.heldShown = 0;
-		if (!this.holding || this.closed) return;
+		if (!this.holding) return;
 		this.holding = false;
 		this.write();
 	}
@@ -170,7 +169,7 @@ export class PeerSession {
 			const { recipient } = sendPeerMessage(this.dir, { from: this.record.name, to, text, ...(replyId ? { inReplyTo: replyId } : {}) }, this.clock);
 			if (replyId) {
 				this.questions.delete(replyId);
-				if (!this.closed) this.write();
+				this.write();
 			}
 			return { ok: true, recipient, answered: replyId !== undefined };
 		} catch (error) {
@@ -198,7 +197,7 @@ export class PeerSession {
 			this.questions.delete(replyId);
 			changed = true;
 		}
-		if (changed && !this.closed) this.write();
+		if (changed) this.write();
 	}
 
 	/** This session's name and the other live peers, by name. */
