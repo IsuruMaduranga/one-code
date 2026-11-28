@@ -17,6 +17,11 @@
  *   node test/e2e/golden-requests.mjs --only anthropic-tiny
  *   node test/e2e/golden-requests.mjs --dir /tmp/golden
  *   node test/e2e/golden-requests.mjs --jobs 2  runs at once (default: half the CPUs)
+ *   node test/e2e/golden-requests.mjs --env ONECODE_FEATURES_OFF=peers
+ *       sets KEY=VALUE in every run's environment (repeatable; it wins over a
+ *       scenario's own value). The harness strips every ONECODE_* variable from
+ *       this process's environment, so only this option reaches the child;
+ *       combine it with --update or --dir to snapshot one feature turned off
  *   node test/e2e/golden-requests.mjs --sweep   one turn per optional feature
  *       turned off (ONECODE_FEATURES_OFF), plus a tool-switch check
  *       (ONECODE_TOOLS_OFF) and a run under pi's `--exclude-tools Agent`:
@@ -57,8 +62,20 @@ const { values: opts } = parseArgs({
 		only: { type: "string" },
 		dir: { type: "string" },
 		jobs: { type: "string" },
+		env: { type: "string", multiple: true },
 	},
 });
+
+/** `--env KEY=VALUE` (repeatable), added to every run's environment (runConfig). */
+const extraEnv = {};
+for (const pair of opts.env ?? []) {
+	const eq = pair.indexOf("=");
+	if (eq < 1) {
+		console.error(`golden-requests: --env takes KEY=VALUE, got "${pair}" (for example --env ONECODE_FEATURES_OFF=peers)`);
+		process.exit(2);
+	}
+	extraEnv[pair.slice(0, eq)] = pair.slice(eq + 1);
+}
 
 const piCli = join(repo, "node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js");
 const fixture = join(repo, "test/e2e/golden-fixture.ts");
@@ -253,6 +270,7 @@ async function runConfig(config) {
 				? { BRAVE_SEARCH_API_KEY: "golden-brave", TAVILY_API_KEY: "golden-tavily", PATH: `${bin}:${process.env.PATH}`, SSH_CONNECTION: "golden 22 golden 22" }
 				: {}),
 			...config.env,
+			...extraEnv,
 		};
 		const outcome = config.mode === "session" ? await runSession(config, { cwd: project, env }) : await runPrint(config, { cwd: project, env });
 		if (outcome.problem) throw new Error(outcome.problem);
