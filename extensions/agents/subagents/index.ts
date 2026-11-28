@@ -16,25 +16,21 @@
  * children persist their sessions per run to make that possible).
  */
 
-import { VERSION_VAR } from "../../lib/app/app-launch.mjs";
-import { INSTALL_METHOD_VAR } from "../../lib/app/app-launch.mjs";
 import { brand } from "../../lib/profile/brand.mjs";
 import { knobLimit, knobNames } from "../../lib/profile/knobs.ts";
 import { feature } from "../../lib/profile/feature.ts";
 import { CHILD_WROTE_CHANNEL, type ChildWrote } from "../../lib/agents/child-writes.ts";
 import { canShowCustomUi } from "../../lib/notify/headless-output.ts";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { AGENT_CRON_CHANNEL, AGENT_CRON_FIRE_CHANNEL, type AgentCronFire, type AgentCronRequest, agentCronTools, agentOwnsCronJobs } from "../../lib/agents/agent-cron.ts";
 import { profileText, toolLive } from "../../lib/profile/profile.ts";
 import os from "node:os";
 import { join } from "node:path";
-import { isPathAtOrUnder } from "../../lib/profile/paths.ts";
-import { PACKAGE_ROOT } from "../../lib/core/package-root.ts";
 import type { Api, Message, Model } from "@earendil-works/pi-ai";
-import { type AgentToolResult, defineTool, getAgentDir, type ExtensionAPI, type ExtensionContext, type ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { type AgentToolResult, defineTool, type ExtensionAPI, type ExtensionContext, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
 import { SUBAGENT_ACTIONS_CHANNEL, type SubagentActionsPayload } from "../../lib/rules/auto-mode-actions.ts";
-import { AGENT_GROUPS_QUERY_CHANNEL, type AgentDefinition, type AgentGroupsQuery, agentFileSources, agentGroup, agentSourcesStamp, BUNDLED_AGENTS_DIR, discoverAgents } from "../../lib/agents/agent-catalog.ts";
+import { agentSourcesStamp } from "../../lib/agents/agent-catalog.ts";
 import { findConfigured, modelIdentity, modelSpec, supportsImageInput } from "../../lib/models/model-policy.ts";
 import { MODEL_UNUSABLE_CHANNEL, type ModelUnusableEvent, withoutUnusable } from "../../lib/models/model-unusable.ts";
 import { applicableSubagentDefault, AUTO_SUBAGENT_MODEL, loadSubagentDefault, persistSubagentModel, SUBAGENT_MODEL_KNOB, type SubagentDefault } from "../../lib/models/subagent-default.ts";
@@ -53,12 +49,6 @@ import { configuredDefaultLine, knobsNotApplied } from "../../lib/models/subagen
 import { modelPickerComponent, pickerSpec, toPickerEntries, type PickerEntry } from "../../lib/models/model-picker.ts";
 import { chosenModelWarnings } from "../../lib/models/model-choice-warnings.ts";
 import { readSuggestNewerModels, SETTINGS_DISPLAY } from "../../lib/profile/product-settings.ts";
-import { defaultDiscoverRoots, discoverPlugins } from "../../lib/plugins/plugins.ts";
-import { guideDocs } from "../../lib/agents/guide-docs.ts";
-import { extensionVersion } from "../../lib/app/package-version.ts";
-import { scanSkills } from "../../lib/plugins/skill-scan.ts";
-import { type GuideInput, guideAgentDefinition, settingsSetup } from "./guide-agent.ts";
-import { MCP_STATUS_CHANNEL, MCP_STATUS_REQUEST_CHANNEL, type McpServerStatus, type McpStatusEvent, type McpStatusKind } from "../../lib/plugins/mcp-status.ts";
 
 import { deferBaseTool, queryDeferred } from "../../lib/request/deferred.ts";
 import { BTW_FORK_CHANNEL, btwForkDescription, btwForkName, btwForkRecord, btwForkTaskId, type BtwForkRequest, type BtwForkResult } from "../../lib/side-calls/btw-fork.ts";
@@ -68,7 +58,6 @@ import { levelOwnership } from "../../lib/models/tier-thinking.ts";
 import { type DescriptionForm, followDescriptionForm, registerVariantTool } from "../../lib/profile/tool-variants.ts";
 import { prepareAgentArguments } from "./agent-args.ts";
 import { projectConfigDirName } from "../../lib/profile/sources.ts";
-import { instructionFileNames } from "../../lib/context/instructions.ts";
 import { runningAfterCompactionReminder } from "./running-after-compaction.ts";
 import { watchPermissionBridge } from "../../lib/agents/subagent-gate.ts";
 import { watchHookBridge } from "../../lib/agents/hook-bridge.ts";
@@ -130,20 +119,12 @@ import { readStringsState, recordState } from "../../lib/request/ledger/state.ts
 import { panelUi } from "../../lib/ui/panel-focus.ts";
 import { dockRowsReporter, trackDockRows } from "../../lib/ui/dock-rows.ts";
 import { cronWords } from "../../lib/agents/cron-text.ts";
-import { type AgentTools, type LaunchLine, type RunStatus, type SubagentRefusal, refusalShownLine, subagentResultText } from "../../lib/agents/subagent-text.ts";
+import { type LaunchLine, type RunStatus, type SubagentRefusal, refusalShownLine, subagentResultText } from "../../lib/agents/subagent-text.ts";
 import { LOG_WRITE_INTERVAL_MS, MAX_SPAWN_DEPTH, type PreparedRun, type Resident, RESIDENT_IDLE_MS, residentPending, type RunOutcome, type RunRequest, type SharedFlags, spawnFallbackModel, type StopKind, type TaskResult } from "./run-shapes.ts";
 import { nestedAgentParams, subagentParams, type SubagentParams } from "./tool-params.ts";
 import { runFiles, writeSpool } from "./run-files.ts";
 import { createForkInputs } from "./fork-inputs.ts";
-
-/** How the guide's setup list names a server that is not connected. */
-const MCP_STATUS_LABELS: Record<McpStatusKind, string | undefined> = {
-	connected: undefined,
-	failed: "failed to connect",
-	authNeeded: "needs authentication",
-	connecting: "connecting",
-	disabled: "disabled",
-};
+import { createAgentCatalog } from "./catalog.ts";
 
 /** The three capability blocks subagents owns on message 1. */
 type SubagentBlockKey = "subagent-models" | "subagent-agents" | "subagent-delegation";
@@ -378,110 +359,8 @@ function subagentsExtension(pi: ExtensionAPI) {
 		getRuntime(ctx)
 			.then((runtime) => (shared.shuttingDown ? subagentResultText().runtimeProblem({ kind: "sessionEnded" }) : runtime))
 			.catch((error: unknown) => subagentResultText().runtimeProblem({ kind: "failed", osMessage: error instanceof Error ? error.message : String(error) }));
-
-	// The mcp extension answers a status request synchronously on the bus.
-	let mcpStatus: McpServerStatus[] | undefined;
-	pi.events.on(MCP_STATUS_CHANNEL, (data) => {
-		mcpStatus = (data as McpStatusEvent).servers;
-	});
-	/** The configured servers now; empty when the mcp extension is not loaded. */
-	const requestMcpStatus = (): McpServerStatus[] => {
-		mcpStatus = undefined;
-		pi.events.emit(MCP_STATUS_REQUEST_CHANNEL, {});
-		return (mcpStatus as McpServerStatus[] | undefined) ?? [];
-	};
-
-	/**
-	 * What the code-defined `one-code-guide`'s prompt lists (guide-agent.ts): the
-	 * user's custom skills and agents, enabled plugins, MCP servers, installed pi
-	 * packages and extensions, and pi's settings keys. Read only when a spawn
-	 * reads the guide's prompt.
-	 */
-	const guideInput = (cwd: string, catalog: readonly AgentDefinition[], plugins: ReturnType<typeof discoverPlugins>): GuideInput => {
-		const agentDir = getAgentDir();
-		let settingsText: string | undefined;
-		try {
-			settingsText = readFileSync(join(agentDir, "settings.json"), "utf-8");
-		} catch {
-			// No settings file yet: no packages or keys to list.
-		}
-		let extensions: string[] = [];
-		try {
-			extensions = readdirSync(join(agentDir, "extensions")).filter((entry) => !entry.startsWith("."));
-		} catch {
-			// No user extensions directory.
-		}
-		// Every configured server, from the mcp extension's status snapshot: a
-		// failed, disabled or resource-only server registers no tools.
-		const mcpServers = requestMcpStatus().map((server) => ({ name: server.name, status: MCP_STATUS_LABELS[server.status] }));
-		return {
-			docs: guideDocs(),
-			install: {
-				shape: process.env[INSTALL_METHOD_VAR] ? "app" : "extension",
-				method: process.env[INSTALL_METHOD_VAR],
-				agentDir,
-				version: process.env[VERSION_VAR] ?? extensionVersion(),
-			},
-			setup: {
-				skills: scanSkills(cwd, os.homedir(), agentDir, plugins.skills).map((skill) => skill.name),
-				agents: catalog.filter((agent) => agent.source !== "built-in" && !isPathAtOrUnder(agent.source, BUNDLED_AGENTS_DIR)).map((agent) => agent.name),
-				plugins: plugins.enabledPlugins.map((plugin) => plugin.name),
-				mcpServers,
-				extensions,
-				...settingsSetup(settingsText, PACKAGE_ROOT),
-			},
-			config: { instructionFiles: instructionFileNames(), configDir: projectConfigDirName() },
-		};
-	};
-
-	// Plugin agents sit between bundled and user definitions, and are exposed
-	// namespaced (`<plugin>:<agent>`) so two plugins can ship the same name.
-	const agentSources = (cwd: string) => {
-		const plugins = discoverPlugins(defaultDiscoverRoots(getAgentDir(), cwd));
-		return { plugins, fileSources: agentFileSources(cwd, os.homedir(), plugins.agentDirs) };
-	};
-	type AgentSources = ReturnType<typeof agentSources>;
-
-	/** `sources` when the caller already resolved them (the catalog stamp). */
-	const loadAgents = (cwd: string, sources: AgentSources = agentSources(cwd)) => {
-		// The code-defined guide ranks below every agent file, so one of the same
-		// name replaces it.
-		const { plugins, fileSources } = sources;
-		// The prompt is built from the catalog it sits in, when a spawn reads it.
-		let catalog: AgentDefinition[] = [];
-		const guide = guideAgentDefinition(() => guideInput(cwd, catalog, plugins));
-		catalog = discoverAgents([...(guide ? [{ agents: [guide] }] : []), ...fileSources]);
-		return catalog;
-	};
-
-	// /context asks which agents are custom, and from where (lib/agents/agent-catalog.ts agentGroup).
-	// The answer is today's catalog: the row of an agent deleted since the request /context reads joins the row above it.
-	pi.events.on(AGENT_GROUPS_QUERY_CHANNEL, (data) => {
-		const query = data as AgentGroupsQuery;
-		const home = os.homedir();
-		const fork = /^- (\S+?): /.exec(subagentResultText().forkRow)?.[1];
-		query.agents = [...loadAgents(query.cwd).map((agent) => ({ name: agent.name, group: agentGroup(agent, query.cwd, home) })), ...(fork ? [{ name: fork }] : [])];
-	});
-
-	/**
-	 * What an agent may use, for its catalog row (the profile words the
-	 * clause). Tools the session cannot have are left out: the agent cannot use
-	 * them either way, and the row must not name them (lib/profile/live-tools.ts).
-	 */
-	const agentTools = (a: AgentDefinition): AgentTools => {
-		const listed = (a.tools ?? []).filter(toolLive);
-		const excluded = (a.excludeTools ?? []).filter(toolLive);
-		if (a.tools && a.tools.length > 0) return { kind: "listed", tools: listed };
-		if (excluded.length > 0) return { kind: "allExcept", tools: excluded };
-		return { kind: "all", builtIn: a.source === "built-in" || isPathAtOrUnder(a.source, BUNDLED_AGENTS_DIR) };
-	};
-
-	/** One catalog row per agent, the shape every catalog the model reads uses. */
-	const catalogLines = (agents: AgentDefinition[]): string[] =>
-		agents.map((a) => subagentResultText().catalogRow({ name: a.name, description: a.description, tools: agentTools(a) }));
-
-	/** The catalog rows with the fork's. */
-	const describeAgents = (cwd: string, sources?: AgentSources): string[] => [...catalogLines(loadAgents(cwd, sources)), subagentResultText().forkRow];
+	// The agents a session can run, and their rows for the model (catalog.ts).
+	const { agentSources, loadAgents, catalogLines, describeAgents, childCatalog } = createAgentCatalog(pi);
 
 	/** A background launch's line, in the profile's words. */
 	const launchLine = (line: LaunchLine): string => subagentResultText().launchLine(line);
@@ -1365,24 +1244,6 @@ function subagentsExtension(pi: ExtensionAPI) {
 	};
 	// What a fork takes from this conversation, and the files that let it resume (fork-inputs.ts).
 	const { forkInputs, readForkPrompt, readForkRequest, forkResumeTools } = createForkInputs(pi);
-
-	/**
-	 * Catalog text for the injected spawn tool, cached per cwd: building a
-	 * child's toolset must not re-scan the agent dirs on every spawn — a wide
-	 * fan-out would pay the filesystem walk N times for a description most
-	 * children never use. Fork is not listed (unavailable inside a child).
-	 * Validation in execute() still loads fresh; only this string is pinned,
-	 * which is what tool descriptions are anyway — static for the session.
-	 */
-	const childCatalogCache = new Map<string, string[]>();
-	const childCatalog = (cwd: string): string[] => {
-		let rows = childCatalogCache.get(cwd);
-		if (rows === undefined) {
-			rows = catalogLines(loadAgents(cwd));
-			childCatalogCache.set(cwd, rows);
-		}
-		return rows;
-	};
 
 	/**
 	 * The Agent tool injected into a child session (CC parity: subagents can
