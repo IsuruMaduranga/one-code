@@ -77,6 +77,16 @@ describe("the app launcher (lib/app/create-app.mjs) doctor routing (pin against 
 		expect(source).toContain('loadCli(join("extensions", "agents", "peers", "cli.ts"))');
 	});
 
+	// process.exit() drops what a pipe has not taken yet: on macOS an answer over 64 KB was cut there.
+	it("lets `onecode peers` end by itself, so output a pipe has not read yet is not cut", () => {
+		const source = readFileSync(join(repoRoot, "extensions", "lib", "app", "create-app.mjs"), "utf8");
+		const from = source.indexOf('argv[0] === "peers"');
+		const block = source.slice(from, source.indexOf("// --- 2. Register the extension package", from));
+		expect(block).toContain("process.exitCode = ");
+		expect(block).not.toMatch(/process\.exit\(/);
+		expect(block).toMatch(/\n\t\treturn;\n\t}\n/);
+	});
+
 	it("publishes the install method before the doctor fast path exits", () => {
 		// The doctor's update lookup reads ONECODE_INSTALL_METHOD (Homebrew waits a
 		// day for a release); set after `process.exit()` in the doctor branch it

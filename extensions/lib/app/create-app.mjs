@@ -117,7 +117,9 @@ export async function createApp({ appVersion, corePath, argv: processArgv, resol
 
 	// --- fast path: `<bin> peers …` talks to running sessions without one of its own ---
 	// It reads and writes only the peer registry under the state folder, so it
-	// runs before the settings are touched.
+	// runs before the settings are touched. It sets the exit code and returns:
+	// process.exit() would drop what a pipe has not read yet (an answer over
+	// 64 KB on macOS), and nothing here keeps the process alive.
 	if (argv[0] === "peers") {
 		try {
 			const { runPeersCli, processOptions } = await loadCli(join("extensions", "agents", "peers", "cli.ts"));
@@ -126,7 +128,7 @@ export async function createApp({ appVersion, corePath, argv: processArgv, resol
 			process.stderr.write(`${brand.bin} peers: could not run: ${error?.stack ?? error}\n`);
 			process.exitCode = 2;
 		}
-		process.exit();
+		return;
 	}
 
 	// --- 2. Register the extension package in the isolated settings -----------
