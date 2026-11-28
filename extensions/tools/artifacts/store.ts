@@ -29,6 +29,7 @@ import { uptime } from "node:os";
 import { basename, extname, join, posix, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readJsonFile, writeTextAtomic } from "../../lib/core/atomic-write.ts";
+import { pidAlive } from "../../lib/core/pid-alive.ts";
 import { comparablePath, isPathAtOrUnder, productStateDir, tildify } from "../../lib/profile/paths.ts";
 import { sanitizeDisplayText } from "../../lib/ui/terminal-text.ts";
 import { renderDownloadPayload, renderGallery } from "./gallery.ts";
@@ -408,16 +409,6 @@ function ownerPid(token: string): number | undefined {
 	return Number.isInteger(pid) && pid > 0 ? pid : undefined;
 }
 
-/** Whether a process with this id is running (EPERM: it runs as another user). */
-function processAlive(pid: number): boolean {
-	try {
-		process.kill(pid, 0);
-		return true;
-	} catch (error) {
-		return (error as NodeJS.ErrnoException).code === "EPERM";
-	}
-}
-
 /**
  * The owner token of the lock at `lock` ("" for none) when it was left by a
  * holder that can no longer act on it, else undefined: it predates this boot (its pid may name an unrelated process now), its
@@ -440,7 +431,7 @@ function abandonedToken(lock: string): string | undefined {
 	if (mtime < Date.now() - uptime() * 1000 || Date.now() - mtime > LOCK_MAX_AGE_MS) return token;
 	if (token === "") return Date.now() - mtime > LOCK_ORPHAN_MS ? token : undefined;
 	const pid = ownerPid(token);
-	return pid === undefined || pid === process.pid || !processAlive(pid) ? token : undefined;
+	return pid === undefined || pid === process.pid || !pidAlive(pid) ? token : undefined;
 }
 
 /** A lock's owner token, or "" when it has none (yet). */

@@ -24,6 +24,7 @@ import {
 	SESSION_TTL_MS,
 	SWEEP_GRACE_MS,
 	sweepDeadPeers,
+	systemClock,
 	writeRecord,
 } from "../../extensions/lib/peers/registry.ts";
 
@@ -101,6 +102,11 @@ describe("liveness", () => {
 		expect(clock.pidAlive(200)).toBe(true);
 		expect(livePeers(dir, clock)).toEqual([]);
 		expect(findLivePeer(dir, stale.name, clock)).toBeUndefined();
+	});
+
+	it("reads a real pid through the system clock: this process lives, a pid that cannot be one does not", () => {
+		expect(systemClock.pidAlive(process.pid)).toBe(true);
+		for (const pid of [0, -1, 1.5, Number.NaN]) expect(systemClock.pidAlive(pid)).toBe(false);
 	});
 
 	it("counts a command-line label by its age alone", () => {

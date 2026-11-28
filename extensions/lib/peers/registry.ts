@@ -20,6 +20,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { writeTextAtomic } from "../core/atomic-write.ts";
+import { pidAlive } from "../core/pid-alive.ts";
 import { isPeerName } from "./address.ts";
 
 export const PEER_RECORD_VERSION = 1;
@@ -83,17 +84,6 @@ export function peerFolder(dir: string, id: string): string {
 
 function recordPath(dir: string, id: string): string {
 	return `${peerFolder(dir, id)}.json`;
-}
-
-/** Whether a process with this pid exists (a pid we may not signal still exists). */
-export function pidAlive(pid: number): boolean {
-	if (!Number.isInteger(pid) || pid <= 0) return false;
-	try {
-		process.kill(pid, 0);
-		return true;
-	} catch (error) {
-		return (error as NodeJS.ErrnoException).code === "EPERM";
-	}
 }
 
 export interface Clock {
