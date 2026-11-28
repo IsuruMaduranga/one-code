@@ -74,6 +74,35 @@ describe("compaction summarizer failures", () => {
 		expect(retried(retry)).toBe(true);
 	});
 
+	it("sends the retry as the first request with only its last message changed, and reports both calls' usage", async () => {
+		const { fake, ctx, event } = setup();
+		const billed = (input: number) => ({ ...reply("The answer is 42."), usage: { input, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: input + 1, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: input / 1000 } } });
+		complete.mockResolvedValueOnce(billed(100) as never).mockResolvedValueOnce({ ...billed(30), content: [{ type: "text", text: "<summary>Kept.</summary>" }] } as never);
+		const result = await fake.fireOne<{ compaction: { usage: { input: number; cost: { total: number } } } }>("session_before_compact", event, ctx);
+		const [first, retry] = complete.mock.calls.map((call) => call[1] as unknown as { systemPrompt: string; messages: { content: unknown }[]; tools?: unknown });
+		expect(retry.systemPrompt).toBe(first.systemPrompt);
+		expect(retry.tools).toEqual(first.tools);
+		expect(retry.messages.slice(0, -1)).toEqual(first.messages.slice(0, -1));
+		expect(retry.messages.at(-1)?.content).not.toEqual(first.messages.at(-1)?.content);
+		expect(result?.compaction.usage.input).toBe(130);
+		expect(result?.compaction.usage.cost.total).toBeCloseTo(0.13);
+	});
+
+	it("puts the standalone request's cache marker on the conversation, not on the instruction", async () => {
+		const { fake, ctx, event } = setup();
+		await fake.fireOne("session_before_compact", event, ctx);
+		const options = complete.mock.calls[0][2] as unknown as { onPayload: (payload: unknown) => unknown };
+		const payload = {
+			messages: [
+				{ role: "user", content: [{ type: "text", text: "Current session task" }] },
+				{ role: "user", content: [{ type: "text", text: "instruction", cache_control: { type: "ephemeral" } }] },
+			],
+		};
+		const sent = options.onPayload(payload) as typeof payload;
+		expect(sent.messages[0].content[0]).toHaveProperty("cache_control");
+		expect(sent.messages[1].content[0]).not.toHaveProperty("cache_control");
+	});
+
 	it("leaves the compaction to pi when the retry has no summary block either", async () => {
 		const { fake, ctx, event } = setup();
 		const answer = response("stop", "The answer to your question is 42.");

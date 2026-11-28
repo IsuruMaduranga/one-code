@@ -9,6 +9,8 @@
  * limit and to the room the context window leaves.
  */
 
+import type { Usage } from "@earendil-works/pi-ai";
+
 export const COMPACTION_MAX_TOKENS = 128_000;
 
 /**
@@ -29,4 +31,23 @@ export function extractSummary(text: string): string | undefined {
 	// there cannot become the anchor again.
 	const withoutAnalysis = text.replace(/<analysis>[\s\S]*?<\/analysis>/g, "");
 	return withoutAnalysis.match(/<summary>([\s\S]*)<\/summary>/)?.[1].trim() || undefined;
+}
+
+/** The field-wise sum of two calls' usage: a retried compaction reports both. */
+export function combinedUsage(first: Usage, second: Usage): Usage {
+	return {
+		...second,
+		input: first.input + second.input,
+		output: first.output + second.output,
+		cacheRead: first.cacheRead + second.cacheRead,
+		cacheWrite: first.cacheWrite + second.cacheWrite,
+		totalTokens: first.totalTokens + second.totalTokens,
+		cost: {
+			input: first.cost.input + second.cost.input,
+			output: first.cost.output + second.cost.output,
+			cacheRead: first.cost.cacheRead + second.cost.cacheRead,
+			cacheWrite: first.cost.cacheWrite + second.cost.cacheWrite,
+			total: first.cost.total + second.cost.total,
+		},
+	};
 }

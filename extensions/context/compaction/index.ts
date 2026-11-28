@@ -41,7 +41,7 @@ import { sessionView } from "../../lib/agents/child-extensions.ts";
 import { knobValue } from "../../lib/profile/knobs.ts";
 import { feature } from "../../lib/profile/feature.ts";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { Api, Context, Message, Model, Tool } from "@earendil-works/pi-ai";
+import type { Api, Context, Message, Model, Tool, Usage } from "@earendil-works/pi-ai";
 import { completeThreadless } from "../../lib/request/anthropic-stream.ts";
 import {
 	convertToLlm,
@@ -68,7 +68,7 @@ import { LEDGER_SENT_CHANNEL, type LedgerSent } from "../../lib/request/ledger/p
 import { claudeCodeCut, type CutEntry, doomedMessages, keepsMessages } from "./cut.ts";
 import { fitToBudget, replayFits, withoutUsage } from "./fit.ts";
 import { withoutThinking } from "../../lib/request/kept-thinking.ts";
-import { COMPACTION_MAX_TOKENS, extractSummary } from "./prompt.ts";
+import { combinedUsage, COMPACTION_MAX_TOKENS, extractSummary } from "./prompt.ts";
 import type { CompactionText, KeptTail, KeptTailLandmark } from "./text.ts";
 import { compactionResultText } from "./text.ts";
 import { type CompactionFallback, fallbackNotice, fallbackReason, replyFallback, thrownFallback } from "./fallback.ts";
@@ -227,16 +227,23 @@ function compactionExtension(pi: ExtensionAPI) {
 			const clearThinking = clearThinkingEnabled(knobValue("CLEAR_THINKING"), cmModel);
 			const headers = sessionRequestHeaders(cmModel);
 
-			/** One summarizer call, with its own timeout. A retry differs from the first call only in its last message, so it reads the same cache. */
+			// A replay goes out as the session's own last request body with the
+			// reply and the instruction appended, so it reads the cache that request
+			// wrote: rebuilt from `request`, the tools array (tool-search reshapes it
+			// on the wire) never matched on first-party Claude (measured on Sonnet 5:
+			// 0 read, 65k written). `request` still sizes the call (fit.ts), and
+			// pi-ai converts only the tail. No capture for this model, or too little
+			// room left under the captured cap: `request` as is.
+			const firstPlan = replaying && wire ? wirePlan(wire, request, maxTokens) : undefined;
+
+			/**
+			 * One summarizer call, with its own timeout. A retry differs from the
+			 * first call only in its last message, the instruction, and keeps the
+			 * first call's plan and output cap, so it reads the same cache.
+			 */
 			const summarize = (call: Context) => {
-				// A replay goes out as the session's own last request body with the
-				// reply and the instruction appended, so it reads the cache that request
-				// wrote: rebuilt from `call`, the tools array (tool-search reshapes it
-				// on the wire) never matched on first-party Claude (measured on Sonnet 5:
-				// 0 read, 65k written). `call` still sizes the request (fit.ts), and
-				// pi-ai converts only the tail. No capture for this model, or too little
-				// room left under the captured cap: `call` as is.
-				const plan = replaying && wire ? wirePlan(wire, call, maxTokens) : undefined;
+				const instruction = call.messages[call.messages.length - 1];
+				const plan = firstPlan && { ...firstPlan, tail: [...firstPlan.tail.slice(0, -1), instruction] };
 				// A replay sends the captured body (which already carries the
 				// clear_thinking edit) with the tail pi-ai just built appended.
 				// Otherwise the cache marker moves off the instruction onto the
@@ -286,11 +293,15 @@ function compactionExtension(pi: ExtensionAPI) {
 			// instead of summarizing. Ask once more, with the instruction saying
 			// that message is conversation to summarize; a second miss leaves the
 			// compaction to pi.
+			const retryText = words.instruction({ ...instructionParams, retry: true });
+			// A profile whose words ignore `retry` would send the same request again: no retry then.
+			const calls = [request, ...(retryText === words.instruction(instructionParams) ? [] : [{ ...request, messages: [...request.messages.slice(0, -1), instructionMessage(retryText)] }])];
 			let summary: string | undefined;
-			let result: Awaited<ReturnType<typeof summarize>> | undefined;
-			for (const retry of [false, true]) {
-				const call = retry ? { ...request, messages: [...request.messages.slice(0, -1), instructionMessage(words.instruction({ ...instructionParams, retry }))] } : request;
-				result = await summarize(call);
+			let usage: Usage | undefined;
+			for (const call of calls) {
+				const result = await summarize(call);
+				// Both calls are billed: the compaction reports their sum.
+				usage = usage ? combinedUsage(usage, result.usage) : result.usage;
 				// A failed or capped stream can carry partial text. Never replace the
 				// conversation with that incomplete checkpoint; let pi retry its summary.
 				if (result.stopReason === "error" || result.stopReason === "aborted" || result.stopReason === "length") {
@@ -301,7 +312,7 @@ function compactionExtension(pi: ExtensionAPI) {
 				summary = extractSummary(answerText(result.content));
 				if (summary) break;
 			}
-			if (!summary || !result) return fallBack({ kind: "noSummary" });
+			if (!summary || !usage) return fallBack({ kind: "noSummary" });
 
 			// The summarizer saw the kept tail only when the replay sent it; the standalone request never does.
 			const sawKept = replaying && (replayed?.keptTail?.count ?? 0) > 0 ? "seen" : "unseen";
@@ -315,7 +326,7 @@ function compactionExtension(pi: ExtensionAPI) {
 					}),
 					firstKeptEntryId,
 					tokensBefore: event.preparation.tokensBefore,
-					usage: result.usage,
+					usage,
 				},
 			};
 		} catch (error) {

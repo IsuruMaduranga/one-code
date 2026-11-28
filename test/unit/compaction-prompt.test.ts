@@ -4,7 +4,7 @@
  * profile/test/profile-compaction-text.test.ts.
  */
 import { describe, expect, it } from "vitest";
-import { extractSummary } from "../../extensions/context/compaction/prompt.ts";
+import { combinedUsage, extractSummary } from "../../extensions/context/compaction/prompt.ts";
 
 describe("extractSummary", () => {
 	it("keeps only the summary block, dropping the analysis scratch work", () => {
@@ -41,5 +41,12 @@ describe("extractSummary", () => {
 		expect(extractSummary("<summary>   </summary>")).toBeUndefined();
 		expect(extractSummary("<analysis>only scratch</analysis>")).toBeUndefined();
 		expect(extractSummary("")).toBeUndefined();
+	});
+});
+
+describe("combinedUsage", () => {
+	it("adds every token count and cost field of the two calls", () => {
+		const usage = (n: number) => ({ input: n, output: n, cacheRead: n, cacheWrite: n, totalTokens: 4 * n, cost: { input: n, output: n, cacheRead: n, cacheWrite: n, total: 4 * n } });
+		expect(combinedUsage(usage(1), usage(2))).toEqual(usage(3));
 	});
 });
