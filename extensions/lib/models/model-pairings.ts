@@ -44,10 +44,12 @@ interface PairingRow {
 }
 
 /**
- * The data date: Artificial Analysis (Intelligence Index v5) scores, prices and deprecation marks, 2026-11-22.
- * Which models get a row still follows the OpenRouter rankings of 2026-11-13, plus the flagships released since.
+ * The data date: Artificial Analysis (Intelligence Index v5) scores and prices, 2026-11-29; deprecation marks, 2026-11-22.
+ * The models its vendors released up to this date are accounted for: OpenAI's four healthcare models (2026-11-24) are
+ * unscored, so they get no row and are never a pick. Which models get a row still follows the OpenRouter rankings of
+ * 2026-11-13, plus the flagships released since.
  */
-export const PAIRINGS_AS_OF = "2026-11-22";
+export const PAIRINGS_AS_OF = "2026-11-29";
 
 const SESSION = "session";
 
@@ -69,7 +71,7 @@ const SESSION = "session";
 export const PAIRING_BARS = { subagent: 15, classifierLow: 10, classifierMax: 14 } as const;
 
 export const PAIRING_TABLE: readonly PairingRow[] = [
-	// Anthropic. Sonnet 5.5 is 10.1 points below Fable 5.2 and 4.6 below Opus 5.5; at low effort it is 9.2 below Opus 5.5,
+	// Anthropic. Sonnet 5.5 is 10.1 points below Fable 5.2 and 4.4 below Opus 5.5; at low effort it is 9.2 below Opus 5.5,
 	// while Fable 5.2's nearest, Opus 5.5, is 19.1 below.
 	{ sessions: ["anthropic/claude-fable-5-2"], subagent: "anthropic/claude-sonnet-5-5", classifier: SESSION },
 	{ sessions: ["anthropic/claude-opus-5-5"], subagent: "anthropic/claude-sonnet-5-5", classifier: "anthropic/claude-sonnet-5-5" },
@@ -77,7 +79,7 @@ export const PAIRING_TABLE: readonly PairingRow[] = [
 	{ sessions: ["anthropic/claude-opus-5"], subagent: "anthropic/claude-haiku-5-5", classifier: "anthropic/claude-haiku-5-5" },
 	{ sessions: ["anthropic/claude-sonnet-5-5"], subagent: SESSION, classifier: "anthropic/claude-haiku-5-5" },
 	{ sessions: ["anthropic/claude-haiku-5-5"], subagent: SESSION, classifier: SESSION },
-	// OpenAI. GPT-6.1 Terra is 10.8 points below GPT-6.2 Astra and 6.0 below GPT-6.2 Sol at half of Sol's price. At low
+	// OpenAI. GPT-6.1 Terra is 10.8 points below GPT-6.2 Astra and 5.9 below GPT-6.2 Sol at half of Sol's price. At low
 	// effort GPT-6.2 Sol is 5.1 below GPT-6.2 Astra, and Terra is 11.2 below GPT-6.2 Sol, so that Sol screens itself.
 	// GPT-6 Astra and GPT-6.1 Sol are deprecated: sessions still, never picks.
 	{ sessions: ["openai/gpt-6.2-astra", "openai/gpt-6-astra"], subagent: "openai/gpt-6.1-terra", classifier: "openai/gpt-6.2-sol" },
@@ -85,12 +87,12 @@ export const PAIRING_TABLE: readonly PairingRow[] = [
 	{ sessions: ["openai/gpt-6.1-sol", "openai/gpt-6-sol"], subagent: "openai/gpt-6.1-terra", classifier: "openai/gpt-6.1-terra" },
 	{ sessions: ["openai/gpt-5.6-terra", "openai/gpt-5.6-luna"], subagent: "openai/gpt-6-luna", classifier: "openai/gpt-6-luna" },
 	{ sessions: ["openai/gpt-6.1-terra", "openai/gpt-6-luna"], subagent: SESSION, classifier: SESSION },
-	// Google. Gemini 4 Hydrogen is 7.5 below Neon and 6.1 below Carbon, and above Argon, at the lowest price of the four.
+	// Google. Gemini 4 Hydrogen is 7.4 below Neon and 6.0 below Carbon, and above Argon, at the lowest price of the four.
 	// At low effort nothing cheaper is within 10 points of Neon, Carbon or Hydrogen (Gemini 3.8 Flash is deprecated).
 	{ sessions: ["google/gemini-4-neon", "google/gemini-4-carbon"], subagent: "google/gemini-4-hydrogen", classifier: SESSION },
 	{ sessions: ["google/gemini-4-argon"], subagent: "google/gemini-4-hydrogen", classifier: "google/gemini-4-hydrogen" },
 	{ sessions: ["google/gemini-4-hydrogen", "google/gemini-3.8-flash"], subagent: SESSION, classifier: SESSION },
-	// DeepSeek. V4.1 Flash 1017 outscores V4 Pro by 9.5 points at under a quarter of its price.
+	// DeepSeek. V4.1 Flash 1017 outscores V4 Pro by 9.3 points at under a quarter of its price.
 	{ sessions: ["deepseek/deepseek-v4-pro-0813"], subagent: "deepseek/deepseek-v4.1-flash-1017", classifier: "deepseek/deepseek-v4.1-flash-1017" },
 	{ sessions: ["deepseek/deepseek-v4.1-flash-1017"], subagent: SESSION, classifier: SESSION },
 	// Z.ai, Xiaomi, MiniMax, Meta: each vendor's flash model, within 4 points of its larger one or above it.
@@ -104,7 +106,7 @@ export const PAIRING_TABLE: readonly PairingRow[] = [
 	// Muse Ember is 7.6 below Muse Wonder; the deprecated Muse Spark 1.3 is never a pick.
 	{ sessions: ["meta/muse-wonder-1.0"], subagent: "meta/muse-ember-1.0", classifier: "meta/muse-ember-1.0" },
 	{ sessions: ["meta/muse-ember-1.0"], subagent: SESSION, classifier: SESSION },
-	// Alibaba. Qwen4 Max outscores the deprecated Qwen3.8 Max (0902) by 9.2 points at three quarters of its price.
+	// Alibaba. Qwen4 Max outscores the deprecated Qwen3.8 Max (0902) by 9.1 points at three quarters of its price.
 	{ sessions: ["alibaba/qwen3.8-max-0902"], subagent: "alibaba/qwen4-max", classifier: "alibaba/qwen4-max" },
 	// No scored same-vendor model within 15 points: the session model serves both roles.
 	{ sessions: ["alibaba/qwen4-max"], subagent: SESSION, classifier: SESSION },

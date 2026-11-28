@@ -277,7 +277,7 @@ describe("PAIRING_TABLE against its scores", () => {
 		const isTiny = tinyInBundledCatalog();
 		// Opus 5 (44.2, no low score): Haiku 5.5 is 7.7 below at maximum effort, within 14.
 		expect(derivedPick("anthropic/claude-opus-5", "classifier", isTiny)).toBe("anthropic/claude-haiku-5-5");
-		// DeepSeek publishes no low-effort scores: V4.1 Flash 1017 (32.6) is above V4 Pro (23.1).
+		// DeepSeek publishes no low-effort scores: V4.1 Flash 1017 (32.4) is above V4 Pro (23.1).
 		expect(derivedPick("deepseek/deepseek-v4-pro-0813", "classifier", isTiny)).toBe("deepseek/deepseek-v4.1-flash-1017");
 		// Fable 5.2 has a low-effort score, and its nearest current model there, Opus 5.5, is 19.1 below: it screens itself.
 		expect(gap(53.9, 34.8)).toBe(19.1);
