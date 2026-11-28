@@ -106,7 +106,7 @@ import {
 	type TaskStatus,
 	withReview,
 } from "../../lib/notify/notifications.ts";
-import { persistIfLarge, sessionResultsDir, taskOutputPath } from "../../lib/request/persisted-output.ts";
+import { persistIfLarge, sessionResultsDir } from "../../lib/request/persisted-output.ts";
 import { isOutputLink, linkOutputFile } from "./output-link.ts";
 import { sanitizeDisplayText } from "../../lib/ui/terminal-text.ts";
 import { ClickToggles, clickToExpand, elbowIndent, rowRenderers, shownLine, toolRenderers, withResultDisplay, customMessageText, expandHintFor, liveUiCtx, notificationComponent, safeThemeBold, safeThemePaint, truncateLine } from "../../lib/ui/tui-render.ts";
@@ -137,6 +137,7 @@ import { cronWords } from "../../lib/agents/cron-text.ts";
 import { type AgentTools, type LaunchLine, type RunStatus, type SubagentRefusal, refusalShownLine, subagentResultText } from "../../lib/agents/subagent-text.ts";
 import { LOG_WRITE_INTERVAL_MS, MAX_SPAWN_DEPTH, type PreparedRun, type Resident, RESIDENT_IDLE_MS, residentPending, type RunOutcome, type RunRequest, type SharedFlags, spawnFallbackModel, type StopKind, type TaskResult } from "./run-shapes.ts";
 import { nestedAgentParams, subagentParams, type SubagentParams } from "./tool-params.ts";
+import { runFiles, writeSpool } from "./run-files.ts";
 
 /** How the guide's setup list names a server that is not connected. */
 const MCP_STATUS_LABELS: Record<McpStatusKind, string | undefined> = {
@@ -1273,21 +1274,6 @@ function subagentsExtension(pi: ExtensionAPI) {
 	/** Relay a child's send_message {to: "main"} into this conversation. */
 	const notifyAgentMessage = (from: string, name: string, message: string) => announceAgentMessage(from, name, boundedMessage(name, message));
 
-	/**
-	 * Write a resident's spool. It sits in the temp folder, which the system may
-	 * clear while the agent idles, so the folder is made again; a failed write
-	 * costs only this copy (the hand-back carries the report), never the turn's
-	 * end.
-	 */
-	const writeSpool = (path: string, text: string) => {
-		try {
-			mkdirSync(dirname(path), { recursive: true });
-			writeFileSync(path, text);
-		} catch {
-			// the hand-back below still reports the turn
-		}
-	};
-
 	/** A resident's output file (the launch line and the notification's `<output-file>`). */
 	const outputLogPath = (record: AgentRunRecord): string | undefined => record.outputFile;
 
@@ -1493,32 +1479,6 @@ function subagentsExtension(pi: ExtensionAPI) {
 		if (!record.sessionSearchDir) return undefined;
 		try {
 			return readFileSync(join(record.sessionSearchDir, FORK_PROMPT_FILE), "utf-8");
-		} catch {
-			return undefined;
-		}
-	};
-
-	/**
-	 * A new run's folders: its session folder, and its output file, the
-	 * starting session's `tasks/<task id>.output` beside background shells,
-	 * where Claude Code keeps an agent's output file (`taskOutputPath`). A run
-	 * with no session folder has no output file.
-	 */
-	const runFiles = (ctx: ExtensionContext, taskId: string): { sessionSearchDir: string; outputFile?: string } => {
-		const sessionSearchDir = runSessionDir(ctx, taskId);
-		return sessionSearchDir ? { sessionSearchDir, outputFile: taskOutputPath(ctx, taskId) } : { sessionSearchDir: "" };
-	};
-	/**
-	 * Session dir for a run's persisted child session; undefined → child runs
-	 * --no-session. Under the session's harness dir (`sessionResultsDir`): a
-	 * session-less parent's is its private temp dir, where the bare session dir
-	 * ("") put `subagents/` in the project.
-	 */
-	const runSessionDir = (ctx: ExtensionContext, taskId: string): string | undefined => {
-		try {
-			const dir = join(sessionResultsDir(ctx), "subagents", taskId);
-			mkdirSync(dir, { recursive: true });
-			return dir;
 		} catch {
 			return undefined;
 		}
