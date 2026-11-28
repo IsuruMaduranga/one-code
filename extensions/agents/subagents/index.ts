@@ -18,7 +18,6 @@
 
 import { feature } from "../../lib/profile/feature.ts";
 import { CHILD_WROTE_CHANNEL, type ChildWrote } from "../../lib/agents/child-writes.ts";
-import { canShowCustomUi } from "../../lib/notify/headless-output.ts";
 import { existsSync } from "node:fs";
 import { AGENT_CRON_CHANNEL, AGENT_CRON_FIRE_CHANNEL, type AgentCronFire, type AgentCronRequest, agentCronTools, agentOwnsCronJobs } from "../../lib/agents/agent-cron.ts";
 import { profileText, toolLive } from "../../lib/profile/profile.ts";
@@ -27,7 +26,7 @@ import type { Message } from "@earendil-works/pi-ai";
 import { type AgentToolResult, defineTool, type ExtensionAPI, type ExtensionContext, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
 import { SUBAGENT_ACTIONS_CHANNEL, type SubagentActionsPayload } from "../../lib/rules/auto-mode-actions.ts";
-import { findConfigured, modelSpec, supportsImageInput } from "../../lib/models/model-policy.ts";
+import { modelSpec, supportsImageInput } from "../../lib/models/model-policy.ts";
 import { MODEL_UNUSABLE_CHANNEL, type ModelUnusableEvent, withoutUnusable } from "../../lib/models/model-unusable.ts";
 import { applicableSubagentDefault, loadSubagentDefault } from "../../lib/models/subagent-default.ts";
 import {
@@ -51,7 +50,7 @@ import { watchPermissionBridge } from "../../lib/agents/subagent-gate.ts";
 import { watchHookBridge } from "../../lib/agents/hook-bridge.ts";
 import { REMINDER_CHANNEL, type ReminderPayload } from "../../lib/request/reminders.ts";
 import { type BackgroundTask, generateTaskId, TASK_REGISTER_CHANNEL } from "../../lib/agents/task-registry.ts";
-import { querySessionWork, SESSION_WORK_CHANNEL, sessionBackgroundTask, type SessionWorkQuery } from "../../lib/notify/session-work.ts";
+import { SESSION_WORK_CHANNEL, sessionBackgroundTask, type SessionWorkQuery } from "../../lib/notify/session-work.ts";
 import { type ChildOutcome, forkTaskMessage, OUTPUT_CAP } from "./outcome.ts";
 import { type AgentRunRecord, FORK_AGENT, freeRunName, resolveRunName, RunRegistry } from "./runs.ts";
 import { SubagentRuntime } from "./runner.ts";
@@ -66,7 +65,7 @@ import { sessionWorkCwd } from "../../lib/agents/worktree-channel.ts";
 import { handBackWarning, oneShotNote, sessionOutlivesTurn } from "../../lib/notify/notifications.ts";
 import { isOutputLink } from "./output-link.ts";
 import { sanitizeDisplayText } from "../../lib/ui/terminal-text.ts";
-import { ClickToggles, clickToExpand, elbowIndent, rowRenderers, shownLine, toolRenderers, withResultDisplay, customMessageText, expandHintFor, liveUiCtx, notificationComponent, safeThemeBold, safeThemePaint, truncateLine } from "../../lib/ui/tui-render.ts";
+import { ClickToggles, clickToExpand, elbowIndent, rowRenderers, shownLine, toolRenderers, withResultDisplay, customMessageText, expandHintFor, liveUiCtx, notificationComponent } from "../../lib/ui/tui-render.ts";
 import { deriveActivity, type FinishOutcome, LiveRunRegistry } from "./live-runs.ts";
 import { awaitHandBackReview } from "./hand-back-review.ts";
 import type { LiveSink } from "./runner.ts";
@@ -74,13 +73,9 @@ import { recordUsage } from "../../lib/notify/usage-bus.ts";
 import { SubagentWidget } from "./panel-widget.ts";
 import { PERMISSION_STATUS_CHANNEL, type PermissionStatus } from "../../lib/rules/modes.ts";
 import { userMessageForAgent } from "../../lib/agents/agent-view.ts";
-import { isKeyRelease, keyId, keyText } from "../../lib/ui/key-input.ts";
-import { moveTasksSelection, quitNote, renderShellDetail, renderTasksDialog, settleTasksView, shellDetailKey, tasksItems, type TasksView } from "./tasks-dialog.ts";
-import { shellRows } from "./shell-panel.ts";
 import { trackShellTasks } from "../../lib/shell-run/shell-tasks.ts";
 import { registerLocalCommand } from "../../lib/ui/local-command.ts";
 import { readStringsState, recordState } from "../../lib/request/ledger/state.ts";
-import { panelUi } from "../../lib/ui/panel-focus.ts";
 import { dockRowsReporter, trackDockRows } from "../../lib/ui/dock-rows.ts";
 import { cronWords } from "../../lib/agents/cron-text.ts";
 import { type LaunchLine, type RunStatus, type SubagentRefusal, refusalShownLine, subagentResultText } from "../../lib/agents/subagent-text.ts";
@@ -94,6 +89,7 @@ import { registerSubagentModelCommand } from "./model-command.ts";
 import { createHandBack } from "./hand-back.ts";
 import { createStops } from "./stop-agents.ts";
 import { createViewHost, taskToolsHint } from "./view-host.ts";
+import { createTasksCommand } from "./tasks-command.ts";
 /** The `one-code:state` key of the models this account refused (lib/models/model-unusable.ts). */
 const REFUSED_MODELS_STATE = "subagents:refused-models";
 
@@ -1752,160 +1748,8 @@ function subagentsExtension(pi: ExtensionAPI) {
 		});
 		return { action: "handled" as const };
 	});
-
-	/** A run's model as Claude Code names it in `/tasks` (`Sonnet 5`), else its spec. */
-	const modelLabel = (ctx: ExtensionContext, spec: string | undefined): string | undefined => {
-		if (!spec) return undefined;
-		try {
-			return findConfigured(ctx.modelRegistry.getAvailable(), spec)?.name ?? spec;
-		} catch {
-			return spec; // no registry (a torn-down session)
-		}
-	};
-
-	/**
-	 * `/tasks`: Claude Code's Background dialog (findings §40): running shells,
-	 * running agents, and the finished agents the user viewed. Enter views an
-	 * agent or shows a shell's details in the dialog, x stops the selected
-	 * running task, Esc closes. Enter on the shells chip below the editor opens
-	 * it too.
-	 */
-	const openTasksDialog = async (ctx: ExtensionContext) => {
-		if (!canShowCustomUi(ctx)) {
-			if (ctx.mode !== "rpc") return;
-			const lines = [
-				...shellRows(shellTasks.list(), Date.now()).map((task) => `- ${task.id} [shell, ${task.status}] ${task.command ?? task.description}`),
-				...liveRuns.list().filter((run) => run.depth === 0).map((run) => `- ${run.taskId} [${run.name}, ${run.status}] ${run.label}`),
-			];
-			ctx.ui.notify([
-				"The interactive task viewer requires TUI mode; showing a task snapshot instead.",
-				...(lines.length ? lines : ["No background tasks in this session."]),
-				taskToolsHint(),
-			].join("\n"), "info");
-			return;
-		}
-		const build = () => {
-			const runs = liveRuns.list().filter((run) => run.depth === 0);
-			// The shells the chip counts, so Enter on a chip whose shell just finished finds it.
-			const shells = shellRows(shellTasks.list(), Date.now()).map((task) => ({
-				kind: "shell" as const,
-				id: task.id,
-				text: task.command ?? task.description,
-				running: task.status === "running",
-				status: task.status,
-			}));
-			const agents = [
-				...runs.filter((run) => run.status === "running"),
-				...runs.filter((run) => run.status !== "running" && run.viewed),
-			].map((run) => ({ kind: "agent" as const, taskId: run.taskId, text: run.label, model: modelLabel(ctx, run.model), running: run.status === "running" }));
-			return { shells, agents };
-		};
-		/**
-		 * What quitting would stop, read when the dialog paints and on its ticker:
-		 * it counts monitors, workflows and scheduled jobs, whose changes do not
-		 * rebuild the snapshot.
-		 */
-		const currentQuitNote = () => {
-			const work = querySessionWork(pi.events);
-			return quitNote(work.tasks.filter((task) => task.status === "running").length, work.crons.length);
-		};
-		let shownQuitNote = currentQuitNote();
-		let selected = 0;
-		// Rebuilt when a run or shell changes, not per frame or keystroke.
-		let snapshot = build();
-		// The rows on screen: keys act on what the user sees, even when a change
-		// has rebuilt the snapshot and its render is still pending.
-		let shown = tasksItems(snapshot);
-		// The list, or one shell's details inside the same dialog.
-		let dialogView: TasksView = { mode: "list" };
-		const shellById = (id: string) => shellTasks.list().find((task) => task.id === id);
-		const stopShell = (task: { stop(): void } | undefined) => {
-			try {
-				task?.stop();
-			} catch {
-				// A dead process's stop() throwing must not break the dialog.
-			}
-		};
-		const chosen = await panelUi(pi.events, ctx.ui).custom<string | null>((tui, theme, _keybindings, done) => {
-			const paint = { fg: safeThemePaint(theme), bold: safeThemeBold(theme) };
-			const refresh = () => {
-				snapshot = build();
-				tui.requestRender();
-			};
-			const unsubscribe = liveRuns.subscribe(refresh);
-			const unsubscribeShells = shellTasks.subscribe(refresh);
-			// A running shell's details follow its runtime and output once a second,
-			// and the list drops a finished shell once its linger window ends, as
-			// the chip does (a rebuild only when that row set changes).
-			const ticker = setInterval(() => {
-				if (dialogView.mode === "shell") {
-					if (shellById(dialogView.id)?.status === "running") tui.requestRender();
-				} else if (snapshot.shells.some((shell) => !shell.running) && shellRows(shellTasks.list(), Date.now()).length !== snapshot.shells.length) {
-					refresh();
-				} else if (currentQuitNote() !== shownQuitNote) {
-					tui.requestRender();
-				}
-			}, 1000);
-			ticker.unref?.();
-			const finish = (value: string | null) => {
-				clearInterval(ticker);
-				unsubscribe();
-				unsubscribeShells();
-				done(value);
-			};
-			return {
-				render: (width: number) => {
-					const task = dialogView.mode === "shell" ? shellById(dialogView.id) : undefined;
-					dialogView = settleTasksView(dialogView, task !== undefined);
-					if (dialogView.mode === "shell" && task) {
-						return ["", ...renderShellDetail(task, width - 2, Date.now(), paint).map((line) => `  ${line}`), ""].map((line) => truncateLine(line, width));
-					}
-					shown = tasksItems(snapshot);
-					selected = Math.max(0, Math.min(selected, shown.length - 1));
-					shownQuitNote = currentQuitNote();
-					return ["", ...renderTasksDialog({ ...snapshot, selected, width, quitNote: shownQuitNote }, paint), ""].map((line) => truncateLine(line, width));
-				},
-				handleInput: (data: string) => {
-					if (isKeyRelease(data)) return;
-					const id = keyId(data);
-					if (dialogView.mode === "shell") {
-						const task = shellById(dialogView.id);
-						const action = shellDetailKey(id, keyText(data), task?.status === "running");
-						if (action === "close") return finish(null);
-						if (action === "back") dialogView = { mode: "list" };
-						else if (action === "stop") stopShell(task);
-						tui.requestRender();
-						return;
-					}
-					const items = shown;
-					if (id === "escape") return finish(null);
-					if (id === "up" || id === "down") {
-						selected = moveTasksSelection(selected, id, items.length);
-						tui.requestRender();
-						return;
-					}
-					const item = items[selected];
-					if (id === "enter" && item?.kind === "agent") return finish(item.taskId);
-					if (id === "enter" && item?.kind === "shell") {
-						dialogView = { mode: "shell", id: item.id };
-						tui.requestRender();
-						return;
-					}
-					if (keyText(data)?.toLowerCase() === "x" && item?.running) {
-						if (item.kind === "agent") void stopAgent(item.taskId);
-						else stopShell(shellById(item.id));
-						tui.requestRender();
-					}
-				},
-				invalidate: () => {},
-			};
-		});
-		if (chosen) openView(ctx, chosen);
-	};
-	registerLocalCommand(pi, "tasks", {
-		description: "List background tasks: shells, running agents, and the agents you viewed",
-		handler: async (_args, ctx) => openTasksDialog(ctx as ExtensionContext),
-	});
+	// `/tasks`: the dialog of running shells and agents (tasks-command.ts).
+	const { openTasksDialog } = createTasksCommand({ pi, shellTasks, liveRuns, stopAgent, openView });
 	deferBaseTool(pi.events, "SendMessage", ["message", "agent", "resume", "continue", "teammate"]);
 
 	// Same precedence as SendMessage's own dispatch (a live resident is reachable
