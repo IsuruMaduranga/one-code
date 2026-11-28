@@ -14,6 +14,7 @@
  */
 
 import { brandedId } from "../profile/brand.mjs";
+import { atLeastTier } from "../models/model-tier.ts";
 import type { PromptTier } from "../models/prompt-tiers.ts";
 
 export const WEB_FETCH_AGENT = "web-fetch";
@@ -34,7 +35,7 @@ export interface WebFetchAgentFacts {
 
 /** Whether the main session gets the web-fetch agent in place of web_fetch. */
 export function webFetchAgentOffered(facts: WebFetchAgentFacts): boolean {
-	return facts.featureOn && facts.defined && facts.agentTool && facts.webFetchTool && (facts.tier === "frontier" || facts.tier === "workhorse");
+	return facts.featureOn && facts.defined && facts.agentTool && facts.webFetchTool && atLeastTier(facts.tier, "workhorse");
 }
 
 /**
