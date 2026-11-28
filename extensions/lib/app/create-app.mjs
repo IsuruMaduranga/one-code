@@ -50,13 +50,16 @@ import { createUpdateCheck, minReleaseAgeFor, UPGRADE_COMMANDS } from "./update-
 /**
  * pi's exit hint with the app's command name. pi prints the label (dim, so
  * ANSI codes may follow it), then `pi [--session-dir <dir>] --session <id>`
- * after a space (before pi 1.6.0) or on its own line (pi 1.6.0 on). Only the
- * command word right after the label changes: a session directory whose path
- * holds " pi --session " stays as written.
+ * after a space (before pi 1.6.0) or on its own line (pi 1.6.0 on). From pi
+ * 1.7.0 the command also names the agent directory first (`--agent-dir
+ * <dir>`, quoted when it needs it) whenever that is not pi's own, which is
+ * always under the app: the app sets the directory itself, so the pair is
+ * dropped. Only the command word right after the label changes otherwise: a
+ * session directory whose path holds " pi --session " stays as written.
  */
 export function rebrandResumeHint(chunk, bin) {
 	if (!chunk.includes("To resume this session:")) return chunk;
-	return chunk.replace(/(To resume this session:(?:\x1b\[[0-9;]*m)*\s+)pi (--session(?:-dir)? )/, `$1${bin} $2`);
+	return chunk.replace(/(To resume this session:(?:\x1b\[[0-9;]*m)*\s+)pi (?:--agent-dir (?:'(?:[^']|'\\'')*'|\S+) )?(--session(?:-dir)? )/, `$1${bin} $2`);
 }
 
 /**
