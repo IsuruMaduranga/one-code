@@ -55,6 +55,19 @@ describe("tool-search withhold", () => {
 		expect(fake.render({ told: { tools: ["web_fetch"] } }).map((block) => block.text)).toEqual([deferredAddendumText(["task_create"])]);
 	});
 
+	it("tells a call to a withheld tool its owner's note, until the tool comes back", () => {
+		fake.pi.events.emit(WITHHOLD_CHANNEL, { name: "web_fetch", missText: "Use the web-fetch agent instead." });
+		const miss = () => {
+			fake.reminders.length = 0;
+			fake.pi.fire("tool_execution_end", { isError: true, result: { content: [{ type: "text", text: "Tool web_fetch not found" }] } });
+			return fake.reminders.find((r) => r.key === "deferred-miss-web_fetch")?.text;
+		};
+		expect(miss()).toBe("Use the web-fetch agent instead.");
+		fake.pi.events.emit(DEFER_CHANNEL, { name: "web_fetch" });
+		fake.pi.events.emit(WITHHOLD_CHANNEL, { name: "web_fetch" });
+		expect(miss()).toBe(toolSearchResultText.withheldMiss({ name: "web_fetch" }));
+	});
+
 	it("steers a miss on a withheld tool differently from an ordinary deferred miss", () => {
 		// task_create was active (addDeferred started it active); the model
 		// switches models mid-session and it's withdrawn out from under it.

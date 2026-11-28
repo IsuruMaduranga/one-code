@@ -35,8 +35,16 @@ export { DEFER_CHANNEL, deferBaseTool, deferTool, type DeferRequest } from "./de
  * re-emits DEFER_CHANNEL to bring it back after a model change. Before the
  * first request the standing listing is rewritten without it; after that the
  * listing stays frozen and a load reports "not found" (tool-search/announce.ts).
+ * `missText`, when given, is what a call to the withheld tool is told in place
+ * of the general withdrawn-tool note: where the tool's work goes instead.
  */
 export const WITHHOLD_CHANNEL = brandedId("withhold-tool");
+
+/** What WITHHOLD_CHANNEL carries. */
+export interface WithholdRequest {
+	name: string;
+	missText?: string;
+}
 
 
 /**

@@ -30,7 +30,7 @@ import { defineTool, type ExtensionAPI, type ExtensionContext } from "@earendil-
 import { recordUsage } from "../../lib/notify/usage-bus.ts";
 import { runSideCall } from "../../lib/side-calls/side-call-run.ts";
 import { Type } from "typebox";
-import { deferBaseTool } from "../../lib/request/deferred.ts";
+import { deferBaseTool, WITHHOLD_CHANNEL, type WithholdRequest } from "../../lib/request/deferred.ts";
 import { CrossHostRedirect, htmlToMarkdown, isSameHost, normalizeUrl, paginate } from "./extract.ts";
 import { pickReaderModel, READER_MAX_CHARS, READER_MAX_TOKENS, readerMessages } from "./summarize.ts";
 import { tryNativeWeb } from "../../lib/request/anthropic-server-call.ts";
@@ -44,7 +44,7 @@ import { pageContent } from "./page-content.ts";
 import type { FetchAnswer, ReaderFailure, WebFetchText } from "./text.ts";
 import { webFetchResultText } from "./text.ts";
 import { nativeWebResultText } from "../../lib/request/native-web-text.ts";
-import { WEB_FETCH_AGENT } from "../../lib/agents/web-fetch-agent.ts";
+import { WEB_FETCH_AGENT, webFetchAgentInForce } from "../../lib/agents/web-fetch-agent.ts";
 import { mediaType, pageFrame, statusReason, summaryInput } from "./frame.ts";
 import { isPreapprovedUrl } from "./preapproved.ts";
 
@@ -444,6 +444,25 @@ function webFetchExtension(pi: ExtensionAPI) {
 
 	// The web-fetch agent's one tool is up front, as Claude Code declares it there.
 	if (!agentFrame) deferBaseTool(pi.events, "web_fetch", text.searchKeywords);
+
+	// Where the web-fetch agent stands in for this tool (lib/agents/web-fetch-agent.ts:
+	// the main session on a frontier or workhorse model), the tool is withdrawn, so
+	// no request declares or lists it, and comes back when a model switch ends
+	// that. The subagents extension, which lists the agent, answers the question;
+	// a child keeps its tool. A model switch opens a new epoch, which renders
+	// the tools and the deferred listing again.
+	if (!view.child) {
+		let withdrawn = false;
+		const follow = () => {
+			const offered = webFetchAgentInForce(pi.events);
+			if (offered === withdrawn) return;
+			withdrawn = offered;
+			if (offered) pi.events.emit(WITHHOLD_CHANNEL, { name: "web_fetch", missText: webFetchResultText(view.live).withdrawn } satisfies WithholdRequest);
+			else deferBaseTool(pi.events, "web_fetch", text.searchKeywords);
+		};
+		pi.on("session_start", follow);
+		pi.on("model_select", follow);
+	}
 }
 
 export default feature("web-fetch", webFetchExtension);

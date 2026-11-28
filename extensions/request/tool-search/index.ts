@@ -55,6 +55,7 @@ import {
 	callableDeferredTools,
 	reconcileActive,
 	WITHHOLD_CHANNEL,
+	type WithholdRequest,
 	DEFERRED_QUERY_CHANNEL,
 	type DeferredQuery,
 	deferredRemovedText,
@@ -99,6 +100,8 @@ function toolSearchExtension(pi: ExtensionAPI) {
 	// removal is what makes the name stop being deferred (searchable/loadable).
 	// A re-defer (a model change bringing it back) clears the name from here.
 	const withheldNames = new Set<string>();
+	/** A withheld tool's own note for a call to it (`WithholdRequest.missText`), by name. */
+	const withheldMissTexts = new Map<string, string>();
 	let sessionStarted = false;
 	// After session_shutdown every pi.* call throws (the runner is invalidated,
 	// findings §8): an event that lands then must do nothing (LIFECYCLE-REVIEW L1).
@@ -391,7 +394,10 @@ function toolSearchExtension(pi: ExtensionAPI) {
 	pi.events.on(DEFER_CHANNEL, (data) => {
 		const request = data as DeferRequest;
 		// A withheld tool brought back is available again, deferred or not.
-		if (request?.name) withheldNames.delete(request.name);
+		if (request?.name) {
+			withheldNames.delete(request.name);
+			withheldMissTexts.delete(request.name);
+		}
 		// The profile's choice wins: a tool it turns off or keeps up front is never deferred.
 		const sw = request?.name ? toolSwitch(request.name) : undefined;
 		if (sw?.enabled === false) return;
@@ -413,11 +419,12 @@ function toolSearchExtension(pi: ExtensionAPI) {
 	});
 
 	pi.events.on(WITHHOLD_CHANNEL, (data) => {
-		const name = (data as { name?: string } | undefined)?.name;
+		const { name, missText } = (data as Partial<WithholdRequest> | undefined) ?? {};
 		// A tool the profile keeps up front was never in the registry; it is
 		// withheld all the same (the base's model gates still apply to it).
 		if (!name || (!deferredRegistry.remove(name) && toolSwitch(name)?.deferred !== false)) return;
 		withheldNames.add(name);
+		if (missText) withheldMissTexts.set(name, missText);
 		if (!alive()) return;
 		reconcileNow();
 		publishListing();
@@ -485,7 +492,7 @@ function toolSearchExtension(pi: ExtensionAPI) {
 			// name it cannot load there either.
 			pi.events.emit(REMINDER_CHANNEL, {
 				key: `deferred-miss-${name}`,
-				text: withheldMissReminderText(name),
+				text: withheldMissTexts.get(name) ?? withheldMissReminderText(name),
 			});
 		} else if (deferredRegistry.has(name) && deferring()) {
 			// Without tool_search there is nothing to steer a deferred-tool miss to.

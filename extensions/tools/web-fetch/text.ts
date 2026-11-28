@@ -116,6 +116,8 @@ export interface WebFetchResultText {
 	agentRedirect(p: { originalUrl: string; redirectUrl: string; status: number; reason: string }): string;
 	/** Inside the web-fetch agent: an HTTP error status, whose body is not read. Not an error. */
 	agentHttpStatus(p: { status: number; reason: string; retryAfter?: string }): string;
+	/** A call to web_fetch where the web-fetch agent stands in for it (the main session's tool is withdrawn). */
+	withdrawn: string;
 }
 
 function urlRejected(problem: UrlProblem): string {
@@ -273,6 +275,7 @@ export const webFetchResultWords = (live: LiveTools): WebFetchResultText => ({
 		].join("\n"),
 	agentHttpStatus: ({ status, reason, retryAfter }) =>
 		`The server returned HTTP ${status} ${reason}.${retryAfter ? `\nRetry-After: ${retryAfter}` : ""}\n\nThe response body was not retrieved. If this URL requires authentication, use an authenticated tool (e.g. \`gh\` for GitHub, or an MCP-provided fetch tool) instead of web_fetch.`,
+	withdrawn: 'web_fetch is not available directly in this context — use the Agent tool with subagent_type: "web-fetch" to read web pages instead.',
 });
 
 /** The words for this session's tools. */

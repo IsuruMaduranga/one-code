@@ -287,7 +287,8 @@ export function createSendMessage(
 		mainCallFor.set(record.taskId, toolCallId);
 		const handle = runtime.run({
 			name: record.name,
-			agent: loadAgents(ctx.cwd).find((a) => a.name === record.agent),
+			// A finished web-fetch agent resumes as itself after a model switch that stopped offering it.
+			agent: loadAgents(ctx.cwd, undefined, true).find((a) => a.name === record.agent),
 			task: params.message,
 			cwd: record.cwd,
 			sessionFile,

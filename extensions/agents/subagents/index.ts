@@ -79,7 +79,9 @@ import { createNestedAgentTool } from "./nested-agent-tool.ts";
 import { createAgentCall } from "./agent-tool.ts";
 import { createSendMessage } from "./send-message.ts";
 import { createAgentsCommands } from "./agents-commands.ts";
-import { featureEnabled, profileText } from "../../lib/profile/profile.ts";
+import { featureEnabled, profileText, toolLive } from "../../lib/profile/profile.ts";
+import { WEB_FETCH_AGENT_QUERY_CHANNEL, type WebFetchAgentQuery, webFetchAgentOffered } from "../../lib/agents/web-fetch-agent.ts";
+import { webFetchAgentDefinition } from "./web-fetch-agent.ts";
 
 /** The `one-code:state` key of the models this account refused (lib/models/model-unusable.ts). */
 const REFUSED_MODELS_STATE = "subagents:refused-models";
@@ -255,8 +257,27 @@ function subagentsExtension(pi: ExtensionAPI) {
 			.then((runtime) => (shared.shuttingDown ? subagentResultText().runtimeProblem({ kind: "sessionEnded" }) : runtime))
 			.catch((error: unknown) => subagentResultText().runtimeProblem({ kind: "failed", osMessage: error instanceof Error ? error.message : String(error) }));
 
+	/**
+	 * Whether the built-in web-fetch agent stands in for web_fetch now
+	 * (lib/agents/web-fetch-agent.ts): the session model's tier decides, so it
+	 * follows a model switch. The web-fetch tool asks it to withdraw itself.
+	 * Nothing is offered before the session's tier is known.
+	 */
+	const webFetchOffered = (): boolean => {
+		let tier: ReturnType<typeof requestTier>;
+		try {
+			tier = requestTier();
+		} catch {
+			return false;
+		}
+		return webFetchAgentOffered({ featureOn: featureEnabled("web-fetch-agent"), defined: words.webFetchAgent !== undefined, agentTool: toolLive("Agent"), webFetchTool: toolLive("web_fetch"), tier });
+	};
+	pi.events.on(WEB_FETCH_AGENT_QUERY_CHANNEL, (data) => {
+		(data as WebFetchAgentQuery).offered = webFetchOffered();
+	});
+
 	// The agents a session can run, and their rows for the model (catalog.ts).
-	const { agentSources, loadAgents, catalogLines, describeAgents, childCatalog } = createAgentCatalog(pi);
+	const { agentSources, loadAgents, catalogLines, describeAgents, childCatalog } = createAgentCatalog(pi, { webFetchAgent: () => webFetchAgentDefinition(words), webFetchOffered });
 
 	const reconstructRuns = (ctx: ExtensionContext) => {
 		/** Loop-invariant; computed lazily so worktree-free histories pay nothing. */
@@ -290,7 +311,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 	};
 
 	// The three blocks message 1 carries (the model menu, the agent catalog, the tiny tier's steer) and the banner's status (capability-blocks.ts).
-	const { noticedModels, notifyModelOnce, resolveAutoDefault, emitModelStatus, emitAgentCatalog, emitDelegationSteer } = createCapabilityBlocks({ pi, shared, words, requestTier, usableModels, unusableModels, agentSources, describeAgents });
+	const { noticedModels, notifyModelOnce, resolveAutoDefault, emitModelStatus, emitAgentCatalog, emitDelegationSteer } = createCapabilityBlocks({ pi, shared, words, requestTier, usableModels, unusableModels, agentSources, describeAgents, webFetchOffered });
 
 	/** A run that is still working: a live child, or a resident with a turn pending. */
 	const stillRunning = (taskId: string): boolean => {
@@ -324,6 +345,8 @@ function subagentsExtension(pi: ExtensionAPI) {
 	});
 	pi.on("model_select", (event, ctx) => {
 		emitModelStatus(ctx, event.model);
+		// The web-fetch agent's row follows the new model's tier.
+		emitAgentCatalog(ctx);
 		emitDelegationSteer();
 	});
 	/**
