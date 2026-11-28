@@ -73,13 +73,15 @@ describe("a peer's address", () => {
 		for (const name of ["", "-alpha", "../alpha", "a/b", "a b", 'a"b', "a\nb", "x".repeat(65), 3]) expect(isPeerName(name)).toBe(false);
 	});
 
-	it("names a session after its folder and two digits of its id, with more while the name is taken", () => {
+	it("names a session after its folder and the last two digits of its id, with more while the name is taken", () => {
 		const taken = new Set<string>();
 		const pick = (folder: string, id: string) => sessionPeerName(folder, id, (name) => taken.has(name), () => "feedbeef");
-		expect(pick("pincer-agent", "3AF2c9d0-11")).toBe("pincer-agent-3a");
-		taken.add("pincer-agent-3a");
-		expect(pick("pincer-agent", "3af2c9d0-11")).toBe("pincer-agent-3af");
-		expect(pick("My Project (v2)!", "ab12")).toBe("My-Project-v2-ab");
+		expect(pick("pincer-agent", "01a22287-7154-7511-B046-ced2760858CA")).toBe("pincer-agent-ca");
+		taken.add("pincer-agent-ca");
+		expect(pick("pincer-agent", "01a22287-7154-7511-b046-ced2760858ca")).toBe("pincer-agent-8ca");
+		// Two time-ordered ids of the same moment differ in their tails, not their heads.
+		expect(pick("pincer-agent", "01a22287-7154-7511-b046-0000000000f3")).toBe("pincer-agent-f3");
+		expect(pick("My Project (v2)!", "ab12")).toBe("My-Project-v2-12");
 		expect(pick("…", "zz")).toBe("session-feedbeef");
 		expect(isPeerName(pick("x".repeat(200), "ab12"))).toBe(true);
 	});
@@ -168,9 +170,9 @@ describe("a sweep", () => {
 
 describe("registering", () => {
 	it("gives two sessions of one folder different names, and a clash to the smaller id", () => {
-		const first = registerSession(dir, { cwd: "/work/alpha", sessionId: "3a11", pid: 100 }, clock);
-		const second = registerSession(dir, { cwd: "/other/alpha", sessionId: "3a22", pid: 200 }, clock);
-		expect([first.name, second.name]).toEqual(["alpha-3a", "alpha-3a2"]);
+		const first = registerSession(dir, { cwd: "/work/alpha", sessionId: "aa3a", pid: 100 }, clock);
+		const second = registerSession(dir, { cwd: "/other/alpha", sessionId: "bb3a", pid: 200 }, clock);
+		expect([first.name, second.name]).toEqual(["alpha-3a", "alpha-b3a"]);
 		// Two records that took one name in the same instant: the lookup answers the smaller id.
 		const [low, high] = [newPeerId(), newPeerId()].sort();
 		writeRecord(dir, record({ id: high, name: "twin-00", pid: 100 }));

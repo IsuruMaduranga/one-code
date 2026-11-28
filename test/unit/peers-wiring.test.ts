@@ -60,7 +60,7 @@ async function mount(mode = "tui") {
 		mode,
 		hasUI: true,
 		modelRegistry: { getAvailable: () => [] },
-		sessionManager: { getSessionId: () => "a1b2", getSessionDir: () => join(root, "sessions"), getSessionFile: () => undefined, getBranch: () => [] },
+		sessionManager: { getSessionId: () => "01f0-b2a1", getSessionDir: () => join(root, "sessions"), getSessionFile: () => undefined, getBranch: () => [] },
 	});
 	await fake.fire("session_start", { reason: "startup" }, ctx);
 	const call = (name: string, params: unknown) => fake.tools.get(name)!.execute("call", params, undefined, undefined, ctx) as Promise<ToolResult>;

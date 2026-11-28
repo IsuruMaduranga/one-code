@@ -56,16 +56,19 @@ function nameStem(folder: string): string {
 }
 
 /**
- * A session's name: its folder's name, a hyphen, and the first two hex digits
- * of its session id, with more digits while `taken` says a live peer holds
- * the name. `fallbackDigits` supplies digits when the id runs out (or has
- * none): it must return fresh hex on each call.
+ * A session's name: its folder's name, a hyphen, and the last two hex digits
+ * of its session id, with more digits (leftwards) while `taken` says a live
+ * peer holds the name. The last digits, not the first: pi's session ids are
+ * time-ordered, so every id of the same years starts with the same digits
+ * and only the tail tells two sessions apart. `fallbackDigits` supplies
+ * digits when the id runs out (or has none): it must return fresh hex on
+ * each call.
  */
 export function sessionPeerName(folder: string, sessionId: string, taken: (name: string) => boolean, fallbackDigits: () => string): string {
 	const stem = nameStem(folder);
 	const digits = sessionId.toLowerCase().replace(/[^a-f0-9]/g, "");
 	for (let length = 2; length <= digits.length && length <= 16; length++) {
-		const name = `${stem}-${digits.slice(0, length)}`;
+		const name = `${stem}-${digits.slice(-length)}`;
 		if (!taken(name)) return name;
 	}
 	for (let attempt = 0; attempt < 32; attempt++) {
