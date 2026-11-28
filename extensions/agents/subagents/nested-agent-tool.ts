@@ -18,7 +18,7 @@ import { prepareAgentArguments } from "./agent-args.ts";
 import type { watchPermissionBridge } from "../../lib/agents/subagent-gate.ts";
 import { generateTaskId } from "../../lib/agents/task-registry.ts";
 import { OUTPUT_CAP } from "./outcome.ts";
-import { type AgentRunRecord, FORK_AGENT, resolveRunName, type RunRegistry } from "./runs.ts";
+import { type AgentRunRecord, FORK_AGENT, peerRunNameRefusal, resolveRunName, type RunRegistry } from "./runs.ts";
 import { formatStats } from "../../lib/agents/usage.ts";
 import type { SubagentsText } from "./text.ts";
 import { cronWords } from "../../lib/agents/cron-text.ts";
@@ -89,6 +89,8 @@ export function createNestedAgentTool(
 					return refuseCall({ kind: "nestedUnknownAgent", ...(agentName ? { name: agentName } : {}), catalog: catalogLines(agents) });
 				}
 				if (!task) return refuseCall({ kind: "taskRequired" });
+				const badName = peerRunNameRefusal(typeof p.name === "string" ? p.name : undefined);
+				if (badName) return refuseCall(badName);
 
 				const { name, note: renamedNote } = resolveRunName(registry, agentDef.name, typeof p.name === "string" ? p.name : undefined);
 				// Same parent-side model resolution as the main Agent tool, minus

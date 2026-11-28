@@ -50,6 +50,8 @@ export type SubagentRefusal =
 	| { kind: "unknownAgents"; names: string[]; catalog: string[] }
 	/** No task given. */
 	| { kind: "taskRequired" }
+	/** The requested run name starts with `peer:`, the prefix that addresses another session. */
+	| { kind: "peerRunName"; name: string }
 	/** A fork with a `model` or `thinking` override. */
 	| { kind: "forkOverrides" }
 	/** A fork in a session with no session file. */
@@ -217,6 +219,8 @@ export function refusalShownLine(refusal: SubagentRefusal): string | undefined {
 			return `Unknown agent: ${refusal.names.join(", ")}`;
 		case "taskRequired":
 			return "No task given";
+		case "peerRunName":
+			return `Agent not started: "${refusal.name}" is a peer address`;
 		case "forkOverrides":
 			return "A fork keeps the session's model and thinking";
 		case "forkNotPersisted":
@@ -270,6 +274,8 @@ function refused(refusal: SubagentRefusal, product: SubagentClauses): string {
 			return `${refusal.name ? `Unknown agent "${refusal.name}"` : "`subagent_type` is required"}. Available agents:\n${refusal.catalog.join("\n")}`;
 		case "unknownAgents":
 			return `Unknown agent(s): ${refusal.names.join(", ")}\n\nAvailable agents:\n${refusal.catalog.join("\n")}`;
+		case "peerRunName":
+			return `An agent cannot be named "${refusal.name}": a name that starts with peer: is the address of another session, so a message to it would go to a peer and never reach the agent. Pick a name without that prefix.`;
 		case "taskRequired":
 			return `\`task\` is required: a complete, self-contained instruction for the agent (${product.taskAliasNote}).`;
 		// Claude Code silently ignores `model` for forks; One Code fails loud.

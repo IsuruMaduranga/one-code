@@ -21,7 +21,7 @@ import {
 } from "../../lib/models/subagent-model.ts";
 import { generateTaskId } from "../../lib/agents/task-registry.ts";
 import { OUTPUT_CAP } from "./outcome.ts";
-import { type AgentRunRecord, FORK_AGENT, resolveRunName, type RunRegistry } from "./runs.ts";
+import { type AgentRunRecord, FORK_AGENT, peerRunNameRefusal, resolveRunName, type RunRegistry } from "./runs.ts";
 import { emptyUsage, formatStats } from "../../lib/agents/usage.ts";
 import { isGitRepo, keptWorktreeNote } from "../../lib/agents/agent-worktree.ts";
 import { oneShotNote, sessionOutlivesTurn } from "../../lib/notify/notifications.ts";
@@ -98,6 +98,9 @@ export function createAgentCall(
 			requestedType.toLowerCase() === FORK_AGENT
 				? FORK_AGENT
 				: (agents.find((a) => a.name.toLowerCase() === requestedType.toLowerCase())?.name ?? requestedType);
+
+		const badName = peerRunNameRefusal(params.name);
+		if (badName) return refuseCall(badName);
 
 		/** A requested name already used this session → the run gets a fresh one, and the result says so (M1). */
 		const renamed: string[] = [];

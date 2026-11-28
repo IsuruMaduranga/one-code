@@ -14,6 +14,7 @@ import peersExtension, { deliveredReplyIds, PEER_MESSAGE_TYPE } from "../../exte
 import { PeerSession, RUNAWAY_LIMIT } from "../../extensions/agents/peers/peer-session.ts";
 import { peerMessageLines } from "../../extensions/agents/peers/render.ts";
 import subagentsExtension from "../../extensions/agents/subagents/index.ts";
+import { peerRunNameRefusal } from "../../extensions/agents/subagents/runs.ts";
 import { childExtensionPaths } from "../../extensions/lib/agents/child-extensions.ts";
 import { subagentResultText } from "../../extensions/lib/agents/subagent-text.ts";
 import { DEFAULT_COALESCE_MS, NOTIFICATION_BATCH_KEY, NOTIFICATION_ID_KEY } from "../../extensions/lib/notify/notifications.ts";
@@ -243,6 +244,21 @@ describe("the agent tools", () => {
 		expect(await refused("peer:")).toBe(peerResultText().refused({ kind: "badName", to: "peer:" }));
 		// A name without the prefix is an agent of this session, never a peer.
 		expect(await refused("beta-b0")).toBe(subagentResultText().refused({ kind: "noRun", to: "beta-b0", known: [] }));
+	});
+
+	// SendMessage routes every `peer:` recipient to a peer, so an agent of that name could never be messaged.
+	it("Agent refuses a run name that is a peer address, with the fix named", async () => {
+		const h = await mount();
+		for (const name of ["peer:worker", "  peer:beta-b0 "]) {
+			const refused = await h.call("Agent", { subagent_type: "general-purpose", task: "Check the code", name });
+			expect(refused.isError).toBe(true);
+			expect(refused.content[0].text).toBe(subagentResultText().refused({ kind: "peerRunName", name: name.trim() }));
+			expect(refused.content[0].text).toContain("Pick a name without that prefix");
+		}
+		expect((await h.call("list_agents", {})).details.agents).toEqual([]);
+		expect(peerRunNameRefusal("worker")).toBeUndefined();
+		expect(peerRunNameRefusal("peers")).toBeUndefined();
+		expect(peerRunNameRefusal(undefined)).toBeUndefined();
 	});
 
 	it("say what peers are, in the profile's words after their own", async () => {

@@ -9,7 +9,8 @@
 
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { subagentResultText } from "../../lib/agents/subagent-text.ts";
+import { type SubagentRefusal, subagentResultText } from "../../lib/agents/subagent-text.ts";
+import { isPeerAddress } from "../../lib/peers/address.ts";
 
 /** The synthetic agent type of a run that clones the calling conversation. */
 export const FORK_AGENT = "fork";
@@ -69,6 +70,18 @@ export function nextRunName(existing: Iterable<string>, agent: string): string {
 export function freeRunName(existing: Iterable<string>, base: string): string {
 	const taken = new Set(existing);
 	return taken.has(base) ? firstFreeSuffixed(taken, base, 2) : base;
+}
+
+/**
+ * Why a requested run name cannot be used, or undefined when it can: a name
+ * that starts with `peer:` is another session's address, which SendMessage
+ * routes to that peer (lib/peers/address.ts), so an agent of that name could
+ * never be messaged. Checked before a name is resolved, by the main Agent
+ * tool and the nested one.
+ */
+export function peerRunNameRefusal(requested: string | undefined): SubagentRefusal | undefined {
+	const wanted = requested?.trim();
+	return isPeerAddress(wanted) ? { kind: "peerRunName", name: wanted } : undefined;
 }
 
 /**
