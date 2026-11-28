@@ -17,8 +17,9 @@
  */
 
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { writeTextAtomic } from "../core/atomic-write.ts";
 import { isPeerName } from "./address.ts";
 
 export const PEER_RECORD_VERSION = 1;
@@ -193,11 +194,9 @@ export function holdsName(dir: string, id: string, name: string, clock: Clock = 
 
 /** Write a record under a temporary name and rename it into place: a reader never sees half of one. */
 export function writeRecord(dir: string, record: PeerRecord): void {
+	// The registry folder is the user's alone; the atomic write would create it with the default mode.
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
-	const path = recordPath(dir, record.id);
-	const tmp = `${path}.tmp-${process.pid}-${randomBytes(4).toString("hex")}`;
-	writeFileSync(tmp, `${JSON.stringify(record)}\n`, { mode: 0o600 });
-	renameSync(tmp, path);
+	writeTextAtomic(recordPath(dir, record.id), `${JSON.stringify(record)}\n`, { mode: 0o600 });
 }
 
 /** Delete a record and its folder (its inbox and any mail in it). Missing files are fine. */
