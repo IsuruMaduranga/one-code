@@ -46,7 +46,7 @@ export interface ChildOutcome {
 	 * Set when the turn was cut short (a kill, a cancelled signal, the
 	 * wall-clock cap): only such a turn was stopped by a stop that marked it.
 	 * A turn that finished in the same tick as a stop is not, and keeps its
-	 * report (index.ts `stopThatEnded`).
+	 * report (stop-agents.ts `stopThatEnded`).
 	 */
 	aborted?: AbortReason;
 	/**

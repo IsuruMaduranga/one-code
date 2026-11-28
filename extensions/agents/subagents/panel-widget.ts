@@ -4,7 +4,7 @@
  * Background dialog). Mirrors agents/workflow/widget.ts: a component-overload
  * setWidget so rows can right-align against the real width, debounced
  * re-renders, and a 1s ticker to keep elapsed time moving. Also carries both
- * soft-focus states for the down-arrow flow (wired in index.ts): the FIRST ↓
+ * soft-focus states for the down-arrow flow (wired in view-host.ts): the FIRST ↓
  * lands on the shells chip when shells run, the next ↓ moves into the agent
  * rows.
  */
@@ -41,7 +41,7 @@ export class SubagentWidget {
 	shellChipFocused = false;
 	/**
 	 * The taskId whose transcript is open, or undefined when none is (set by
-	 * index.ts). Drives the strip's scroll hints AND pins that run in the strip
+	 * view-host.ts). Drives the strip's scroll hints AND pins that run in the strip
 	 * so a finished child never drops out from under an open viewer.
 	 */
 	private viewedId: string | undefined;
@@ -118,7 +118,7 @@ export class SubagentWidget {
 		this.render();
 	}
 
-	/** index.ts sets the open transcript's taskId (or undefined on close) so the
+	/** view-host.ts sets the open transcript's taskId (or undefined on close) so the
 	 * strip switches to scroll hints and pins that run visible. Also parks the
 	 * strip highlight on the viewed run while it is within the visible window, so
 	 * the ❯ tracks what is on screen (read-mode actions target the viewed run

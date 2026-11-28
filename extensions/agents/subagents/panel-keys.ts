@@ -1,7 +1,7 @@
 /**
  * Pure key decoding for the below-editor panel — Claude Code's agent-tree
  * keys: arrows select, Enter views the selected agent (or `main`), PageUp and
- * PageDown scroll an open view, `x` stops, esc hands focus back to the editor (index.ts owns what each does; an
+ * PageDown scroll an open view, `x` stops, esc hands focus back to the editor (view-host.ts owns what each does; an
  * open view stays open while the editor addresses its agent). Raw terminal
  * bytes in, intents out — no side effects, fully unit-testable. Keys are named
  * through `lib/ui/key-input.ts`, so the legacy, kitty and modifyOtherKeys

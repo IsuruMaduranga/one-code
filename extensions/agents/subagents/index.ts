@@ -14,6 +14,17 @@
  * into the conversation as a system notification), and SendMessage (reach a
  * running agent live, or resume a finished one with its context intact —
  * children persist their sessions per run to make that possible).
+ *
+ * This file is the wiring: the state every part shares, the runtime, the
+ * lifecycle handlers and the tool registrations. Each part is a module that
+ * exports one function taking what it needs: the catalog (catalog.ts), the
+ * blocks on message 1 (capability-blocks.ts), hand-backs (hand-back.ts),
+ * stops (stop-agents.ts), the agent view and the strip's keys (view-host.ts),
+ * a fork's inputs (fork-inputs.ts), running a child (run-launch.ts), the
+ * nested Agent tool (nested-agent-tool.ts), the Agent call (agent-tool.ts),
+ * SendMessage (send-message.ts) and the commands (agents-commands.ts,
+ * tasks-command.ts, model-command.ts). Where two parts call each other, the
+ * earlier one is handed a one-line function that calls the later one.
  */
 
 import { feature } from "../../lib/profile/feature.ts";
@@ -68,6 +79,7 @@ import { createNestedAgentTool } from "./nested-agent-tool.ts";
 import { createAgentCall } from "./agent-tool.ts";
 import { createSendMessage } from "./send-message.ts";
 import { createAgentsCommands } from "./agents-commands.ts";
+
 /** The `one-code:state` key of the models this account refused (lib/models/model-unusable.ts). */
 const REFUSED_MODELS_STATE = "subagents:refused-models";
 
@@ -246,6 +258,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 		getRuntime(ctx)
 			.then((runtime) => (shared.shuttingDown ? subagentResultText().runtimeProblem({ kind: "sessionEnded" }) : runtime))
 			.catch((error: unknown) => subagentResultText().runtimeProblem({ kind: "failed", osMessage: error instanceof Error ? error.message : String(error) }));
+
 	// The agents a session can run, and their rows for the model (catalog.ts).
 	const { agentSources, loadAgents, catalogLines, describeAgents, childCatalog } = createAgentCatalog(pi);
 
@@ -279,6 +292,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 			}
 		}
 	};
+
 	// The three blocks message 1 carries (the model menu, the agent catalog, the tiny tier's steer) and the banner's status (capability-blocks.ts).
 	const { noticedModels, notifyModelOnce, resolveAutoDefault, emitModelStatus, emitAgentCatalog, emitDelegationSteer } = createCapabilityBlocks({ pi, shared, words, requestTier, usableModels, unusableModels, agentSources, describeAgents });
 
@@ -405,6 +419,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 			);
 		});
 	}
+
 	// What a fork takes from this conversation, and the files that let it resume (fork-inputs.ts).
 	const { forkInputs, readForkPrompt, readForkRequest, forkResumeTools } = createForkInputs(pi);
 	// What a child may spawn itself: the nested Agent tool and its cron tools (nested-agent-tool.ts).
@@ -446,6 +461,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 	const describeAgent = (form: DescriptionForm, withheld: readonly string[]) => textForModel("subagents", withheld).agentDescription({ form, configDir: projectConfigDirName() });
 	const setAgentDescription = registerVariantTool<string>(pi, describeAgent("short", []), (description) => ({ ...agentTool, description }));
 	followDescriptionForm(pi, (form, _tier, withheld) => setAgentDescription(describeAgent(form, withheld)));
+
 	// SendMessage: reach a live agent or resume a finished one; what the user types while viewing an agent goes the same way (send-message.ts).
 	const { SendMessageParams, sendMessage } = createSendMessage({
 		pi, words, registry, residents, runningIds, liveRuns, liveHandles, mainCallFor, mainCallOf, registerTask, workCwd, runtimeOrError, panel,
@@ -470,6 +486,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 		execute: (toolCallId, params, signal, _onUpdate, ctx) => sendMessage(toolCallId, params, signal, ctx),
 	});
 	pi.registerTool(sendMessageTool);
+
 	// `/tasks`: the dialog of running shells and agents (tasks-command.ts).
 	const { openTasksDialog } = createTasksCommand({ pi, shellTasks, liveRuns, stopAgent, openView });
 	deferBaseTool(pi.events, "SendMessage", ["message", "agent", "resume", "continue", "teammate"]);

@@ -91,7 +91,7 @@ export interface AgentRunnerOptions {
 /**
  * Judge one `agent()` prompt as a delegation before the child starts — the
  * same `Agent` check the main conversation's spawns and a subagent's nested
- * spawns go through (matcher DELEGATION_TOOLS; agents/subagents/index.ts). The one
+ * spawns go through (matcher DELEGATION_TOOLS; agents/subagents/nested-agent-tool.ts). The one
  * `workflow` call was classified when the script was submitted, but every
  * prompt is computed inside the vm afterwards, often from an earlier agent's
  * output, and until 2026-09-05 none of them was judged
