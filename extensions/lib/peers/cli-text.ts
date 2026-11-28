@@ -5,6 +5,8 @@
  * profile: the command runs without a session.
  */
 
+import { homedir } from "node:os";
+import { tildify } from "../profile/paths.ts";
 import { peerAddress } from "./address.ts";
 import type { PeerSendFailure } from "./mailbox.ts";
 import type { CliRegisterFailure } from "./register.ts";
@@ -34,9 +36,10 @@ export function usage(command: CommandName): string {
 	].join("\n");
 }
 
-export function listRows(peers: readonly PeerRecord[]): string {
+/** One row per peer; a folder under `home` is shown from `~`. */
+export function listRows(peers: readonly PeerRecord[], home: string = homedir()): string {
 	if (peers.length === 0) return "No sessions are running.";
-	return peers.map((peer) => [peerAddress(peer.name), peer.kind === "cli" ? "command line" : "session", peer.holding ? "holding mail for its user" : peer.status, peer.cwd].join("  ")).join("\n");
+	return peers.map((peer) => [peerAddress(peer.name), peer.kind === "cli" ? "command line" : "session", peer.holding ? "holding mail for its user" : peer.status, tildify(peer.cwd, home)].join("  ")).join("\n");
 }
 
 export function sendFailure(failure: PeerSendFailure, command: CommandName): string {

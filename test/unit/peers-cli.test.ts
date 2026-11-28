@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EXIT, runPeersCli } from "../../extensions/agents/peers/cli.ts";
 import { PeerSession, RUNAWAY_LIMIT } from "../../extensions/agents/peers/peer-session.ts";
-import { cliText } from "../../extensions/lib/peers/cli-text.ts";
+import { cliText, listRows } from "../../extensions/lib/peers/cli-text.ts";
 import { type PeerMessage, sendPeerMessage, waitingCount } from "../../extensions/lib/peers/mailbox.ts";
 import { livePeers, readRecords } from "../../extensions/lib/peers/registry.ts";
 
@@ -56,6 +56,13 @@ describe("list, send and wait", () => {
 		a.stop();
 		await cli(["send", "alpha-a1", "hi", "--from", "claude"]);
 		expect((await cli(["list"])).out).toBe("peer:alpha-a1  session  idle  /work/alpha\npeer:claude  command line  idle  /caller\n");
+	});
+
+	it("shows a folder under the home folder from ~", () => {
+		const row = (cwd: string) => listRows([{ version: 1, id: "a".repeat(32), name: "alpha-a1", kind: "session", pid: 1, cwd, status: "idle", updatedAt: 0, ttlMs: 1 }], "/home/me");
+		expect(row("/home/me/code/alpha")).toBe("peer:alpha-a1  session  idle  ~/code/alpha");
+		expect(row("/home/me")).toBe("peer:alpha-a1  session  idle  ~");
+		expect(row("/srv/alpha")).toBe("peer:alpha-a1  session  idle  /srv/alpha");
 	});
 
 	it("sends under a label, and wait prints the reply that queued for the label", async () => {

@@ -6,7 +6,9 @@
  * command line's words are in cli-text.ts.
  */
 
+import { homedir } from "node:os";
 import { brand } from "../profile/brand.mjs";
+import { tildify } from "../profile/paths.ts";
 import type { LiveTools } from "../profile/live-tools.ts";
 import { forLive } from "../profile/live-words.ts";
 import { sanitizeDisplayText } from "../ui/terminal-text.ts";
@@ -98,7 +100,7 @@ const peerResultWords = (live: LiveTools) => {
 		list: ({ self, peers }: { self: string; peers: PeerRow[] }): string => {
 			const own = `This session is ${peerAddress(self)}: the address other sessions message it by.`;
 			if (peers.length === 0) return `${own}\n\nNo other peer is running.`;
-			const rows = peers.map((peer) => `  ${[peerAddress(peer.name), peer.kind === "cli" ? "command line" : "session", peer.holding ? "holding mail for its user" : peer.status, peer.cwd].join("  ·  ")}`);
+			const rows = peers.map((peer) => `  ${[peerAddress(peer.name), peer.kind === "cli" ? "command line" : "session", peer.holding ? "holding mail for its user" : peer.status, tildify(peer.cwd, homedir())].join("  ·  ")}`);
 			return `${own}\n\nPeers (${peers.length}):\n${rows.join("\n")}`;
 		},
 	};

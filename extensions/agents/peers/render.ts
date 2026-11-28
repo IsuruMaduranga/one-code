@@ -1,6 +1,6 @@
 /**
  * A peer message's transcript row: `› Message from @peer:<name>` with the
- * body one key away, the look of an agent's message. The opener, the guard
+ * body one key away (the same heading collapsed and expanded), the look of an agent's message. The opener, the guard
  * and the hints are for the model only and never drawn.
  */
 
@@ -17,7 +17,7 @@ export function peerMessageLines(text: string, expanded: boolean, hint: string |
 			return expanded ? { head: first, body: rest } : { head: `${first}${rest.length > 0 ? ` (+${rest.length} lines${hintSuffix(hint, "comma")})` : ""}`, body: [] };
 		}
 		const lines = frame.body.split("\n");
-		return expanded ? { head: `› Message from ${frame.from}`, body: lines } : { head: `› Message from @${frame.from} (+${lines.length} lines${hintSuffix(hint, "comma")})`, body: [] };
+		return expanded ? { head: `› Message from @${frame.from}`, body: lines } : { head: `› Message from @${frame.from} (+${lines.length} lines${hintSuffix(hint, "comma")})`, body: [] };
 	});
 }
 

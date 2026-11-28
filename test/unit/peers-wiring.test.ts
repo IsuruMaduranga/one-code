@@ -214,7 +214,9 @@ describe("the agent tools", () => {
 		];
 		expect(listed.content[0].text).toBe(`${subagentResultText().noAgents}\n\n${peerResultText().list({ self: "alpha-a1", peers: peers as never })}`);
 		expect(listed.content[0].text).toContain("This session is peer:alpha-a1");
-		expect(listed.content[0].text).toContain(`  peer:beta-b0  ·  session  ·  idle  ·  ${join(root, "beta")}`);
+		// A folder under the home folder is shown from `~`, one outside it whole.
+		expect(listed.content[0].text).toContain("  peer:beta-b0  ·  session  ·  idle  ·  ~/beta\n");
+		expect(listed.content[0].text).toContain("  peer:claude  ·  command line  ·  idle  ·  /caller");
 		expect(listed.details.peers).toEqual(peers);
 	});
 
@@ -452,8 +454,9 @@ describe("the frame", () => {
 			{ head: "› Message from @peer:claude (+1 lines, ctrl+o to expand)", body: [] },
 		]);
 		expect(peerMessageLines(wire, true, null)).toEqual([
-			{ head: "› Message from peer:beta-b0", body: ["first", "more"] },
-			{ head: "› Message from peer:claude", body: ["second"] },
+			// The same heading as the collapsed row, without its trailer.
+			{ head: "› Message from @peer:beta-b0", body: ["first", "more"] },
+			{ head: "› Message from @peer:claude", body: ["second"] },
 		]);
 	});
 });
