@@ -99,9 +99,8 @@ function toolSearchExtension(pi: ExtensionAPI) {
 	// of a bare "not found": the registry itself can't answer that, since
 	// removal is what makes the name stop being deferred (searchable/loadable).
 	// A re-defer (a model change bringing it back) clears the name from here.
-	const withheldNames = new Set<string>();
-	/** A withheld tool's own note for a call to it (`WithholdRequest.missText`), by name. */
-	const withheldMissTexts = new Map<string, string>();
+	// Each name maps to the tool's own note for a call to it (`WithholdRequest.missText`), when it sent one.
+	const withheld = new Map<string, string | undefined>();
 	let sessionStarted = false;
 	// After session_shutdown every pi.* call throws (the runner is invalidated,
 	// findings §8): an event that lands then must do nothing (LIFECYCLE-REVIEW L1).
@@ -126,7 +125,7 @@ function toolSearchExtension(pi: ExtensionAPI) {
 	 */
 	const refusedName = (name: string, model: typeof currentModel = currentModel) => name.length > maxToolNameLength(model?.api);
 	/** Withheld over WITHHOLD_CHANNEL, or refused by the current model's provider. */
-	const withdrawnName = (name: string) => withheldNames.has(name) || refusedName(name);
+	const withdrawnName = (name: string) => withheld.has(name) || refusedName(name);
 
 	/** Whether tool_search is registered; a `--tools` list without it turns deferral off (lib/request/deferred.ts). */
 	const deferring = () => deferralEnabled(pi.getAllTools());
@@ -279,10 +278,10 @@ function toolSearchExtension(pi: ExtensionAPI) {
 	// built-ins included (lib/profile/profile.ts). With the tools the model's
 	// provider refuses by name, they are the tools that are never active.
 	const profileDisabled = activeProfile().disabledTools;
-	const blockedName = (name: string) => withheldNames.has(name) || profileDisabled.has(name);
+	const blockedName = (name: string) => withheld.has(name) || profileDisabled.has(name);
 	const neverActive = (registered: ReadonlySet<string>, model: typeof currentModel) => {
 		const refused = [...registered].filter((name) => refusedName(name, model));
-		return profileDisabled.size === 0 && refused.length === 0 ? withheldNames : new Set([...withheldNames, ...profileDisabled, ...refused]);
+		return new Set([...withheld.keys(), ...profileDisabled, ...refused]);
 	};
 	/**
 	 * The active set `next` with the up-front tools the name limit withdrew on
@@ -307,7 +306,7 @@ function toolSearchExtension(pi: ExtensionAPI) {
 		if (!alive()) return;
 		const all = pi.getAllTools();
 		const registered = new Set(all.map((tool) => tool.name));
-		const adopted = profileDeferred.filter((name) => registered.has(name) && !deferredRegistry.has(name) && !withheldNames.has(name));
+		const adopted = profileDeferred.filter((name) => registered.has(name) && !deferredRegistry.has(name) && !withheld.has(name));
 		for (const name of adopted) deferredRegistry.add({ name });
 		if (adopted.length > 0 && sessionStarted) publishListing();
 		const branch = branchOf(owner);
@@ -394,10 +393,7 @@ function toolSearchExtension(pi: ExtensionAPI) {
 	pi.events.on(DEFER_CHANNEL, (data) => {
 		const request = data as DeferRequest;
 		// A withheld tool brought back is available again, deferred or not.
-		if (request?.name) {
-			withheldNames.delete(request.name);
-			withheldMissTexts.delete(request.name);
-		}
+		if (request?.name) withheld.delete(request.name);
 		// The profile's choice wins: a tool it turns off or keeps up front is never deferred.
 		const sw = request?.name ? toolSwitch(request.name) : undefined;
 		if (sw?.enabled === false) return;
@@ -423,8 +419,8 @@ function toolSearchExtension(pi: ExtensionAPI) {
 		// A tool the profile keeps up front was never in the registry; it is
 		// withheld all the same (the base's model gates still apply to it).
 		if (!name || (!deferredRegistry.remove(name) && toolSwitch(name)?.deferred !== false)) return;
-		withheldNames.add(name);
-		if (missText) withheldMissTexts.set(name, missText);
+		// A repeat withhold without a note keeps the note sent before.
+		withheld.set(name, missText || withheld.get(name));
 		if (!alive()) return;
 		reconcileNow();
 		publishListing();
@@ -492,7 +488,7 @@ function toolSearchExtension(pi: ExtensionAPI) {
 			// name it cannot load there either.
 			pi.events.emit(REMINDER_CHANNEL, {
 				key: `deferred-miss-${name}`,
-				text: withheldMissTexts.get(name) ?? withheldMissReminderText(name),
+				text: withheld.get(name) ?? withheldMissReminderText(name),
 			});
 		} else if (deferredRegistry.has(name) && deferring()) {
 			// Without tool_search there is nothing to steer a deferred-tool miss to.
