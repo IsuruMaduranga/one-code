@@ -14,6 +14,12 @@
  * server-side web fetch first (lib/request/anthropic-server-tools.ts); it falls back
  * to the local fetch and reader above, with a note, whenever it does not
  * answer from a successful fetch.
+ *
+ * Inside the `web-fetch` agent's own session the tool is loaded up front and
+ * returns the page itself instead, framed the way Claude Code frames it
+ * (frame.ts): no reader model, no server-side fetch, a long page's rest
+ * summarized by a side call. Fetching, extraction and the cache are the same
+ * in both modes.
  */
 
 import { sessionView } from "../../lib/agents/child-extensions.ts";
@@ -38,6 +44,9 @@ import { pageContent } from "./page-content.ts";
 import type { FetchAnswer, ReaderFailure, WebFetchText } from "./text.ts";
 import { webFetchResultText } from "./text.ts";
 import { nativeWebResultText } from "../../lib/request/native-web-text.ts";
+import { WEB_FETCH_AGENT } from "../../lib/agents/web-fetch-agent.ts";
+import { mediaType, pageFrame, statusReason, summaryInput } from "./frame.ts";
+import { isPreapprovedUrl } from "./preapproved.ts";
 
 const DEFAULT_MAX_CHARS = 30_000;
 const CACHE_TTL_MS = 15 * 60 * 1000;
@@ -73,6 +82,8 @@ interface CacheEntry {
 	noArticle?: boolean;
 	/** The response body's size and status, for the transcript row. */
 	received: Required<Received>;
+	/** The response's media type (frame.ts mediaType), which the web-fetch agent's frame names. */
+	mime: string;
 }
 
 /**
@@ -143,10 +154,53 @@ async function answerFromPage(
 	}
 }
 
+/**
+ * Inside the web-fetch agent, the side call that summarizes the rest of a
+ * long page for the call's `prompt` (frame.ts): the reader's model, cache key
+ * and shape, with the profile's summary prompt. Rejects when no summary comes
+ * back, so the frame says the rest was not read.
+ */
+async function summarizeRest(
+	words: WebFetchText,
+	ctx: ExtensionContext,
+	input: { rest: string; prompt?: string; preapproved: boolean },
+	signal: AbortSignal | undefined,
+	learnedReasoning: Map<string, ThinkingLevel>,
+	recordCall: (usage: unknown) => void,
+): Promise<string> {
+	const choice = pickReaderModel(ctx.modelRegistry.getAvailable(), ctx.model);
+	if (!choice) throw new Error("no model available to summarize the page");
+	const result = await runSideCall({
+		kind: "reader",
+		model: choice.model,
+		registry: ctx.modelRegistry,
+		sessionId: ctx.sessionManager.getSessionId(),
+		context: {
+			systemPrompt: words.overflow.system,
+			messages: [{ role: "user" as const, content: words.overflow.user({ ...summaryInput(input.rest), prompt: input.prompt, preapproved: input.preapproved }), timestamp: Date.now() }],
+		},
+		signal,
+		timeoutMs: READER_TIMEOUT_MS,
+		maxTokens: READER_MAX_TOKENS,
+		learnedReasoning,
+		onUsage: recordCall,
+	});
+	if (result.stopReason !== "stop" && result.stopReason !== "length") throw new Error(result.errorMessage ?? `the summary call stopped early (${result.stopReason})`);
+	const summary = result.content
+		.filter((block): block is { type: "text"; text: string } => block.type === "text")
+		.map((block) => block.text)
+		.join("\n")
+		.trim();
+	if (!summary) throw new Error("the summary call returned no text");
+	return summary;
+}
+
 function webFetchExtension(pi: ExtensionAPI) {
 	const view = sessionView(pi);
 	const text = view.text("webFetch");
 	const nativeWords = view.text("nativeWeb");
+	/** This session runs the web-fetch agent: the tool is up front and returns the page in its frame. */
+	const agentFrame = view.agent === WEB_FETCH_AGENT;
 	// Same 15-minute window Claude Code documents, so repeated reads of one page
 	// during a task don't re-download it.
 	const cache = new Map<string, CacheEntry>();
@@ -190,12 +244,14 @@ function webFetchExtension(pi: ExtensionAPI) {
 			}
 
 			if (!response.ok) {
-				throw new WebFetchFailure({ kind: "httpStatus", status: response.status, statusText: response.statusText });
+				const retryAfter = response.headers.get("retry-after") ?? undefined;
+				throw new WebFetchFailure({ kind: "httpStatus", status: response.status, statusText: response.statusText, ...(retryAfter ? { retryAfter } : {}) });
 			}
 
 			const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
 			const body = await readResponseText(response, controller.signal);
 			const received = { bytes: Buffer.byteLength(body), status: response.status, statusText: response.statusText };
+			const mime = mediaType(contentType);
 
 			let entry: CacheEntry;
 			if (contentType.includes("html")) {
@@ -206,11 +262,12 @@ function webFetchExtension(pi: ExtensionAPI) {
 					fetchedAt: Date.now(),
 					noArticle: extracted.fallback,
 					received,
+					mime,
 				};
 			} else if (contentType.includes("json")) {
-				entry = { markdown: `\`\`\`json\n${body.trim()}\n\`\`\``, fetchedAt: Date.now(), received };
+				entry = { markdown: `\`\`\`json\n${body.trim()}\n\`\`\``, fetchedAt: Date.now(), received, mime };
 			} else {
-				entry = { markdown: body.trim(), fetchedAt: Date.now(), received };
+				entry = { markdown: body.trim(), fetchedAt: Date.now(), received, mime };
 			}
 
 			cache.set(url, entry);
@@ -268,8 +325,9 @@ function webFetchExtension(pi: ExtensionAPI) {
 			// an answer from a successful fetch falls through to the local path,
 			// with a note saying why (lib/request/anthropic-server-tools.ts fetchOutcome).
 			// Without `prompt` the local path always answers: it pages with
-			// `offset`, which the server tool cannot.
-			if (params.prompt && !isPrivateOrLocalUrl(target)) {
+			// `offset`, which the server tool cannot. The web-fetch agent reads
+			// the page itself, so it never asks.
+			if (params.prompt && !agentFrame && !isPrivateOrLocalUrl(target)) {
 				const prompt = params.prompt;
 				const native = await tryNativeWeb(ctx, {
 					body: (model) => nativeFetchBody(nativeWords.fetch, { model, url: target, prompt }),
@@ -288,6 +346,26 @@ function webFetchExtension(pi: ExtensionAPI) {
 
 			try {
 				const entry = await load(target, signal);
+
+				// The web-fetch agent gets the page itself in its frame, `max_chars` aside: the frame keeps its own clip.
+				if (agentFrame) {
+					const preapproved = isPreapprovedUrl(target);
+					const facts = await pageFrame({
+						url: target,
+						status: entry.received.status,
+						mime: entry.mime,
+						content: [entry.title, entry.markdown].filter(Boolean).join("\n\n"),
+						offset: params.offset ?? 0,
+						preapproved,
+						signal,
+						summarize: (rest) =>
+							summarizeRest(text, ctx, { rest, prompt: params.prompt, preapproved }, signal, learnedReasoning, (usage) => recordUsage(pi, "reader", usage)),
+					});
+					return {
+						content: [{ type: "text", text: webFetchResultText(view.live).frame(facts) }],
+						details: { url: target, totalChars: facts.total, truncated: facts.cut !== undefined, path: "local", ...entry.received },
+					};
+				}
 
 				// Reader failures degrade to the raw page below — loudly, via
 				// readerFailure, never silently.
@@ -336,12 +414,22 @@ function webFetchExtension(pi: ExtensionAPI) {
 				// name alone. Unpack all three so the model sees what actually failed
 				// and what to try next.
 				if (error instanceof CrossHostRedirect) {
-					const redirect = webFetchResultText(view.live).redirect({ originalUrl: target, redirectUrl: error.redirectUrl, status: error.status, prompt: params.prompt });
+					const redirect = agentFrame
+						? webFetchResultText(view.live).agentRedirect({ originalUrl: target, redirectUrl: error.redirectUrl, status: error.status, reason: statusReason(error.status) })
+						: webFetchResultText(view.live).redirect({ originalUrl: target, redirectUrl: error.redirectUrl, status: error.status, prompt: params.prompt });
 					return { content: [{ type: "text", text: redirect }], details: { url: target, status: error.status, ...shownLine(`Redirected to ${error.redirectUrl} (${error.status})`) } };
 				}
 				const err = error as Error & { cause?: unknown };
 				const aborted = err.name === "AbortError" || err.name === "TimeoutError";
 				if (signal?.aborted) return cancelled();
+				// Inside the web-fetch agent an HTTP error status is an answer about the page, not a failed call.
+				if (agentFrame && error instanceof WebFetchFailure && error.failure.kind === "httpStatus") {
+					const { status, retryAfter } = error.failure;
+					return {
+						content: [{ type: "text", text: webFetchResultText(view.live).agentHttpStatus({ status, reason: statusReason(status), retryAfter }) }],
+						details: { url: target, status, statusText: statusReason(status), ...shownLine(`HTTP ${status} ${statusReason(status)}`) },
+					};
+				}
 				const failure =
 					error instanceof WebFetchFailure
 						? error.failure
@@ -354,7 +442,8 @@ function webFetchExtension(pi: ExtensionAPI) {
 	});
 	registerFormTool(pi, tool, text.description);
 
-	deferBaseTool(pi.events, "web_fetch", text.searchKeywords);
+	// The web-fetch agent's one tool is up front, as Claude Code declares it there.
+	if (!agentFrame) deferBaseTool(pi.events, "web_fetch", text.searchKeywords);
 }
 
 export default feature("web-fetch", webFetchExtension);

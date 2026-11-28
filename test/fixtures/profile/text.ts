@@ -119,6 +119,10 @@ export const webFetch: NonNullable<ProfileText["webFetch"]> = {
 		system: "[webFetch.reader.system]",
 		user: (p) => mark("webFetch.reader.user", p),
 	},
+	overflow: {
+		system: "[webFetch.overflow.system]",
+		user: (p) => mark("webFetch.overflow.user", p),
+	},
 };
 
 export const webSearch: NonNullable<ProfileText["webSearch"]> = {
