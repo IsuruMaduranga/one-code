@@ -2001,8 +2001,9 @@ export function decide(params: DecideInput): Decision {
 		return outsideWorkingDir();
 	}
 	// A message to another session leaves this one (`DecideInput.peerSend`): never
-	// the auto-allow below. Auto mode already sent it to the classifier above, as a delegation.
-	if (params.peerSend) return mode === "auto" ? { decision: "classify", cause: "mode" } : askOrDeny();
+	// the auto-allow below. Auto mode does not get here: a `SendMessage` is a
+	// delegation, which the line above already sent to the classifier.
+	if (params.peerSend) return askOrDeny();
 	if (isAutoAllowedTool(toolName, tool)) return { decision: "allow", cause: "tier" };
 	// Auto mode skips the classifier for an edit acceptEdits would allow, on a
 	// model that gets Claude Code's fast paths: anywhere in the working space,
