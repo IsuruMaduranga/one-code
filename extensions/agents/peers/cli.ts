@@ -29,6 +29,7 @@ import { fileURLToPath } from "node:url";
 import { whenAborted } from "../../lib/core/abort.ts";
 import { brand, productStateDir } from "../../lib/profile/brand.mjs";
 import { isPeerAddress, peerNameOf } from "../../lib/peers/address.ts";
+import { isAnswerTo, noAnswerComing } from "../../lib/peers/ask.ts";
 import { cliText, listRows, registerFailure, sendFailure, usage } from "../../lib/peers/cli-text.ts";
 import { claimMessages, isWaiting, type PeerMessage, PeerSendError, type SentMessage, sendPeerMessage, withdrawMessage } from "../../lib/peers/mailbox.ts";
 import { CliRegisterError, registerCli } from "../../lib/peers/register.ts";
@@ -260,7 +261,7 @@ async function ask({ options, flags, seconds, clock, fail, register, pause, keep
 		const answer = (): PeerMessage | undefined => {
 			let reply: PeerMessage | undefined;
 			for (const mail of claimMessages(dir, mine.id)) {
-				if (reply === undefined && mail.inReplyTo === replyId) reply = mail;
+				if (reply === undefined && isAnswerTo(mail, replyId)) reply = mail;
 				else writeError(`${cliText.otherMail(mail.from, mail.text)}\n`);
 			}
 			return reply;
@@ -280,9 +281,7 @@ async function ask({ options, flags, seconds, clock, fail, register, pause, keep
 			if (waiting && target.holding && withdrawMessage(dir, recipient.id, message.id)) return fail(cliText.holding(recipient.name), EXIT.holding);
 			if (!waiting) {
 				takenAt ??= clock.now();
-				// A record written after the question was taken lists it until the answer is out (peer-session.ts): not listed means no answer is coming.
-				// Only a session keeps that list; a command-line label that read the question answers when its caller does.
-				if (target.kind === "session" && target.updatedAt > takenAt && !target.answering?.includes(replyId)) {
+				if (noAnswerComing(target, replyId, takenAt)) {
 					const late = answer();
 					if (late) {
 						write(`${late.text}\n`);
