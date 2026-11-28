@@ -32,10 +32,26 @@ export const VALUE_FLAGS: ReadonlySet<string> = new Set([
 	"--prompt-template", "--theme",
 ]);
 
+/**
+ * `args` without `--agent-dir <dir>`. pi takes the pair out before its parser
+ * runs (pi 1.7.0, cli/agent-dir-arg.ts), whatever the next argument is, and
+ * leaves everything after `--` alone.
+ */
+export function withoutAgentDir(args: readonly string[]): readonly string[] {
+	const rest: string[] = [];
+	for (let i = 0; i < args.length; i++) {
+		if (args[i] === "--") return [...rest, ...args.slice(i)];
+		if (args[i] === "--agent-dir") i++;
+		else rest.push(args[i]);
+	}
+	return rest;
+}
+
 const toolList = (value: string) => value.split(",").map((s) => s.trim()).filter((name) => name.length > 0);
 
 /** The tool flags in `args` (the arguments after the command), as pi's `parseArgs` reads them: the last of each wins, nothing after `--` counts. */
-export function parseToolFlags(args: readonly string[]): ParsedToolFlags {
+export function parseToolFlags(launchArgs: readonly string[]): ParsedToolFlags {
+	const args = withoutAgentDir(launchArgs);
 	const flags: ParsedToolFlags = {};
 	for (let i = 0; i < args.length; i++) {
 		const arg = args[i];

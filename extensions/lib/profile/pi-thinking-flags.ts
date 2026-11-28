@@ -16,7 +16,7 @@
  * the parse against pi's own `parseArgs`.
  */
 
-import { VALUE_FLAGS } from "./pi-tool-flags.ts";
+import { VALUE_FLAGS, withoutAgentDir } from "./pi-tool-flags.ts";
 import { isThinkingLevelName } from "./thinking-defaults.ts";
 
 /** The thinking-related flags, as pi's `parseArgs` returns them. */
@@ -27,7 +27,8 @@ export interface ParsedThinkingFlags {
 }
 
 /** The thinking-related flags in `args` (the arguments after the command), as pi's `parseArgs` reads them: the last of each wins, nothing after `--` counts. */
-export function parseThinkingFlags(args: readonly string[]): ParsedThinkingFlags {
+export function parseThinkingFlags(launchArgs: readonly string[]): ParsedThinkingFlags {
+	const args = withoutAgentDir(launchArgs);
 	const flags: ParsedThinkingFlags = {};
 	for (let i = 0; i < args.length; i++) {
 		const arg = args[i];
