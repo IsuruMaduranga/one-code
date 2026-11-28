@@ -67,7 +67,7 @@ export function createInbox(dir: string, id: string): void {
 }
 
 export type PeerSendFailure =
-	/** No live peer has the name; `live` are the names that do exist. */
+	/** No live peer has the name; `live` are the names that do exist, the sender's own left out. */
 	| { kind: "notLive"; name: string; live: string[] }
 	| { kind: "tooLarge"; bytes: number; max: number }
 	| { kind: "empty" }
@@ -107,7 +107,7 @@ export function sendPeerMessage(dir: string, outgoing: OutgoingMessage, clock: C
 	const bytes = Buffer.byteLength(outgoing.text, "utf-8");
 	if (bytes > MAX_MESSAGE_BYTES) throw new PeerSendError({ kind: "tooLarge", bytes, max: MAX_MESSAGE_BYTES });
 	const recipient = findLivePeer(dir, outgoing.to, clock);
-	if (!recipient) throw new PeerSendError({ kind: "notLive", name: outgoing.to, live: liveNames(dir, clock) });
+	if (!recipient) throw new PeerSendError({ kind: "notLive", name: outgoing.to, live: liveNames(dir, clock, outgoing.from) });
 	const sentAt = clock.now();
 	const message: PeerMessage = {
 		version: PEER_MESSAGE_VERSION,
@@ -128,15 +128,15 @@ export function sendPeerMessage(dir: string, outgoing: OutgoingMessage, clock: C
 	} catch (error) {
 		rmSync(tmp, { force: true });
 		// The inbox went between the lookup and the write: the peer has just left.
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new PeerSendError({ kind: "notLive", name: outgoing.to, live: liveNames(dir, clock).filter((name) => name !== recipient.name) });
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new PeerSendError({ kind: "notLive", name: outgoing.to, live: liveNames(dir, clock, outgoing.from).filter((name) => name !== recipient.name) });
 		throw new PeerSendError({ kind: "writeFailed", name: recipient.name, osMessage: (error as Error).message });
 	}
 	return { message, recipient };
 }
 
-/** The names live peers hold, each once. */
-function liveNames(dir: string, clock: Clock): string[] {
-	return [...new Set(livePeers(dir, clock).map((record) => record.name))].sort();
+/** The names live peers hold, each once, without the sender's own: the names to try instead. */
+function liveNames(dir: string, clock: Clock, from: string): string[] {
+	return [...new Set(livePeers(dir, clock).map((record) => record.name))].filter((name) => name !== from).sort();
 }
 
 function safeReaddir(dir: string): string[] {
@@ -159,9 +159,14 @@ export function waitingCount(dir: string, id: string): number {
 	return waitingFiles(dir, id).length;
 }
 
+/** The file of a sent message that still waits unread in the recipient's inbox. */
+function waitingFile(dir: string, recipientId: string, messageId: string): string | undefined {
+	return MESSAGE_ID.test(messageId) ? waitingFiles(dir, recipientId).find((name) => name.endsWith(`-${messageId}.json`)) : undefined;
+}
+
 /** Whether a sent message still waits unread in the recipient's inbox. */
 export function isWaiting(dir: string, recipientId: string, messageId: string): boolean {
-	return MESSAGE_ID.test(messageId) && waitingFiles(dir, recipientId).some((name) => name.endsWith(`-${messageId}.json`));
+	return waitingFile(dir, recipientId, messageId) !== undefined;
 }
 
 function parseMessage(raw: string): PeerMessage | undefined {
@@ -188,19 +193,33 @@ function parseMessage(raw: string): PeerMessage | undefined {
 	};
 }
 
-/** Claim one waiting file: rename it, read it, delete it. Undefined when another reader took it, or it is no message. */
-function claimFile(inbox: string, name: string): PeerMessage | undefined {
-	const claimed = join(inbox, `.claim-${randomBytes(6).toString("hex")}-${name}`);
+/** A message file's message: undefined when it is too large to be one, unreadable, or no message of this version. */
+function readMessageFile(path: string): PeerMessage | undefined {
 	try {
-		renameSync(join(inbox, name), claimed);
+		if (statSync(path).size > MAX_FILE_BYTES) return undefined;
+		return parseMessage(readFileSync(path, "utf-8"));
 	} catch {
 		return undefined;
 	}
+}
+
+/** Take a waiting file by renaming it to a claim name; the claim's path, or undefined when another reader took it first. */
+function renameToClaim(inbox: string, name: string): string | undefined {
+	const claimed = join(inbox, `.claim-${randomBytes(6).toString("hex")}-${name}`);
 	try {
-		if (statSync(claimed).size > MAX_FILE_BYTES) return undefined;
-		return parseMessage(readFileSync(claimed, "utf-8"));
+		renameSync(join(inbox, name), claimed);
+		return claimed;
 	} catch {
 		return undefined;
+	}
+}
+
+/** Claim one waiting file: rename it, read it, delete it. Undefined when another reader took it, or it is no message. */
+function claimFile(inbox: string, name: string): PeerMessage | undefined {
+	const claimed = renameToClaim(inbox, name);
+	if (!claimed) return undefined;
+	try {
+		return readMessageFile(claimed);
 	} finally {
 		rmSync(claimed, { force: true });
 	}
@@ -225,31 +244,17 @@ export function claimMessages(dir: string, id: string): PeerMessage[] {
 /** Read the waiting messages without taking them (the sender and first line of held mail). */
 export function peekMessages(dir: string, id: string): PeerMessage[] {
 	const inbox = inboxDir(dir, id);
-	const messages: PeerMessage[] = [];
-	for (const name of waitingFiles(dir, id)) {
-		try {
-			if (statSync(join(inbox, name)).size > MAX_FILE_BYTES) continue;
-			const message = parseMessage(readFileSync(join(inbox, name), "utf-8"));
-			if (message) messages.push(message);
-		} catch {
-			// Claimed or removed meanwhile.
-		}
-	}
-	return messages;
+	// A file claimed or removed meanwhile reads as undefined.
+	return waitingFiles(dir, id)
+		.map((name) => readMessageFile(join(inbox, name)))
+		.filter((message): message is PeerMessage => message !== undefined);
 }
 
 /** Take back a message nobody has read yet. False when a reader already claimed it. */
 export function withdrawMessage(dir: string, recipientId: string, messageId: string): boolean {
-	if (!MESSAGE_ID.test(messageId)) return false;
-	const inbox = inboxDir(dir, recipientId);
-	const name = waitingFiles(dir, recipientId).find((file) => file.endsWith(`-${messageId}.json`));
-	if (!name) return false;
-	const claimed = join(inbox, `.claim-${randomBytes(6).toString("hex")}-${name}`);
-	try {
-		renameSync(join(inbox, name), claimed);
-	} catch {
-		return false;
-	}
+	const name = waitingFile(dir, recipientId, messageId);
+	const claimed = name ? renameToClaim(inboxDir(dir, recipientId), name) : undefined;
+	if (!claimed) return false;
 	rmSync(claimed, { force: true });
 	return true;
 }

@@ -174,8 +174,7 @@ export class PeerSession {
 			}
 			return { ok: true, recipient, answered: replyId !== undefined };
 		} catch (error) {
-			// The names to try instead never include this session's own.
-			if (error instanceof PeerSendError) return { ok: false, failure: error.failure.kind === "notLive" ? { ...error.failure, live: error.failure.live.filter((name) => name !== this.record.name) } : error.failure };
+			if (error instanceof PeerSendError) return { ok: false, failure: error.failure };
 			throw error;
 		}
 	}

@@ -29,7 +29,7 @@ import { fileURLToPath } from "node:url";
 import { brand, productStateDir } from "../../lib/profile/brand.mjs";
 import { isPeerAddress, peerNameOf } from "../../lib/peers/address.ts";
 import { cliText, listRows, registerFailure, sendFailure, usage } from "../../lib/peers/cli-text.ts";
-import { claimMessages, isWaiting, type PeerMessage, PeerSendError, sendPeerMessage, withdrawMessage } from "../../lib/peers/mailbox.ts";
+import { claimMessages, isWaiting, type PeerMessage, PeerSendError, type SentMessage, sendPeerMessage, withdrawMessage } from "../../lib/peers/mailbox.ts";
 import { CliRegisterError, registerCli } from "../../lib/peers/register.ts";
 import { type Clock, isLive, livePeers, type PeerRecord, peersDir, readRecord, removeRecord, SESSION_REFRESH_MS, systemClock, writeRecord } from "../../lib/peers/registry.ts";
 
@@ -143,12 +143,11 @@ export async function runPeersCli(args: readonly string[], options: PeersCliOpti
 		if (words.length === 0) return fail(`${verb} needs a peer and a text.\n\n${usage(command)}`);
 		return words.length === 1 && words[0] === "-" ? options.readInput() : words.join(" ");
 	};
-	const send = (own: PeerRecord, body: string, replyId?: string): { message: PeerMessage; recipient: PeerRecord } | number => {
+	const send = (own: PeerRecord, body: string, replyId?: string): SentMessage | number => {
 		try {
 			return sendPeerMessage(dir, { from: own.name, to: peerName(positional[0]), text: body, ...(replyId ? { replyId } : {}) }, clock);
 		} catch (error) {
-			// The names to try instead never include the caller's own record.
-			if (error instanceof PeerSendError) return fail(sendFailure(error.failure.kind === "notLive" ? { ...error.failure, live: error.failure.live.filter((name) => name !== own.name) } : error.failure, command));
+			if (error instanceof PeerSendError) return fail(sendFailure(error.failure, command));
 			throw error;
 		}
 	};
