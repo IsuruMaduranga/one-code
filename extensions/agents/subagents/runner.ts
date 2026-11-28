@@ -383,6 +383,7 @@ export class SubagentRuntime {
 			cwd: this.baseCwd,
 			agentDir: getAgentDir(),
 			systemPrompt,
+			agentName: fork ? undefined : spec.agent?.name,
 			neverGate: NEVER_GATE,
 			extraExtensionPaths: childExtensionPaths(),
 			// Every child hands back through SubagentHandback (deferred in a fork,

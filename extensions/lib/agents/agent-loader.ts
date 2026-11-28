@@ -73,6 +73,8 @@ export interface AgentLoaderOptions {
 	agentDir: string;
 	/** Per-agent system prompt (an agent's own prompt, or a fork's inherited one). */
 	systemPrompt?: string;
+	/** The named agent the session runs, which its extensions read (lib/agents/child-extensions.ts sessionView); none for a fork. */
+	agentName?: string;
 	/** Inline factories to attach alongside the permission gate (instructions, file-tracker, injected tools). */
 	extraFactories?: InlineExtension[];
 	/** CLI-style extension entrypoints to load (curated stateless tool providers). Loaded even under noExtensions. */
@@ -125,7 +127,7 @@ export async function buildAgentLoader(options: AgentLoaderOptions): Promise<Def
 		cwd: options.cwd,
 		agentDir: options.agentDir,
 		// A bus that tells the session's extensions they run in a child (lib/agents/child-extensions.ts sessionView).
-		eventBus: markChildBus(createEventBus()),
+		eventBus: markChildBus(createEventBus(), options.agentName),
 		noExtensions: true,
 		...(options.noContextFiles ? { noContextFiles: true } : {}),
 		extensionFactories: [

@@ -60,6 +60,16 @@ describe("a child session's tools", () => {
 		expect(view.text("toolSearch")).toBe(childText().toolSearch);
 	});
 
+	it("name the agent a child runs, and none in the main session or a child without one", () => {
+		expect(sessionView(createFakePi().pi as never).agent).toBeUndefined();
+		const plain = createFakePi();
+		markChildBus(plain.events as never);
+		expect(sessionView(plain.pi as never)).toMatchObject({ child: true, agent: undefined });
+		const named = createFakePi();
+		markChildBus(named.events as never, "web-fetch");
+		expect(sessionView(named.pi as never)).toMatchObject({ child: true, agent: "web-fetch" });
+	});
+
 	it("run the features a child loads an entry of, among those the profile turns on", () => {
 		const main = sessionView(createFakePi().pi as never);
 		const child = createFakePi();
