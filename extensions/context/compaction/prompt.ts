@@ -18,9 +18,9 @@ export const COMPACTION_MAX_TOKENS = 128_000;
  * run's analysis said "wrapped in `<analysis>` and `<summary>` tags", the
  * loose regex anchored on that mention, and the stored summary began with the
  * tail of the analysis. Greedy to the last closing tag, so an embedded example
- * cannot truncate the real block. A response without a well-formed block
- * (small models drift) is used whole minus any analysis — losing the whole
- * compaction over a formatting slip would hurt more than untidy text.
+ * cannot truncate the real block. A response without a block is undefined:
+ * stored whole, a small model's answer to the newest message replaced the
+ * conversation it should have summarized, so the hook asks once more instead.
  */
 export function extractSummary(text: string): string | undefined {
 	const lineAnchored = text.match(/^[ \t]*<summary>[ \t]*\n([\s\S]*)\n[ \t]*<\/summary>[ \t]*$/m);
@@ -28,7 +28,5 @@ export function extractSummary(text: string): string | undefined {
 	// Loose fallback, only after dropping analysis blocks so an inline mention
 	// there cannot become the anchor again.
 	const withoutAnalysis = text.replace(/<analysis>[\s\S]*?<\/analysis>/g, "");
-	const loose = withoutAnalysis.match(/<summary>([\s\S]*)<\/summary>/);
-	if (loose) return loose[1].trim() || undefined;
-	return withoutAnalysis.trim() || undefined;
+	return withoutAnalysis.match(/<summary>([\s\S]*)<\/summary>/)?.[1].trim() || undefined;
 }

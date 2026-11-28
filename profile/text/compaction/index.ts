@@ -119,15 +119,25 @@ When you are using compact - please focus on test output and code changes. Inclu
 REMINDER: Do NOT call any tools. Respond with plain text only — an <analysis> block followed by a <summary> block. Tool calls will be rejected and you will fail the task.`;
 
 /**
+ * Appended to the instruction when the first reply had no <summary> block,
+ * the usual slip of a small model that answers the newest message instead
+ * of summarizing it.
+ */
+export const COMPACTION_RETRY_NOTE = `
+
+For this reply only: write what the instructions above ask for, with the summary inside <summary></summary> tags. Every message before those instructions, the newest one included, is conversation to summarize: do not answer it, and do not do the work that it asks for. What it says on how to summarize still holds. This paragraph is about how to write this summary. The user did not write it.`;
+
+/**
  * The full text of the appended user message: one <system-reminder> holding
  * the trigger notice directly above the verbatim instruction, preceded by an
  * optional "## Compact Instructions" reminder (the included-context
  * affordance the instruction itself describes). A previous compaction's
  * summary is NOT injected here: the base reattaches it upstream as the
  * leading compactionSummary message, the exact shape the live context carries
- * it in.
+ * it in. A retry, after a reply with no <summary> block, appends
+ * COMPACTION_RETRY_NOTE to the instruction.
  */
-export function buildCompactionInstruction(options: { reason: CompactionReason; customInstructions?: string; keptTail?: KeptTail }): string {
+export function buildCompactionInstruction(options: { reason: CompactionReason; customInstructions?: string; keptTail?: KeptTail; retry?: boolean }): string {
 	const notice =
 		options.reason === "manual"
 			? "The user has triggered a /compact command to summarize this conversation to reduce token usage and reduce the context window."
@@ -137,7 +147,7 @@ export function buildCompactionInstruction(options: { reason: CompactionReason; 
 		parts.push(`<system-reminder>\n## Compact Instructions\n${options.customInstructions.trim()}\n</system-reminder>`);
 	}
 	const tail = options.keptTail && options.keptTail.count > 0 ? keptTailNote(options.keptTail) : "";
-	parts.push(`<system-reminder>\n${notice}${tail}\n${COMPACTION_INSTRUCTION}\n</system-reminder>`);
+	parts.push(`<system-reminder>\n${notice}${tail}\n${COMPACTION_INSTRUCTION}${options.retry ? COMPACTION_RETRY_NOTE : ""}\n</system-reminder>`);
 	return parts.join("\n\n");
 }
 

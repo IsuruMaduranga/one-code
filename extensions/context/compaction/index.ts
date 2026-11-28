@@ -62,6 +62,7 @@ import { looksLikeAnthropicRequest } from "../../lib/request/anthropic-payload.t
 import { forcedReasoningLevel } from "../../lib/models/model-policy.ts";
 import { captureRequest, extendPayload, LAST_REQUEST_CHANNEL, LastExchange, lastCovered, type RequestCapture, replayOutputCap } from "../../lib/side-calls/request-replay.ts";
 import { withoutSystemMessages } from "../../lib/side-calls/side-call.ts";
+import { cacheSideCallConversation, SIDE_CALL_CACHE_APIS } from "../../lib/side-calls/side-call-cache.ts";
 import { followCoveredMessages } from "./covered-messages.ts";
 import { LEDGER_SENT_CHANNEL, type LedgerSent } from "../../lib/request/ledger/plan.ts";
 import { claudeCodeCut, type CutEntry, doomedMessages, keepsMessages } from "./cut.ts";
@@ -206,15 +207,9 @@ function compactionExtension(pi: ExtensionAPI) {
 			const replayed = capture && event.reason !== "overflow" ? replayRequest(pi, capture, event, preparation, wire?.reply, model.api, words) : undefined;
 			const replay = replayed?.request;
 			const replaying = replay !== undefined && replayFits(event.reason, model, replay, maxTokens);
-			const request = replaying
-				? replay
-				: standaloneRequest(
-						model,
-						preparation,
-						words.instruction({ reason: event.reason, customInstructions: event.customInstructions }),
-						maxTokens,
-						words,
-					);
+			// The parameters of the instruction the request ends with; a retry rebuilds it with `retry` set.
+			const instructionParams = { reason: event.reason, customInstructions: event.customInstructions, keptTail: replaying ? replayed?.keptTail : undefined };
+			const request = replaying ? replay : standaloneRequest(model, preparation, words.instruction(instructionParams), maxTokens, words);
 			// A replay goes out as the session's own last request body with the
 			// reply and the instruction appended, so it reads the cache that request
 			// wrote: rebuilt from `request`, the tools array (tool-search reshapes it
@@ -222,7 +217,6 @@ function compactionExtension(pi: ExtensionAPI) {
 			// 0 read, 65k written). `request` still sizes the call (fit.ts), and
 			// pi-ai converts only the tail. No capture for this model, or too little
 			// room left under the captured cap: `request` as is.
-			const plan = replaying && wire ? wirePlan(wire, request, maxTokens) : undefined;
 
 			// When context-management (clear_thinking) is active for this session,
 			// the agent loop's cached message prefix has old thinking blocks cleared
@@ -241,64 +235,87 @@ function compactionExtension(pi: ExtensionAPI) {
 			const clearThinking = clearThinkingEnabled(knobValue("CLEAR_THINKING"), cmModel);
 			const headers = sessionRequestHeaders(cmModel);
 
-			// A replay sends the captured body (which already carries the
-			// clear_thinking edit) with the tail pi-ai just built appended.
-			// Otherwise the clear_thinking body edit, matching the session's
-			// requests (see the header note above), only on Anthropic requests
-			// that carry thinking, exactly as the context-management extension gates it.
-			let onPayload: ((payload: unknown) => unknown) | undefined;
-			if (plan) {
-				onPayload = (payload) => extendPayload(plan.capture, payload as Record<string, unknown>, plan.maxTokens);
-			} else if (clearThinking) {
-				onPayload = (payload) =>
-					looksLikeAnthropicRequest(payload) &&
-					clearThinkingApplies(payload as Record<string, unknown>, cmModel.compat?.forceAdaptiveThinking === true)
-						? withClearThinking(payload as Record<string, unknown>)
-						: payload;
-			}
-
+			// One timeout covers the first call and its retry.
 			const timeout = AbortSignal.timeout(COMPACTION_TIMEOUT_MS);
-			const callContext: Context = plan ? { systemPrompt: "", messages: plan.tail, tools: [] } : request;
-			const result = await completeThreadless(ctx.modelRegistry, model, callContext, {
-				headers,
-				signal: AbortSignal.any([event.signal, timeout]),
-				maxTokens: plan?.maxTokens ?? maxTokens,
-				// The session id is the prompt-cache key / routing affinity on the
-				// providers that use one (openai-codex prompt_cache_key, session
-				// headers). Without it the replayed prefix cannot hit the session's
-				// cache no matter how well the bytes match.
-				sessionId: ctx.sessionManager.getSessionId(),
-				// Reasoning config is part of the cache identity on the Responses
-				// API: with a byte-identical prefix, prompt_cache_key, tools, and
-				// system prompt, omitting `reasoning` on a reasoning-configured
-				// session still misses the cache entirely (measured: cacheRead 0).
-				// Mirror the session's own thinking level so the request matches
-				// the prefix the session cached. Unlike the auto-mode classifier —
-				// which may run a *different*, unvalidated model where reasoning
-				// fails closed — this is the session's own model, already proven to
-				// accept this level, and streamSimple clamps an unsupported level
-				// down rather than erroring, so mirroring never fails closed here.
-				// "off" carries no reasoning (matching what such a session sends) —
-				// unless the model cannot disable thinking, where an off-request
-				// would 400 (forcedReasoningLevel sends its lowest level instead).
-				reasoning: ctx.thinkingLevel === "off" ? forcedReasoningLevel(model) : ctx.thinkingLevel,
-				onPayload,
-			});
-
+			/** One summarizer call. A retry differs from the first call only in its last message, so it reads the same cache. */
+			const summarize = (call: Context) => {
+				const plan = replaying && wire ? wirePlan(wire, call, maxTokens) : undefined;
+				// A replay sends the captured body (which already carries the
+				// clear_thinking edit) with the tail pi-ai just built appended.
+				// Otherwise the cache marker moves off the instruction onto the
+				// conversation before it, so a retry (a different instruction) reads
+				// what the first call wrote; and the clear_thinking body edit,
+				// matching the session's requests (see the header note above), only
+				// on Anthropic requests that carry thinking, exactly as the
+				// context-management extension gates it.
+				let onPayload: ((payload: unknown) => unknown) | undefined;
+				if (plan) {
+					onPayload = (payload) => extendPayload(plan.capture, payload as Record<string, unknown>, plan.maxTokens);
+				} else {
+					onPayload = (payload) => {
+						if (SIDE_CALL_CACHE_APIS.has(model.api)) cacheSideCallConversation(payload);
+						return clearThinking &&
+							looksLikeAnthropicRequest(payload) &&
+							clearThinkingApplies(payload as Record<string, unknown>, cmModel.compat?.forceAdaptiveThinking === true)
+							? withClearThinking(payload as Record<string, unknown>)
+							: payload;
+					};
+				}
+				const callContext: Context = plan ? { systemPrompt: "", messages: plan.tail, tools: [] } : call;
+				return completeThreadless(ctx.modelRegistry, model, callContext, {
+					headers,
+					signal: AbortSignal.any([event.signal, timeout]),
+					maxTokens: plan?.maxTokens ?? maxTokens,
+					// The session id is the prompt-cache key / routing affinity on the
+					// providers that use one (openai-codex prompt_cache_key, session
+					// headers). Without it the replayed prefix cannot hit the session's
+					// cache no matter how well the bytes match.
+					sessionId: ctx.sessionManager.getSessionId(),
+					// Reasoning config is part of the cache identity on the Responses
+					// API: with a byte-identical prefix, prompt_cache_key, tools, and
+					// system prompt, omitting `reasoning` on a reasoning-configured
+					// session still misses the cache entirely (measured: cacheRead 0).
+					// Mirror the session's own thinking level so the request matches
+					// the prefix the session cached. Unlike the auto-mode classifier —
+					// which may run a *different*, unvalidated model where reasoning
+					// fails closed — this is the session's own model, already proven to
+					// accept this level, and streamSimple clamps an unsupported level
+					// down rather than erroring, so mirroring never fails closed here.
+					// "off" carries no reasoning (matching what such a session sends) —
+					// unless the model cannot disable thinking, where an off-request
+					// would 400 (forcedReasoningLevel sends its lowest level instead).
+					reasoning: ctx.thinkingLevel === "off" ? forcedReasoningLevel(model) : ctx.thinkingLevel,
+					onPayload,
+				});
+			};
 			// A failed or capped stream can carry partial text. Never replace the
 			// conversation with that incomplete checkpoint; let pi retry its summary.
-			if (result.stopReason === "error" || result.stopReason === "aborted" || result.stopReason === "length") {
-				if (event.signal.aborted) return undefined;
-				// A credential refusal carries its cause (completeThreadless).
-				return fallBack(result.credentialError ? { kind: "credentials", detail: result.credentialError } : replyFallback(result, COMPACTION_TIMEOUT_MS));
-			}
+			const stopped = (r: Awaited<ReturnType<typeof summarize>>) => r.stopReason === "error" || r.stopReason === "aborted" || r.stopReason === "length";
+			// A credential refusal carries its cause (completeThreadless).
+			const stoppedFallback = (r: Awaited<ReturnType<typeof summarize>>) =>
+				event.signal.aborted ? undefined : fallBack(r.credentialError ? { kind: "credentials", detail: r.credentialError } : replyFallback(r, COMPACTION_TIMEOUT_MS));
+			const summaryOf = (r: Awaited<ReturnType<typeof summarize>>) =>
+				extractSummary(
+					r.content
+						.filter((block): block is { type: "text"; text: string } => block.type === "text")
+						.map((block) => block.text)
+						.join("\n"),
+				);
 
-			const text = result.content
-				.filter((block): block is { type: "text"; text: string } => block.type === "text")
-				.map((block) => block.text)
-				.join("\n");
-			const summary = extractSummary(text);
-			if (!summary) return fallBack({ kind: "noSummary" });
+			let result = await summarize(request);
+			if (stopped(result)) return stoppedFallback(result);
+			let summary = summaryOf(result);
+			if (!summary) {
+				// No <summary> block: a small model can answer the newest message
+				// instead of summarizing. Ask once more, with the instruction saying
+				// that message is conversation to summarize; a second miss leaves
+				// the compaction to pi.
+				const retryInstruction = instructionMessage(words.instruction({ ...instructionParams, retry: true }));
+				result = await summarize({ ...request, messages: [...request.messages.slice(0, -1), retryInstruction] });
+				if (stopped(result)) return stoppedFallback(result);
+				summary = summaryOf(result);
+				if (!summary) return fallBack({ kind: "noSummary" });
+			}
 
 			// The summarizer saw the kept tail only when the replay sent it; the standalone request never does.
 			const sawKept = replaying && (replayed?.keptTail?.count ?? 0) > 0 ? "seen" : "unseen";

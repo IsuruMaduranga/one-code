@@ -56,8 +56,30 @@ describe("compaction summarizer failures", () => {
 		const { fake, ctx, event } = setup();
 		complete.mockRejectedValueOnce(new Error("Connection closed"));
 		expect(await fake.fireOne("session_before_compact", event, ctx)).toBeUndefined();
-		complete.mockResolvedValueOnce(response("stop", "<analysis>Thinking</analysis><summary> </summary>") as never);
+		const empty = response("stop", "<analysis>Thinking</analysis><summary> </summary>");
+		complete.mockResolvedValueOnce(empty as never).mockResolvedValueOnce(empty as never);
 		expect(await fake.fireOne("session_before_compact", event, ctx)).toBeUndefined();
+	});
+
+	it("asks once more when the reply has no summary block, and stores the second reply's summary", async () => {
+		const { fake, ctx, event } = setup();
+		complete.mockResolvedValueOnce(response("stop", "The answer to your question is 42.") as never);
+		const result = await fake.fireOne<{ compaction: { summary: string } }>("session_before_compact", event, ctx);
+		expect(complete).toHaveBeenCalledTimes(2);
+		expect(result?.compaction.summary).toContain("Preserved context.");
+		expect(result?.compaction.summary).not.toContain("42");
+		const [first, retry] = complete.mock.calls.map((call) => JSON.stringify(call[1]));
+		const retried = (body: string) => body.includes('\\"retry\\":true') || body.includes("For this reply only");
+		expect(retried(first)).toBe(false);
+		expect(retried(retry)).toBe(true);
+	});
+
+	it("leaves the compaction to pi when the retry has no summary block either", async () => {
+		const { fake, ctx, event } = setup();
+		const answer = response("stop", "The answer to your question is 42.");
+		complete.mockResolvedValueOnce(answer as never).mockResolvedValueOnce(answer as never);
+		expect(await fake.fireOne("session_before_compact", event, ctx)).toBeUndefined();
+		expect(complete).toHaveBeenCalledTimes(2);
 	});
 
 	it("keeps a successful summary and manual instructions", async () => {

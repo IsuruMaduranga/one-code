@@ -8,7 +8,7 @@
  * test/unit/compaction-text-wording.test.ts.
  */
 import { describe, expect, it } from "vitest";
-import { buildCompactionInstruction, COMPACTION_INSTRUCTION, continuationSummary, keptTailNote } from "../text/compaction/index.ts";
+import { buildCompactionInstruction, COMPACTION_INSTRUCTION, COMPACTION_RETRY_NOTE, continuationSummary, keptTailNote } from "../text/compaction/index.ts";
 
 describe("One Code's compaction text", () => {
 	it("names each kind of first kept message", () => {
@@ -56,6 +56,14 @@ describe("COMPACTION_INSTRUCTION", () => {
 });
 
 describe("buildCompactionInstruction", () => {
+	it("appends the retry note right after the instruction, inside the same reminder, only on a retry", () => {
+		const first = buildCompactionInstruction({ reason: "overflow" });
+		const retry = buildCompactionInstruction({ reason: "overflow", retry: true });
+		expect(first).not.toContain("For this reply only");
+		expect(retry).toBe(first.replace(`${COMPACTION_INSTRUCTION}\n</system-reminder>`, `${COMPACTION_INSTRUCTION}${COMPACTION_RETRY_NOTE}\n</system-reminder>`));
+		expect(COMPACTION_RETRY_NOTE).toContain("the newest one included, is conversation to summarize: do not answer it");
+	});
+
 	it("holds the trigger notice and the instruction in one system-reminder", () => {
 		const manual = buildCompactionInstruction({ reason: "manual" });
 		expect(manual).toBe(

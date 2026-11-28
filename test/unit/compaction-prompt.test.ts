@@ -32,9 +32,9 @@ describe("extractSummary", () => {
 		expect(extractSummary(reply)).toBe("1. Primary Request: build x");
 	});
 
-	it("uses an untagged reply whole rather than losing the compaction to a formatting slip", () => {
-		expect(extractSummary("<analysis>x</analysis>\nplain summary text")).toBe("plain summary text");
-		expect(extractSummary("just text")).toBe("just text");
+	it("reports an untagged reply as undefined, so the hook asks once more instead of storing an answer", () => {
+		expect(extractSummary("<analysis>x</analysis>\nplain summary text")).toBeUndefined();
+		expect(extractSummary("The marker in f2.txt is MARKER-B.")).toBeUndefined();
 	});
 
 	it("reports nothing usable as undefined", () => {
