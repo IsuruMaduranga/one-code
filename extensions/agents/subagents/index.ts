@@ -19,10 +19,8 @@
 import { feature } from "../../lib/profile/feature.ts";
 import { CHILD_WROTE_CHANNEL, type ChildWrote } from "../../lib/agents/child-writes.ts";
 import { existsSync } from "node:fs";
-import { type AgentToolResult, defineTool, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { type Static, Type } from "typebox";
-import { SUBAGENT_ACTIONS_CHANNEL, type SubagentActionsPayload } from "../../lib/rules/auto-mode-actions.ts";
-import { modelSpec } from "../../lib/models/model-policy.ts";
+import { defineTool, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 import { MODEL_UNUSABLE_CHANNEL, type ModelUnusableEvent, withoutUnusable } from "../../lib/models/model-unusable.ts";
 
 import { deferBaseTool, queryDeferred } from "../../lib/request/deferred.ts";
@@ -36,26 +34,21 @@ import { runningAfterCompactionReminder } from "./running-after-compaction.ts";
 import { watchPermissionBridge } from "../../lib/agents/subagent-gate.ts";
 import { watchHookBridge } from "../../lib/agents/hook-bridge.ts";
 import { REMINDER_CHANNEL } from "../../lib/request/reminders.ts";
-import { type BackgroundTask, generateTaskId, TASK_REGISTER_CHANNEL } from "../../lib/agents/task-registry.ts";
+import { type BackgroundTask, TASK_REGISTER_CHANNEL } from "../../lib/agents/task-registry.ts";
 import { SESSION_WORK_CHANNEL, sessionBackgroundTask, type SessionWorkQuery } from "../../lib/notify/session-work.ts";
-import { OUTPUT_CAP } from "./outcome.ts";
-import { type AgentRunRecord, FORK_AGENT, RunRegistry } from "./runs.ts";
+import { type AgentRunRecord, RunRegistry } from "./runs.ts";
 import { SubagentRuntime } from "./runner.ts";
 import { agentResultDisplay, sendMessageResultDisplay } from "./result-display.ts";
-import { formatStats } from "../../lib/agents/usage.ts";
 import { subagentWords } from "./words.ts";
 import { textForModel } from "../../lib/agents/child-extensions.ts";
 import { findProjectRoot } from "../../lib/context/git.ts";
 import { followEnteredWorktree, registerWorktreeIsolation } from "../../lib/agents/worktree-isolation.ts";
 import { sessionWorkCwd } from "../../lib/agents/worktree-channel.ts";
-import { handBackWarning, oneShotNote, sessionOutlivesTurn } from "../../lib/notify/notifications.ts";
 import { sanitizeDisplayText } from "../../lib/ui/terminal-text.ts";
 import { ClickToggles, clickToExpand, elbowIndent, rowRenderers, shownLine, toolRenderers, withResultDisplay, customMessageText, expandHintFor, liveUiCtx, notificationComponent } from "../../lib/ui/tui-render.ts";
 import { LiveRunRegistry } from "./live-runs.ts";
-import { awaitHandBackReview } from "./hand-back-review.ts";
 import { SubagentWidget } from "./panel-widget.ts";
 import { PERMISSION_STATUS_CHANNEL, type PermissionStatus } from "../../lib/rules/modes.ts";
-import { userMessageForAgent } from "../../lib/agents/agent-view.ts";
 import { trackShellTasks } from "../../lib/shell-run/shell-tasks.ts";
 import { registerLocalCommand } from "../../lib/ui/local-command.ts";
 import { readStringsState, recordState } from "../../lib/request/ledger/state.ts";
@@ -74,6 +67,7 @@ import { createTasksCommand } from "./tasks-command.ts";
 import { createRunLaunch } from "./run-launch.ts";
 import { createNestedAgentTool } from "./nested-agent-tool.ts";
 import { createAgentCall } from "./agent-tool.ts";
+import { createSendMessage } from "./send-message.ts";
 /** The `one-code:state` key of the models this account refused (lib/models/model-unusable.ts). */
 const REFUSED_MODELS_STATE = "subagents:refused-models";
 
@@ -452,321 +446,11 @@ function subagentsExtension(pi: ExtensionAPI) {
 	const describeAgent = (form: DescriptionForm, withheld: readonly string[]) => textForModel("subagents", withheld).agentDescription({ form, configDir: projectConfigDirName() });
 	const setAgentDescription = registerVariantTool<string>(pi, describeAgent("short", []), (description) => ({ ...agentTool, description }));
 	followDescriptionForm(pi, (form, _tier, withheld) => setAgentDescription(describeAgent(form, withheld)));
-
-	const SendMessageParams = Type.Object({
-		to: Type.String({ description: words.sendMessageParams.to }),
-		message: Type.String({ description: words.sendMessageParams.message }),
-		summary: Type.Optional(Type.String({ description: words.sendMessageParams.summary })),
+	// SendMessage: reach a live agent or resume a finished one; what the user types while viewing an agent goes the same way (send-message.ts).
+	const { SendMessageParams, sendMessage } = createSendMessage({
+		pi, words, registry, residents, runningIds, liveRuns, liveHandles, mainCallFor, mainCallOf, registerTask, workCwd, runtimeOrError, panel,
+		loadAgents, readForkPrompt, readForkRequest, forkResumeTools, bounded, notifyAgentMessage, outputLogPath, notifyHandBack, stopThatEnded, stopAgent, viewOpen, trackLiveRun, spawnToolsFor,
 	});
-
-	/**
-	 * SendMessage's body, typed on the plain extension context: the agent view
-	 * also sends from an input handler, which has no tool context (pi 0.99's
-	 * `ExtensionToolContext` adds nested tool calls this never makes).
-	 */
-	const sendMessage = async (toolCallId: string, params: Static<typeof SendMessageParams>, signal: AbortSignal | undefined, ctx: ExtensionContext): Promise<AgentToolResult<unknown>> => {
-		if (params.to === "main") {
-			// The main conversation's SendMessage only addresses spawned agents; the
-			// "main" recipient exists only on a subagent's own injected SendMessage.
-			return {
-				content: [{ type: "text", text: subagentResultText().refused({ kind: "mainIsNotRecipient" }) }],
-				details: {},
-				isError: true,
-			};
-		}
-
-		const record = registry.resolve(params.to);
-		if (!record) {
-			// Recorded runs only: a name reserved by a spawn that then failed validation is not addressable.
-			const known = registry.list().map((run) => run.name);
-			return {
-				content: [
-					{
-						type: "text",
-						text: subagentResultText().refused({ kind: "noRun", to: params.to, known }),
-					},
-				],
-				details: {},
-				isError: true,
-			};
-		}
-		// Resident background agent: reach its in-process session live.
-		const resident = residents.get(record.taskId);
-		if (resident && !resident.handle.exited()) {
-			// This call now starts (or joins) the agent's turn.
-			mainCallFor.set(record.taskId, toolCallId);
-			if (resident.handle.busy()) {
-				let delivery: "started" | "steered";
-				try {
-					delivery = await resident.handle.send(params.message);
-				} catch (error) {
-					return {
-						content: [{ type: "text", text: subagentResultText().refused({ kind: "deliveryFailed", name: record.name, osMessage: (error as Error).message }) }],
-						details: {},
-						isError: true,
-					};
-				}
-				if (delivery === "steered") {
-					return {
-						content: [
-							{
-								type: "text",
-								text: subagentResultText().steered({ name: record.name }),
-							},
-						],
-						details: { agentRuns: [record], steered: true, pending: true },
-					};
-				}
-				// The turn had just ended (settle window): the message rides the next
-				// turn, whose reply nobody has claimed yet — announce it as an update.
-				return {
-					content: [
-						{
-							type: "text",
-							text: subagentResultText().nextTurn({ name: record.name }),
-						},
-					],
-					details: { agentRuns: [record], pending: true },
-				};
-			}
-
-			const taskId = generateTaskId();
-			let finish!: () => void;
-			const finished = new Promise<void>((resolve) => {
-				finish = resolve;
-			});
-			// This task is ONE turn of the resident agent. Its output must be that
-			// turn's reply — the same text the reply notification carries — not the
-			// resident's whole multi-turn transcript, or task_output and the
-			// notification disagree (superset), which weak models conflate.
-			let replyOutput = "";
-			const task: BackgroundTask = {
-				id: taskId,
-				kind: "subagent",
-				ownUI: true, // rendered live by the subagents panel's agent strip
-				description: `message to ${record.name}${params.summary ? `: ${params.summary}` : ""}`,
-				status: "running",
-				startedAt: Date.now(),
-				output: () => replyOutput || resident.handle.snapshot().text,
-				stop: () => stopAgent(record.taskId, resident.handle),
-				resident: () => !resident.handle.exited(),
-				finished,
-			};
-			resident.turnHandlers.push((outcome, review, stopped) => {
-				task.status = stopped ? "stopped" : outcome.failed ? "failed" : "completed";
-				task.finishedAt = Date.now();
-				task.reviewWarning = review ? handBackWarning(review) : undefined;
-				replyOutput = outcome.output;
-				finish();
-				// `<task-id>` is this message's task (what task_output resolves); `from=`
-				// stays the agent's id, the address a further SendMessage uses. The
-				// tracker's tokens and tool uses span the resident's life, so the
-				// duration does too.
-				notifyHandBack({
-					from: record.taskId,
-					taskId,
-					name: record.name,
-					toolUseId: toolCallId,
-					outputFile: outputLogPath(record),
-					outcome,
-					stopped,
-					startedAt: resident.startedAt,
-					report: bounded(outcome.output, `${taskId}-reply`, OUTPUT_CAP),
-					review,
-				});
-			});
-			resident.turnTask = task;
-			registerTask(task);
-			void resident.handle.send(params.message);
-			return {
-				content: [
-					{
-						type: "text",
-						text: subagentResultText().sentToResident({ name: record.name, taskId }),
-					},
-				],
-				details: { agentRuns: [record], taskId, pending: true },
-			};
-		}
-
-		if (runningIds.has(record.taskId)) {
-			return {
-				content: [
-					{ type: "text", text: subagentResultText().refused({ kind: "stillRunning", name: record.name }) },
-				],
-				details: {},
-				isError: true,
-			};
-		}
-		const sessionFile = registry.sessionFileFor(record);
-		// A fork has no agent definition: its identity is the parent's prompt at
-		// spawn time, persisted beside its session. Without it a resume would run
-		// on pi's stock prompt and default tools — refuse instead (review S6).
-		const forkPrompt = record.agent === FORK_AGENT ? readForkPrompt(record) : undefined;
-		if (record.agent === FORK_AGENT && forkPrompt === undefined) {
-			return {
-				content: [
-					{
-						type: "text",
-						text: subagentResultText().refused({ kind: "forkNotResumable", name: record.name }),
-					},
-				],
-				details: {},
-				isError: true,
-			};
-		}
-		if (!sessionFile) {
-			return {
-				content: [
-					{ type: "text", text: subagentResultText().refused({ kind: "noSession", name: record.name }) },
-				],
-				details: {},
-				isError: true,
-			};
-		}
-
-		// A worktree run whose agent left no changes had its worktree removed at
-		// exit, but the record (persisted in the tool result) still points there.
-		// Resume in the parent cwd instead of a deleted directory, say so in the
-		// reply, and fix the record so later messages don't repeat the note (M2).
-		let relocationNote = "";
-		if (!existsSync(record.cwd)) {
-			const cwd = workCwd(ctx);
-			relocationNote = `${subagentResultText().relocated({ name: record.name, cwd: record.cwd, worktreeRemoved: Boolean(record.worktree), ranIn: cwd })}\n\n`;
-			record.cwd = cwd;
-			record.worktree = undefined;
-		}
-
-		// Before the run is marked running (L8, as in executeRun).
-		const runtime = await runtimeOrError(ctx);
-		if (typeof runtime === "string") {
-			return { content: [{ type: "text", text: subagentResultText().refused({ kind: "couldNotResume", name: record.name, problem: runtime }) }], details: {}, isError: true };
-		}
-
-		const taskId = generateTaskId();
-		let finish!: () => void;
-		const finished = new Promise<void>((resolve) => {
-			finish = resolve;
-		});
-
-		runningIds.add(record.taskId);
-		// Re-enter the panel: the finished run's entry flips back to running (or
-		// registers fresh after a session resume) and streams this turn live.
-		const live = trackLiveRun(record, {
-			agent: record.agent,
-			name: record.name,
-			task: params.message,
-			model: record.model,
-			thinking: record.thinking,
-		});
-		// One-shot modes (`-p`, `--mode json`) exit when the turn settles, so the
-		// resumed turn runs blocking there and the reply is the tool result, as a
-		// spawn's report is (SUBAGENTS-WORKFLOWS-REVIEW-2026-09-26 M3).
-		const oneShot = !sessionOutlivesTurn(ctx.mode);
-		mainCallFor.set(record.taskId, toolCallId);
-		const handle = runtime.run({
-			name: record.name,
-			agent: loadAgents(ctx.cwd).find((a) => a.name === record.agent),
-			task: params.message,
-			cwd: record.cwd,
-			sessionFile,
-			parentSystemPrompt: forkPrompt,
-			parentRequest: record.agent === FORK_AGENT ? readForkRequest(record) : undefined,
-			parentTools: record.agent === FORK_AGENT ? forkResumeTools(record) : undefined,
-			// Blocking, so the call's own abort stops it; a background turn is stopped by task_stop.
-			signal: oneShot ? signal : undefined,
-			// A background turn fails on a stall, as a resident's does.
-			background: !oneShot,
-			model: record.model,
-			// Resume degrades to the session model if the recorded model has become
-			// unavailable since the original run, rather than failing the resume
-			// outright (the note surfaces the swap). Undefined for a fork (record.model
-			// unset — it inherits) or when the record already is the session model.
-			fallbackModel:
-				record.model && ctx.model && record.model !== modelSpec(ctx.model) ? modelSpec(ctx.model) : undefined,
-			thinking: record.thinking,
-			onProgress: (toolCalls, _text, usage) => live.progress(toolCalls, usage),
-			sink: live.sink,
-			onMessageToMain: (message) => notifyAgentMessage(record.taskId, record.name, message),
-			extraTools: spawnToolsFor(record),
-			mainToolCallId: () => mainCallOf(record.taskId),
-		});
-		liveHandles.set(record.taskId, handle);
-
-		if (oneShot) {
-			const outcome = await handle.result;
-			runningIds.delete(record.taskId);
-			live.finish(stopThatEnded(record.taskId, outcome) ? "stopped" : Boolean(outcome.failed));
-			// Auto mode reviews the turn's actions; the gate attaches the verdict to this tool result.
-			pi.events.emit(SUBAGENT_ACTIONS_CHANNEL, { toolCallId, actions: outcome.actions, report: outcome.output } satisfies SubagentActionsPayload);
-			return {
-				content: [
-					{
-						type: "text",
-						text:
-							`${subagentResultText().inlineReply({ name: record.name, note: oneShotNote("agentTurn") })}\n\n` +
-							`${relocationNote}${bounded(outcome.output, `${taskId}-reply`, OUTPUT_CAP)}\n\n(${formatStats(outcome.toolCalls, outcome.usage)})`,
-					},
-				],
-				details: { agentRuns: [record] },
-				isError: outcome.failed ?? false,
-			};
-		}
-
-		let settledOutput: string | undefined;
-		const task: BackgroundTask = {
-			id: taskId,
-			kind: "subagent",
-			ownUI: true, // rendered live by the subagents panel's agent strip
-			description: `message to ${record.name}${params.summary ? `: ${params.summary}` : ""}`,
-			status: "running",
-			startedAt: Date.now(),
-			output: () => settledOutput ?? handle.snapshot().text,
-			stop: () => stopAgent(record.taskId, handle),
-			finished,
-		};
-		registerTask(task);
-
-		void handle.result.then(async (outcome) => {
-			runningIds.delete(record.taskId);
-			// Read before the review: a stop or resume during it must not change this turn's outcome.
-			const stopped = stopThatEnded(record.taskId, outcome);
-			live.finish(stopped ? "stopped" : Boolean(outcome.failed));
-			// Auto mode reviews this turn's actions before the reply goes out, as it
-			// does for a resident's turn; a resumed turn once skipped it
-			// (SUBAGENTS-WORKFLOWS-REVIEW-2026-09-26 M2). The task settles after the
-			// review, so task_output never returns the reply ahead of its verdict.
-			const review = await awaitHandBackReview(pi.events, record, outcome, { startedBy: mainCallOf(record.taskId) });
-			// The outcome includes SubagentHandback and startup/abort errors;
-			// the live snapshot only contains assistant text, not the final report.
-			settledOutput = `${relocationNote}${outcome.output}`;
-			task.status = stopped ? "stopped" : outcome.failed ? "failed" : "completed";
-			task.finishedAt = Date.now();
-			task.reviewWarning = review ? handBackWarning(review) : undefined;
-			finish();
-			notifyHandBack({
-				from: record.taskId,
-				taskId,
-				name: record.name,
-				toolUseId: toolCallId,
-				outcome,
-				stopped,
-				startedAt: task.startedAt,
-				report: `${relocationNote}${bounded(outcome.output, `${taskId}-reply`, OUTPUT_CAP)}`,
-				review,
-			});
-		});
-
-		return {
-			content: [
-				{
-					type: "text",
-					text: subagentResultText().sent({ name: record.name, taskId }),
-				},
-			],
-			details: { agentRuns: [record], taskId, pending: true },
-		};
-	};
 
 	const sendMessageTool = defineTool({
 		name: "SendMessage",
@@ -786,43 +470,6 @@ function subagentsExtension(pi: ExtensionAPI) {
 		execute: (toolCallId, params, signal, _onUpdate, ctx) => sendMessage(toolCallId, params, signal, ctx),
 	});
 	pi.registerTool(sendMessageTool);
-
-	/**
-	 * What the user submits while viewing an agent goes to that agent, as in
-	 * Claude Code (findings §40): Claude Code's mid-turn wrapper, steered into a
-	 * running turn or starting one on an idle resident, whose reply notifies
-	 * under the agent's own task id. A released or finished agent resumes
-	 * through SendMessage's path. Slash commands, skills and `!` shell lines
-	 * keep their main-conversation meaning.
-	 */
-	const deliverFromView = async (ctx: ExtensionContext, taskId: string, text: string) => {
-		const record = registry.resolve(taskId);
-		const fail = (reason: string) => ctx.ui.notify(`Could not send the message to ${record?.name ?? "the agent"}: ${reason}`, "error");
-		if (!record) return fail("the agent is gone.");
-		const wrapped = userMessageForAgent(text);
-		const resident = residents.get(record.taskId);
-		if (resident && !resident.handle.exited()) {
-			liveRuns.block(record.taskId, { kind: "user", text });
-			try {
-				await resident.handle.send(wrapped);
-			} catch (error) {
-				fail((error as Error).message);
-			}
-			return;
-		}
-		const result = await sendMessage(`view-${Date.now()}`, { to: record.taskId, message: wrapped }, undefined, ctx);
-		if (result.isError) fail(result.content.map((block) => (block.type === "text" ? block.text : "")).join(" "));
-	};
-	pi.on("input", (event, ctx) => {
-		const taskId = viewOpen() ? panel.viewedTaskId() : undefined;
-		if (!taskId || event.source !== "interactive") return undefined;
-		const text = event.text.trim();
-		if (!text || text.startsWith("/") || text.startsWith("!")) return undefined;
-		void deliverFromView(ctx, taskId, event.text).catch((error: unknown) => {
-			ctx.ui.notify(`Could not send the message: ${error instanceof Error ? error.message : String(error)}`, "error");
-		});
-		return { action: "handled" as const };
-	});
 	// `/tasks`: the dialog of running shells and agents (tasks-command.ts).
 	const { openTasksDialog } = createTasksCommand({ pi, shellTasks, liveRuns, stopAgent, openView });
 	deferBaseTool(pi.events, "SendMessage", ["message", "agent", "resume", "continue", "teammate"]);
