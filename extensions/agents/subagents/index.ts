@@ -23,13 +23,12 @@ import { knobLimit, knobNames } from "../../lib/profile/knobs.ts";
 import { feature } from "../../lib/profile/feature.ts";
 import { CHILD_WROTE_CHANNEL, type ChildWrote } from "../../lib/agents/child-writes.ts";
 import { canShowCustomUi } from "../../lib/notify/headless-output.ts";
-import { existsSync, mkdirSync, readdirSync, renameSync, writeFileSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { AGENT_CRON_CHANNEL, AGENT_CRON_FIRE_CHANNEL, type AgentCronFire, type AgentCronRequest, agentCronTools, agentOwnsCronJobs } from "../../lib/agents/agent-cron.ts";
 import { profileText, toolLive } from "../../lib/profile/profile.ts";
 import os from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { isPathAtOrUnder } from "../../lib/profile/paths.ts";
-import { createHash } from "node:crypto";
 import { PACKAGE_ROOT } from "../../lib/core/package-root.ts";
 import type { Api, Message, Model } from "@earendil-works/pi-ai";
 import { type AgentToolResult, defineTool, getAgentDir, type ExtensionAPI, type ExtensionContext, type ToolDefinition } from "@earendil-works/pi-coding-agent";
@@ -62,8 +61,6 @@ import { type GuideInput, guideAgentDefinition, settingsSetup } from "./guide-ag
 import { MCP_STATUS_CHANNEL, MCP_STATUS_REQUEST_CHANNEL, type McpServerStatus, type McpStatusEvent, type McpStatusKind } from "../../lib/plugins/mcp-status.ts";
 
 import { deferBaseTool, queryDeferred } from "../../lib/request/deferred.ts";
-import { requestSystemPrompt } from "../../lib/ui/prompt-options.ts";
-import { captureMatches, LAST_REQUEST_CHANNEL, type RequestCapture } from "../../lib/side-calls/request-replay.ts";
 import { BTW_FORK_CHANNEL, btwForkDescription, btwForkName, btwForkRecord, btwForkTaskId, type BtwForkRequest, type BtwForkResult } from "../../lib/side-calls/btw-fork.ts";
 import { watchMcpTools } from "../../lib/plugins/mcp-share.ts";
 import { sessionModelTier } from "../../lib/models/session-model-tier.ts";
@@ -87,7 +84,6 @@ import { cleanupWorktree, createWorktree, isGitRepo, keptWorktreeNote, type Work
 import type { SubagentsText } from "./text.ts";
 import { subagentWords } from "./words.ts";
 import { textForModel } from "../../lib/agents/child-extensions.ts";
-import { type ParentTool, withSavedParentTools } from "./fork-cache.ts";
 import { findProjectRoot } from "../../lib/context/git.ts";
 import { followEnteredWorktree, registerWorktreeIsolation } from "../../lib/agents/worktree-isolation.ts";
 import { sessionWorkCwd } from "../../lib/agents/worktree-channel.ts";
@@ -138,6 +134,7 @@ import { type AgentTools, type LaunchLine, type RunStatus, type SubagentRefusal,
 import { LOG_WRITE_INTERVAL_MS, MAX_SPAWN_DEPTH, type PreparedRun, type Resident, RESIDENT_IDLE_MS, residentPending, type RunOutcome, type RunRequest, type SharedFlags, spawnFallbackModel, type StopKind, type TaskResult } from "./run-shapes.ts";
 import { nestedAgentParams, subagentParams, type SubagentParams } from "./tool-params.ts";
 import { runFiles, writeSpool } from "./run-files.ts";
+import { createForkInputs } from "./fork-inputs.ts";
 
 /** How the guide's setup list names a server that is not connected. */
 const MCP_STATUS_LABELS: Record<McpStatusKind, string | undefined> = {
@@ -1366,123 +1363,8 @@ function subagentsExtension(pi: ExtensionAPI) {
 		notify("subagent-message", agentMessage({ from: opts.from, body: opts.report, handBack: true, warning, midTurn: shared.parentBusy }), details);
 		notify("subagent-result", envelope(handBackPointer(opts.from, opts.review !== undefined)), details);
 	};
-
-	/**
-	 * The prompt a fork inherits: the one this session's next request carries.
-	 * pi's `getSystemPrompt()` is its own stock prompt between turns, before the
-	 * first prompt and in a turn opened from idle, so it is only the fallback
-	 * for a prompt pi builds itself (a named agent's).
-	 */
-	const forkSystemPrompt = (ctx: ExtensionContext): string => requestSystemPrompt(pi.events, ctx) ?? ctx.getSystemPrompt();
-
-	/**
-	 * The parent's last provider request (the compaction extension publishes
-	 * each one). A fork's requests are built from it so the fork reads the
-	 * parent's prompt cache (fork-cache.ts; decisions/caching.md). None before
-	 * the first request, or for another model: that fork has no cache to read.
-	 */
-	let lastRequest: RequestCapture | undefined;
-	pi.events.on(LAST_REQUEST_CHANNEL, (data) => {
-		lastRequest = data as RequestCapture | undefined;
-	});
-	const forkRequest = (ctx: ExtensionContext): RequestCapture | undefined =>
-		lastRequest?.covers && captureMatches(lastRequest, ctx.model as { api?: string; provider?: string; id?: string } | undefined) ? lastRequest : undefined;
-
-	/**
-	 * The capture is persisted too, so a resumed fork still reads the cache its
-	 * earlier turns wrote, and so are the parent's tools it declares, so a resume
-	 * after the parent's tool set changed still stubs a tool the capture
-	 * declares (fork-cache.ts). One file per distinct content (a fan-out of forks
-	 * shares one), named by its hash, beside the fork session directories; each
-	 * fork names its file in a pointer file of its own.
-	 */
-	const FORK_REQUEST_FILE = "parent-request";
-	const FORK_TOOLS_FILE = "parent-tools";
-	const forkRequestsDir = (sessionSearchDir: string) => join(dirname(sessionSearchDir), "parent-requests");
-	/** Each capture is serialized and hashed once, however many forks share it. */
-	const persistedCaptures = new WeakMap<RequestCapture, string>();
-	/** Save `body` under its hash (unless `known` names it already) and point the fork's `pointer` file at it; the shared file's name, or undefined when nothing was written. */
-	const persistShared = (record: AgentRunRecord, pointer: string, body: () => string, known?: string): string | undefined => {
-		if (!record.sessionSearchDir) return undefined;
-		try {
-			const dir = forkRequestsDir(record.sessionSearchDir);
-			let name = known;
-			if (!name || !existsSync(join(dir, name))) {
-				const text = body();
-				name = `${createHash("sha256").update(text).digest("hex").slice(0, 24)}.json`;
-				mkdirSync(dir, { recursive: true });
-				if (!existsSync(join(dir, name))) {
-					// Atomic: a partial file would be skipped as present by every later fork.
-					const temp = join(dir, `${name}.${process.pid}.tmp`);
-					writeFileSync(temp, text);
-					renameSync(temp, join(dir, name));
-				}
-			}
-			writeFileSync(join(record.sessionSearchDir, pointer), name);
-			return name;
-		} catch {
-			// The run still works from memory; only a later resume lacks this input.
-			return undefined;
-		}
-	};
-	const readShared = (record: AgentRunRecord, pointer: string): unknown => {
-		if (!record.sessionSearchDir) return undefined;
-		try {
-			const name = readFileSync(join(record.sessionSearchDir, pointer), "utf-8").trim();
-			return JSON.parse(readFileSync(join(forkRequestsDir(record.sessionSearchDir), name), "utf-8"));
-		} catch {
-			return undefined;
-		}
-	};
-	const persistForkRequest = (record: AgentRunRecord, capture: RequestCapture) => {
-		const name = persistShared(record, FORK_REQUEST_FILE, () => JSON.stringify(capture), persistedCaptures.get(capture));
-		if (name) persistedCaptures.set(capture, name);
-	};
-	const readForkRequest = (record: AgentRunRecord): RequestCapture | undefined => readShared(record, FORK_REQUEST_FILE) as RequestCapture | undefined;
-
-	/** A fork's system prompt is persisted beside its session so a later resume can restore it (review S6). */
-	const FORK_PROMPT_FILE = "system-prompt.md";
-	const persistForkPrompt = (record: AgentRunRecord, prompt: string) => {
-		if (!record.sessionSearchDir) return;
-		try {
-			writeFileSync(join(record.sessionSearchDir, FORK_PROMPT_FILE), prompt);
-		} catch {
-			// The run still works; only a later resume loses the prompt (and says so).
-		}
-	};
-	/** This session's registered tools, for a fork to stub the ones only the main conversation has (fork-cache.ts). */
-	const parentTools = (): readonly ParentTool[] => pi.getAllTools().map((tool) => ({ name: tool.name, parameters: tool.parameters }));
-	/**
-	 * A resumed fork's parent tools: this session's, plus each one the fork was
-	 * spawned with that this session no longer registers (another tool flag or
-	 * profile since), so the stub for a tool its saved request declares survives.
-	 */
-	const forkResumeTools = (record: AgentRunRecord): readonly ParentTool[] => withSavedParentTools(parentTools(), readShared(record, FORK_TOOLS_FILE));
-	/**
-	 * A fork's inputs from this conversation (its system prompt, the parent's
-	 * last request for the cache, and the parent's tools that go with it),
-	 * saved beside its session so a SendMessage can resume it later. Undefined
-	 * for a named agent.
-	 */
-	const forkInputs = (request: RunRequest, record: AgentRunRecord, ctx: ExtensionContext) => {
-		if (!request.fork) return { parentSystemPrompt: undefined, parentRequest: undefined, parentTools: undefined };
-		const parentSystemPrompt = forkSystemPrompt(ctx);
-		persistForkPrompt(record, parentSystemPrompt);
-		const parentRequest = forkRequest(ctx);
-		if (!parentRequest) return { parentSystemPrompt, parentRequest, parentTools: undefined };
-		persistForkRequest(record, parentRequest);
-		const tools = parentTools();
-		persistShared(record, FORK_TOOLS_FILE, () => JSON.stringify(tools));
-		return { parentSystemPrompt, parentRequest, parentTools: tools };
-	};
-	const readForkPrompt = (record: AgentRunRecord): string | undefined => {
-		if (!record.sessionSearchDir) return undefined;
-		try {
-			return readFileSync(join(record.sessionSearchDir, FORK_PROMPT_FILE), "utf-8");
-		} catch {
-			return undefined;
-		}
-	};
+	// What a fork takes from this conversation, and the files that let it resume (fork-inputs.ts).
+	const { forkInputs, readForkPrompt, readForkRequest, forkResumeTools } = createForkInputs(pi);
 
 	/**
 	 * Catalog text for the injected spawn tool, cached per cwd: building a
