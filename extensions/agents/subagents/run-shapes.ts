@@ -115,6 +115,9 @@ export function residentPending(resident: Resident): boolean {
 	return !resident.handle.exited() && (resident.handle.busy() || resident.turnHandlers.length > 0 || resident.reviewing > 0);
 }
 
+/** A live run's kill handle: a resident's kill resolves when it has exited; a blocking run exposes `result`. */
+export type LiveHandle = { kill(): void | Promise<void>; result?: Promise<unknown> };
+
 /**
  * The flags more than one part of the extension reads or sets during a
  * session. One object, so a part that lives in another module sees the

@@ -13,7 +13,7 @@ import type { SubagentWidget } from "./panel-widget.ts";
 import { StopAllPresses } from "./stop-all.ts";
 import { claimChordKey } from "../../lib/ui/ctrl-x-chord.ts";
 import { subagentResultText } from "../../lib/agents/subagent-text.ts";
-import type { StopKind } from "./run-shapes.ts";
+import type { StopKind, LiveHandle } from "./run-shapes.ts";
 import type { createHandBack } from "./hand-back.ts";
 
 export function createStops(
@@ -21,7 +21,7 @@ export function createStops(
 		pi: ExtensionAPI;
 		registry: RunRegistry;
 		liveRuns: LiveRunRegistry;
-		liveHandles: Map<string, { kill(): void | Promise<void>; result?: Promise<unknown> }>;
+		liveHandles: Map<string, LiveHandle>;
 		stoppedTaskIds: Map<string, StopKind>;
 		panel: SubagentWidget;
 	} & Pick<ReturnType<typeof createHandBack>, "notify">,
