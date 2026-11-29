@@ -329,6 +329,18 @@ describe("analyzeShellCommand escalation (the review's bypasses)", () => {
 		expect(evidence.writes[0].outsideCwd).toBe(true);
 	});
 
+	it("resolves a dangling relative link from its real folder, not the folder as written", () => {
+		// `a/b/c/up` leads back to the project root, where `x` points one level
+		// above it. The system writes beside the project; read from the written
+		// folder (`a/b/c/up`), `../escape` would land inside it.
+		mkdirSync(join(cwd, "a", "b", "c"), { recursive: true });
+		symlinkSync("../../..", join(cwd, "a", "b", "c", "up"));
+		symlinkSync("../escape-through-up", join(cwd, "x"));
+		const evidence = analyze("echo pwned > a/b/c/up/x");
+		expect(evidence.writes[0].outsideCwd).toBe(true);
+		expect(evidence.verdict).toBe("escalate");
+	});
+
 	it("escalates a write it cannot resolve rather than assuming containment", () => {
 		const evidence = analyze("echo x > /nonexistent-root-dir/deep/file");
 		expect(evidence.verdict).toBe("escalate");

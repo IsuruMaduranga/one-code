@@ -85,7 +85,10 @@ export function resolveThroughLinks(target: string, hops = 0): string | undefine
 		// resolves like any other leaf, below, instead of overflowing the stack.
 		if (stats.isSymbolicLink() && hops < 40) {
 			const linkTarget = readlinkSync(absolute);
-			const resolvedTarget = isAbsolute(linkTarget) ? linkTarget : resolve(dirname(absolute), linkTarget);
+			// A relative target counts from the link's real folder: read from the
+			// folder as written, `../` through a linked folder lands elsewhere.
+			const folder = dirname(absolute);
+			const resolvedTarget = isAbsolute(linkTarget) ? linkTarget : resolve(tryRealpath(folder) ?? folder, linkTarget);
 			// One hop is enough: the target's own realpath covers the rest of a chain.
 			return resolveThroughLinks(resolvedTarget, hops + 1) ?? resolvedTarget;
 		}
