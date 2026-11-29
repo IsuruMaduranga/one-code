@@ -30,7 +30,7 @@ import { dirname } from "node:path";
 import { type ExtensionAPI, type ExtensionContext, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { buildClaudeMdBlock, buildContextBlock, buildProductBlock, dateBlock, dateChangeReminder, localDate, nestedInstructionText } from "./instructions.ts";
 import { collectImportedPaths, type ExternalInclude, instructionTargets, openInstructions } from "../../lib/context/instructions.ts";
-import { collectGitStatus, GIT_SNAPSHOT_OWNER_CHANNEL, gitUserEmail } from "../../lib/context/git-status.ts";
+import { collectGitStatus, GIT_SNAPSHOT_OWNER_CHANNEL, sharedUserEmail } from "../../lib/context/git-status.ts";
 import { readMemoryIndex } from "./memory-index.ts";
 import { tildify, tryRealpath } from "../../lib/profile/paths.ts";
 import { fitToWindow, restoredInstructionNotice, type SkippedInstruction, skippedInstructionWarning } from "../../lib/context/instruction-budget.ts";
@@ -54,23 +54,14 @@ const CONTEXT_REMINDER_KEY = "instructions-context";
 const DATE_REMINDER_KEY = "instructions-date";
 
 /**
- * The `# userEmail` lookup for `cwd` (lib/context/git-status.ts gitUserEmail),
+ * The `# userEmail` lookup for `cwd` (lib/context/git-status.ts sharedUserEmail),
  * asked once per directory for the life of the process: every first turn,
- * compaction and child session wants it. The lookup in flight is shared. It
- * starts where it is awaited, never in session_start: a session that ends with
- * no turn leaves no git process behind (on Windows one holds the directory).
+ * compaction and child session wants it. It starts where it is awaited, never
+ * in session_start: a session that ends with no turn leaves no git process
+ * behind (on Windows one holds the directory).
  */
 function resolveEmail(cwd: string): Promise<string | null> {
-	const known = processState("instructions:email-lookup", () => new Map<string, Promise<string | null>>());
-	const cached = known.get(cwd);
-	if (cached) return cached;
-	const lookup = gitUserEmail(cwd);
-	known.set(cwd, lookup);
-	// Only a found email is kept: one configured later is read at the next session's first turn or compaction.
-	void lookup.then((email) => {
-		if (!email && known.get(cwd) === lookup) known.delete(cwd);
-	});
-	return lookup;
+	return sharedUserEmail(processState("instructions:email-lookup", () => new Map<string, Promise<string | null>>()), cwd);
 }
 
 function readOrEmpty(path: string): string {

@@ -108,10 +108,26 @@ export async function collectGitStatus(cwd: string, runner?: GitRunner, shellToo
 /**
  * The account email Claude Code stamps as `# userEmail`: git config is our
  * proxy, the author environment the fallback, null when neither is set. It
- * never rejects or blocks, so a session starts it at once and awaits it where
- * the context block is built.
+ * never rejects or blocks; a session starts it where it awaits it, when the
+ * context block is built.
  */
 export async function gitUserEmail(cwd: string, runner?: GitRunner): Promise<string | null> {
 	const run = runner ?? defaultRunner(cwd);
 	return (await run(["config", "user.email"])) || process.env.GIT_AUTHOR_EMAIL?.trim() || process.env.EMAIL?.trim() || null;
+}
+
+/**
+ * The email lookup for `cwd` through `known`, one map for the process: a
+ * lookup in flight or found is shared, and one that finds nothing is dropped,
+ * so an email configured later is read by the next lookup.
+ */
+export function sharedUserEmail(known: Map<string, Promise<string | null>>, cwd: string, lookUp: (cwd: string) => Promise<string | null> = gitUserEmail): Promise<string | null> {
+	const cached = known.get(cwd);
+	if (cached) return cached;
+	const lookup = lookUp(cwd);
+	known.set(cwd, lookup);
+	void lookup.then((email) => {
+		if (!email && known.get(cwd) === lookup) known.delete(cwd);
+	});
+	return lookup;
 }

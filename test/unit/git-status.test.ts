@@ -5,7 +5,7 @@
  */
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { collectGitStatus, formatGitStatus, GIT_STATUS_MAX_CHARS, gitUserEmail, type GitSnapshot } from "../../extensions/lib/context/git-status.ts";
+import { collectGitStatus, formatGitStatus, GIT_STATUS_MAX_CHARS, gitUserEmail, sharedUserEmail, type GitSnapshot } from "../../extensions/lib/context/git-status.ts";
 import { fakeRunner, IN_WORK_TREE } from "./helpers/git-runner.ts";
 import { contextWords } from "../../extensions/lib/context/context-words.ts";
 
@@ -122,5 +122,27 @@ describe("gitUserEmail", () => {
 		vi.stubEnv("GIT_AUTHOR_EMAIL", "");
 		vi.stubEnv("EMAIL", "");
 		expect(await gitUserEmail(fileURLToPath(import.meta.url))).toBeNull();
+	});
+});
+
+describe("sharedUserEmail", () => {
+	it("shares one lookup per directory and keeps a found email", async () => {
+		const known = new Map<string, Promise<string | null>>();
+		const lookUp = vi.fn(async (cwd: string) => `${cwd}@example.invalid`);
+		const [a, b] = [sharedUserEmail(known, "/a", lookUp), sharedUserEmail(known, "/a", lookUp)];
+		expect(a).toBe(b);
+		expect(await a).toBe("/a@example.invalid");
+		expect(await sharedUserEmail(known, "/a", lookUp)).toBe("/a@example.invalid");
+		await sharedUserEmail(known, "/b", lookUp);
+		expect(lookUp.mock.calls.map(([cwd]) => cwd)).toEqual(["/a", "/b"]);
+	});
+
+	it("drops a lookup that found nothing, so the next one asks again", async () => {
+		const known = new Map<string, Promise<string | null>>();
+		const answers: (string | null)[] = [null, "later@example.invalid"];
+		const lookUp = vi.fn(async () => answers.shift() ?? null);
+		expect(await sharedUserEmail(known, "/a", lookUp)).toBeNull();
+		expect(await sharedUserEmail(known, "/a", lookUp)).toBe("later@example.invalid");
+		expect(lookUp).toHaveBeenCalledTimes(2);
 	});
 });
