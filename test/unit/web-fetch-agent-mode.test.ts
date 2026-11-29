@@ -18,6 +18,8 @@ import { WEB_FETCH_AGENT } from "../../extensions/lib/agents/web-fetch-agent.ts"
 import { FRAME_BUDGET, SUMMARY_CHARS } from "../../extensions/tools/web-fetch/frame.ts";
 import { requireText } from "../../extensions/lib/profile/profile.ts";
 import { createFakeCtx, createFakePi } from "./helpers/fake-pi.ts";
+import { builtInAgentName } from "../../extensions/agents/subagents/runner.ts";
+import { webFetchAgentDefinition } from "../../extensions/agents/subagents/web-fetch-agent.ts";
 
 const completeSimple = vi.fn<typeof CompleteSimple>();
 vi.mock("../../extensions/lib/side-calls/side-call-usage.ts", () => ({ logSideCallUsage: vi.fn(), SIDE_CALL_KINDS: ["reader", "btw", "recap"] }));
@@ -26,8 +28,8 @@ type Result = { content: Array<{ type: string; text: string }>; isError?: boolea
 let work: string;
 const reply = (text: string) => ({ content: [{ type: "text", text }], stopReason: "stop", usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0 } }) as AssistantMessage;
 
-/** The extension in a session running `agent` (none: the main session), and the tools it deferred. */
-function harness(agent: string | undefined) {
+/** The extension in a session running `agent` (none and not `child`: the main session), and the tools it deferred. */
+function harness(agent: string | undefined, child = agent !== undefined) {
 	const model = { provider: "test-provider", id: "reader-model", api: "openai-completions", input: ["text"], cost: { input: 1, output: 2 } };
 	const ctx = createFakeCtx({
 		model,
@@ -35,7 +37,7 @@ function harness(agent: string | undefined) {
 		modelRegistry: { getAvailable: () => [model], streamSimple: registryStream(completeSimple) },
 	});
 	const fake = createFakePi();
-	if (agent !== undefined) markChildBus(fake.events as never, agent);
+	if (child) markChildBus(fake.events as never, agent);
 	const deferred: string[] = [];
 	fake.events.on(DEFER_CHANNEL, (data) => deferred.push((data as { name: string }).name));
 	webFetchExtension(fake.pi as never);
@@ -69,6 +71,18 @@ describe("web_fetch in the web-fetch agent", () => {
 			"Fetched https://example.test/notes from a non-preapproved source (HTTP 200 OK, text/plain, 19 characters).\n<fetched-web-content>\nRelease 3.2 is out.\n</fetched-web-content>",
 		);
 		expect(completeSimple).not.toHaveBeenCalled();
+	});
+
+	it("is the built-in agent's alone: a user's own web-fetch agent keeps the reader", async () => {
+		const builtIn = webFetchAgentDefinition({ webFetchAgent: { description: "Reads web pages.", systemPrompt: "You read web pages." } });
+		expect(builtInAgentName(builtIn)).toBe(WEB_FETCH_AGENT);
+		const own = builtInAgentName({ name: WEB_FETCH_AGENT, source: join(work, ".claude", "agents", "web-fetch.md") });
+		expect(own).toBeUndefined();
+		expect(harness(own, true).deferred).toEqual(["web_fetch"]);
+		vi.stubGlobal("fetch", vi.fn(async () => page("Release 3.2 is out.")));
+		const result = await harness(own, true).call({ url: "https://example.test/notes", prompt: "Which release?" });
+		expect(result.content[0].text).toContain("A summary of the rest.");
+		expect(result.content[0].text).not.toContain("<fetched-web-content>");
 	});
 
 	it("answers with the reader's answer in any other agent's session", async () => {

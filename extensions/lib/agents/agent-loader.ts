@@ -73,7 +73,7 @@ export interface AgentLoaderOptions {
 	agentDir: string;
 	/** Per-agent system prompt (an agent's own prompt, or a fork's inherited one). */
 	systemPrompt?: string;
-	/** The named agent the session runs, which its extensions read (lib/agents/child-extensions.ts sessionView); none for a fork. */
+	/** The built-in agent the session runs, which its extensions read (lib/agents/child-extensions.ts sessionView); none for a fork or an agent file. */
 	agentName?: string;
 	/** Inline factories to attach alongside the permission gate (instructions, file-tracker, injected tools). */
 	extraFactories?: InlineExtension[];
