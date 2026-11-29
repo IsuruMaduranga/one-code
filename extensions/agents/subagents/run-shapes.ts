@@ -69,6 +69,8 @@ export interface TaskResult {
 	/** The kept worktree's branch, which holds any commits the agent made. */
 	worktreeBranch?: string;
 	worktreeKept?: boolean;
+	/** The harness's note above the report (outcome.ts `ChildOutcome.harnessNote`). */
+	harnessNote?: string;
 }
 
 /**

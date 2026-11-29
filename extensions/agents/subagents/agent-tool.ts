@@ -263,7 +263,7 @@ export function createAgentCall(
 				content: [
 					{
 						type: "text",
-						text: `${notes.length ? `${notes.join("\n")}\n\n` : ""}${inlineNote}\n\n${bounded(result.output, `${prepared[0].record.taskId}-report`, OUTPUT_CAP)}${worktreeNote}\n\n(${stats})`,
+						text: `${notes.length ? `${notes.join("\n")}\n\n` : ""}${inlineNote}\n\n${result.harnessNote ? `${result.harnessNote}\n\n` : ""}${bounded(result.output, `${prepared[0].record.taskId}-report`, OUTPUT_CAP)}${worktreeNote}\n\n(${stats})`,
 					},
 				],
 				details: { results: [result], agentRuns: records },

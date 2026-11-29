@@ -56,7 +56,6 @@ function texts(live: LiveTools): NamedText[] {
 	push("plan mode entered", "plan-mode", planModeResultWords(live).entered("/p.md"));
 	push("plan mode refusal", undefined, permissions.refused({ kind: "planMode" }));
 	push("web_fetch failed", "web-fetch", webFetchResultWords(live).failed({ url: "u", failure: { kind: "httpStatus", status: 500, statusText: "x" } }));
-	push("web_fetch binary", "web-fetch", webFetchResultWords(live).failed({ url: "u", failure: { kind: "binary", mime: "application/zip" } }));
 	push("web_fetch too large", "web-fetch", webFetchResultWords(live).failed({ url: "u", failure: { kind: "tooLarge", limitMiB: 10 } }));
 	push("web_fetch local host", "web-fetch", webFetchResultWords(live).urlRejected({ kind: "noDot" }), "web_fetch");
 	return out;

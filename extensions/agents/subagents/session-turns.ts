@@ -16,6 +16,8 @@ import { SUBAGENT_HANDBACK, type HandbackSlot } from "../../lib/agents/subagent-
 import type { ChildOutcome } from "./outcome.ts";
 import { addUsage, emptyUsage, type UsageTotals } from "../../lib/agents/usage.ts";
 import { type RunFailure, subagentResultText } from "../../lib/agents/subagent-text.ts";
+import { savedFilesNote } from "../../lib/agents/web-fetch-agent.ts";
+import { sep } from "node:path";
 
 /** Where a guard in the child reports that it stopped the turn (the tracker; runner.ts wires it to the child's bus). */
 export interface TurnFailureSink {
@@ -31,6 +33,8 @@ interface TrackedEvent {
 	toolName?: string;
 	args?: unknown;
 	message?: { role?: string; content?: unknown; usage?: unknown; stopReason?: string; errorMessage?: string };
+	/** A finished tool call's result (`tool_execution_end`). */
+	result?: { details?: unknown };
 }
 
 /**
@@ -69,9 +73,20 @@ export class SessionTurnTracker implements HandbackSlot, TurnFailureSink {
 	 * that finished on its own (runner.ts `settledInPi`).
 	 */
 	runStarted = false;
+	/**
+	 * Set for the built-in web-fetch agent (`trackSavedWebFiles`): the folder
+	 * its web_fetch saves binary bodies in, and the files this turn saved.
+	 */
+	private savedWeb: { dir: string; paths: string[] } | undefined;
+
+	/** This run is the built-in web-fetch agent: its turns' outcomes carry the saved-files note for the hand-back. */
+	trackSavedWebFiles(dir: string): void {
+		this.savedWeb = { dir, paths: [] };
+	}
 
 	/** Call when a new turn is started (a prompt sent while idle). */
 	beginTurn(): void {
+		if (this.savedWeb) this.savedWeb.paths = [];
 		this.turnText = "";
 		this.providerError = undefined;
 		this.aborted = undefined;
@@ -119,6 +134,12 @@ export class SessionTurnTracker implements HandbackSlot, TurnFailureSink {
 				if (event.toolName && event.toolName !== SUBAGENT_HANDBACK) recordAction(this.actions, event.toolName, event.args);
 				return false;
 			}
+			case "tool_execution_end": {
+				// The tool's own details, never the model's text: web_fetch names the file it saved (tools/web-fetch/index.ts).
+				const saved = event.toolName === "web_fetch" ? (event.result?.details as { savedFile?: unknown } | undefined)?.savedFile : undefined;
+				if (this.savedWeb && typeof saved === "string" && !this.savedWeb.paths.includes(saved)) this.savedWeb.paths.push(saved);
+				return false;
+			}
 			case "message_end": {
 				if (event.message?.role !== "assistant") return false;
 				addUsage(this.usage, event.message.usage);
@@ -146,7 +167,9 @@ export class SessionTurnTracker implements HandbackSlot, TurnFailureSink {
 
 	/** The outcome of the turn that just settled. */
 	turnOutcome(): ChildOutcome {
-		return finishOutcome(this.result, this.providerError, this.toolCalls, this.usage, this.actions, this.aborted, this.harnessStop);
+		const outcome = finishOutcome(this.result, this.providerError, this.toolCalls, this.usage, this.actions, this.aborted, this.harnessStop);
+		if (!this.savedWeb) return outcome;
+		return { ...outcome, harnessNote: savedFilesNote({ dirs: [this.savedWeb.dir], paths: [...this.savedWeb.paths] }, sep) };
 	}
 }
 

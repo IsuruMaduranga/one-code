@@ -40,7 +40,7 @@ import { persistIfLarge, sessionResultsDir } from "../../lib/request/persisted-o
 import { shownLine, toolRenderers, withResultDisplay } from "../../lib/ui/tui-render.ts";
 import { type Received, receivedLine } from "./received.ts";
 import { registerFormTool } from "../../lib/profile/tool-variants.ts";
-import { mediaType, readResponseText, WebFetchFailure } from "./response.ts";
+import { binaryExtension, mediaType, readResponseBody, shownMediaType, WebFetchFailure } from "./response.ts";
 import { pageContent } from "./page-content.ts";
 import type { FetchAnswer, ReaderFailure, WebFetchText } from "./text.ts";
 import { webFetchResultText } from "./text.ts";
@@ -48,6 +48,9 @@ import { nativeWebResultText } from "../../lib/request/native-web-text.ts";
 import { WEB_FETCH_AGENT, webFetchAgentInForce } from "../../lib/agents/web-fetch-agent.ts";
 import { agentStopResult, pageFrame } from "./frame.ts";
 import { isPreapprovedUrl } from "./preapproved.ts";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { formatSize } from "../../lib/ui/text-width.ts";
 
 const DEFAULT_MAX_CHARS = 30_000;
 const CACHE_TTL_MS = 15 * 60 * 1000;
@@ -73,6 +76,8 @@ interface FetchDetails extends Received {
 	reader?: string;
 	/** Which fetch answered: Anthropic's server-side tool or the local client. */
 	path?: "native" | "local";
+	/** Where a binary body (a PDF) was saved; the web-fetch agent's hand-back lists it (agents/subagents/session-turns.ts). */
+	savedFile?: string;
 }
 
 interface CacheEntry {
@@ -85,6 +90,27 @@ interface CacheEntry {
 	received: Required<Received>;
 	/** The response's media type (response.ts mediaType), which the web-fetch agent's frame names. */
 	mime: string;
+	/** The body is binary (response.ts isBinaryMediaType): `markdown` is its bytes decoded as UTF-8. */
+	binary?: boolean;
+	/** Where the binary body's bytes were saved, and their size; absent when the write failed. */
+	saved?: { path: string; size: number };
+}
+
+/**
+ * Save a binary body for the caller, as Claude Code does, beside the session's
+ * persisted outputs: `<results>/tool-results/webfetch-<ms>-<6 chars>.<ext>`.
+ * Undefined when the write fails: the page is still shown, without the line.
+ */
+function saveBinary(bytes: Buffer, mime: string, resultsDir: string): { path: string; size: number } | undefined {
+	try {
+		const dir = join(resultsDir, "tool-results");
+		mkdirSync(dir, { recursive: true });
+		const path = join(dir, `webfetch-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${binaryExtension(bytes, mime)}`);
+		writeFileSync(path, bytes);
+		return { path, size: bytes.length };
+	} catch {
+		return undefined;
+	}
 }
 
 /** A reader call's reply: its text, or why it stopped without one. */
@@ -204,7 +230,8 @@ function webFetchExtension(pi: ExtensionAPI) {
 	// Per-session: the thinking-off fields a native-call model turned out to need.
 	const learnedNativeThinking = new Map<string, ThinkingFields>();
 
-	const load = async (url: string, signal: AbortSignal | undefined, redirects = 0): Promise<CacheEntry> => {
+	/** Fetch `url` (or take it from the cache); a binary body is saved under `resultsDir` (`saveBinary`). */
+	const load = async (url: string, signal: AbortSignal | undefined, resultsDir: string, redirects = 0): Promise<CacheEntry> => {
 		signal?.throwIfAborted();
 		const cached = cache.get(url);
 		if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) return cached;
@@ -232,7 +259,7 @@ function webFetchExtension(pi: ExtensionAPI) {
 						if (redirects >= MAX_REDIRECTS) throw new WebFetchFailure({ kind: "tooManyRedirects", max: MAX_REDIRECTS, lastTarget: target });
 						void response.body?.cancel().catch(() => {});
 						// Each hop inherits the first request's deadline as well as caller cancellation.
-						return await load(target, controller.signal, redirects + 1);
+						return await load(target, controller.signal, resultsDir, redirects + 1);
 					}
 					throw new CrossHostRedirect(target, response.status);
 				}
@@ -244,12 +271,15 @@ function webFetchExtension(pi: ExtensionAPI) {
 			}
 
 			const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
-			const body = await readResponseText(response, controller.signal);
-			const received = { bytes: Buffer.byteLength(body), status: response.status, statusText: response.statusText };
+			const { text: body, bytes } = await readResponseBody(response, controller.signal);
+			const received = { bytes: bytes?.length ?? Buffer.byteLength(body), status: response.status, statusText: response.statusText };
 			const mime = mediaType(contentType);
 
 			let entry: CacheEntry;
-			if (contentType.includes("html")) {
+			if (bytes) {
+				// The page text is the bytes decoded as UTF-8, as Claude Code shows it; the file holds the bytes themselves.
+				entry = { markdown: body, fetchedAt: Date.now(), received, mime, binary: true, saved: saveBinary(bytes, mime, resultsDir) };
+			} else if (contentType.includes("html")) {
 				const extracted = await htmlToMarkdown(body, url);
 				entry = {
 					markdown: extracted.markdown,
@@ -340,7 +370,13 @@ function webFetchExtension(pi: ExtensionAPI) {
 			}
 
 			try {
-				const entry = await load(target, signal);
+				const entry = await load(target, signal, sessionResultsDir(ctx));
+				/** The line after a result whose binary body was saved; inside the agent it does not name the file. */
+				const savedLine = (named: boolean) =>
+					entry.saved
+						? `\n\n${webFetchResultText(view.live).binarySaved({ mime: shownMediaType(entry.mime), size: formatSize(entry.saved.size), ...(named ? { path: entry.saved.path } : {}) })}`
+						: "";
+				const savedFile = entry.saved ? { savedFile: entry.saved.path } : {};
 
 				// The web-fetch agent gets the page itself in its frame, `max_chars` aside: the frame keeps its own clip.
 				if (agentFrame) {
@@ -352,13 +388,14 @@ function webFetchExtension(pi: ExtensionAPI) {
 						content: [entry.title, entry.markdown].filter(Boolean).join("\n\n"),
 						offset: params.offset ?? 0,
 						preapproved,
+						binary: entry.binary,
 						signal,
 						summarize: (cut) =>
 							summarizeRest(text, ctx, { ...cut, prompt: params.prompt, preapproved }, signal, learnedReasoning, (usage) => recordUsage(pi, "reader", usage)),
 					});
 					return {
-						content: [{ type: "text", text: webFetchResultText(view.live).frame(facts) }],
-						details: { url: target, totalChars: facts.total, truncated: facts.cut !== undefined, path: "local", ...entry.received },
+						content: [{ type: "text", text: `${webFetchResultText(view.live).frame(facts)}${savedLine(false)}` }],
+						details: { url: target, totalChars: facts.total, truncated: facts.cut !== undefined, path: "local", ...savedFile, ...entry.received },
 					};
 				}
 
@@ -379,8 +416,8 @@ function webFetchExtension(pi: ExtensionAPI) {
 							cutOff: answered.cutOff,
 						};
 						return {
-							content: [{ type: "text", text: resultText(answer, { body: answered.answer, title: entry.title }, entry.noArticle) }],
-							details: { url: target, totalChars: entry.markdown.length, reader: answered.reader, path: "local", ...entry.received },
+							content: [{ type: "text", text: `${resultText(answer, { body: answered.answer, title: entry.title }, entry.noArticle)}${savedLine(true)}` }],
+							details: { url: target, totalChars: entry.markdown.length, reader: answered.reader, path: "local", ...savedFile, ...entry.received },
 						};
 					}
 					readerFailure = answered.failure;
@@ -392,8 +429,9 @@ function webFetchExtension(pi: ExtensionAPI) {
 				const answer: FetchAnswer = { kind: "raw", window, readerFailure };
 
 				return {
-					content: [{ type: "text", text: resultText(answer, { body: page.text, title: entry.title }, entry.noArticle) }],
+					content: [{ type: "text", text: `${resultText(answer, { body: page.text, title: entry.title }, entry.noArticle)}${savedLine(true)}` }],
 					details: {
+						...savedFile,
 						url: target,
 						totalChars: page.totalChars,
 						truncated: page.truncated,

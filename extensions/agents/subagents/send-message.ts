@@ -327,7 +327,7 @@ export function createSendMessage(
 						type: "text",
 						text:
 							`${subagentResultText().inlineReply({ name: record.name, note: oneShotNote("agentTurn") })}\n\n` +
-							`${relocationNote}${bounded(outcome.output, `${taskId}-reply`, OUTPUT_CAP)}\n\n(${formatStats(outcome.toolCalls, outcome.usage)})`,
+							`${relocationNote}${outcome.harnessNote ? `${outcome.harnessNote}\n\n` : ""}${bounded(outcome.output, `${taskId}-reply`, OUTPUT_CAP)}\n\n(${formatStats(outcome.toolCalls, outcome.usage)})`,
 					},
 				],
 				details: { agentRuns: [record] },

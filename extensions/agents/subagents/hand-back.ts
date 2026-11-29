@@ -173,13 +173,16 @@ export function createHandBack(
 				result,
 				usage: { subagentTokens: opts.outcome.usage.total, toolUses: opts.outcome.toolCalls, durationMs: Date.now() - opts.startedAt },
 			});
+		// The harness's own note (the web-fetch agent's saved files) sits above the report, below auto mode's flag.
+		const note = opts.outcome.harnessNote;
 		if (status !== "completed" || record?.agent === FORK_AGENT || shared.permissionMode !== "auto") {
-			notify("subagent-result", envelope(withReview(opts.report, warning)), details);
+			notify("subagent-result", envelope(withReview(withReview(opts.report, note), warning)), details);
 			return;
 		}
 		// CC's mid-turn form applies to hand-backs too (observed live: a report
 		// landing while the parent works takes the other opener and the hint).
-		notify("subagent-message", agentMessage({ from: opts.from, body: opts.report, handBack: true, warning, midTurn: shared.parentBusy }), details);
+		const above = [warning, note].filter(Boolean).join("\n\n") || undefined;
+		notify("subagent-message", agentMessage({ from: opts.from, body: opts.report, handBack: true, warning: above, midTurn: shared.parentBusy }), details);
 		notify("subagent-result", envelope(handBackPointer(opts.from, opts.review !== undefined)), details);
 	};
 

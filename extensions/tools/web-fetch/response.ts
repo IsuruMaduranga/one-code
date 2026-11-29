@@ -1,4 +1,8 @@
-/** Bounded response decoding. Oversized or binary bodies are errors, never partial page content. */
+/**
+ * Bounded response decoding. An oversized body is an error, never partial page
+ * content. A binary body is kept whole as well as decoded, so the tool can save
+ * the bytes for the caller (index.ts), the way Claude Code's WebFetch does.
+ */
 
 import type { FetchFailure } from "./text.ts";
 
@@ -11,11 +15,6 @@ export class WebFetchFailure extends Error {
 
 /** Match Claude Code's 10 MiB response limit; pagination happens only after a complete download. */
 export const MAX_BODY_BYTES = 10 * 1024 * 1024;
-
-const BINARY_TYPES = new Set([
-	"application/pdf", "application/octet-stream", "application/zip", "application/gzip",
-	"application/x-gzip", "application/x-tar", "application/x-7z-compressed", "application/vnd.rar",
-]);
 
 /** A response's media type without its parameters, lowercased (`Text/HTML; charset=utf-8` is `text/html`). */
 export function mediaType(contentType: string): string {
@@ -34,15 +33,36 @@ export function shownMediaType(mime: string): string {
 	return WELL_FORMED_MEDIA_TYPE.test(mime) ? mime : "unknown";
 }
 
-export async function readResponseText(response: Response, signal?: AbortSignal): Promise<string> {
+/**
+ * Whether a media type (`mediaType`) is binary, by Claude Code's rule: every
+ * type but text, JSON, XML, JavaScript and form data. A response with no type
+ * is not binary.
+ */
+export function isBinaryMediaType(mime: string): boolean {
+	if (!mime) return false;
+	if (mime.startsWith("text/")) return false;
+	if (mime === "application/json" || mime.endsWith("+json")) return false;
+	if (mime === "application/xml" || mime.endsWith("+xml")) return false;
+	if (mime.startsWith("application/javascript")) return false;
+	return mime !== "application/x-www-form-urlencoded";
+}
+
+/** A response body: its text, and for a binary type (`isBinaryMediaType`) its bytes as well. */
+export interface ResponseBody {
+	text: string;
+	/** The raw bytes of a binary body; its `text` is them decoded as UTF-8. */
+	bytes?: Buffer;
+}
+
+/**
+ * Read a body within `MAX_BODY_BYTES`. Text is decoded with the response's
+ * charset; a binary body is decoded as UTF-8 (the page text the model sees)
+ * and its bytes are kept.
+ */
+export async function readResponseBody(response: Response, signal?: AbortSignal): Promise<ResponseBody> {
 	const contentType = response.headers.get("content-type") ?? "";
-	const mime = mediaType(contentType);
-	// Application types also include text (YAML, GraphQL, vendor JSON, ...).
-	// Reject known binary formats rather than treating every unfamiliar type as binary.
-	if (BINARY_TYPES.has(mime) || (/^(?:image|audio|video|font)\//.test(mime) && !mime.endsWith("+xml"))) {
-		throw new WebFetchFailure({ kind: "binary", mime: shownMediaType(mime) });
-	}
-	const charset = /\bcharset\s*=\s*["']?([^\s;"']+)/i.exec(contentType)?.[1] ?? "utf-8";
+	const binary = isBinaryMediaType(mediaType(contentType));
+	const charset = binary ? "utf-8" : (/\bcharset\s*=\s*["']?([^\s;"']+)/i.exec(contentType)?.[1] ?? "utf-8");
 	let decoder: TextDecoder;
 	try {
 		decoder = new TextDecoder(charset);
@@ -51,25 +71,82 @@ export async function readResponseText(response: Response, signal?: AbortSignal)
 		decoder = new TextDecoder("utf-8");
 	}
 	const reader = response.body?.getReader();
-	if (!reader) return "";
+	if (!reader) return binary ? { text: "", bytes: Buffer.alloc(0) } : { text: "" };
 	const onAbort = () => { void reader.cancel(signal?.reason).catch(() => {}); };
 	signal?.addEventListener("abort", onAbort, { once: true });
-	let bytes = 0;
+	let size = 0;
 	let text = "";
+	const chunks: Uint8Array[] = [];
 	try {
 		while (true) {
 			signal?.throwIfAborted();
 			const { done, value } = await reader.read();
 			signal?.throwIfAborted();
 			if (done) break;
-			bytes += value.byteLength;
-			if (bytes > MAX_BODY_BYTES) throw new WebFetchFailure({ kind: "tooLarge", limitMiB: MAX_BODY_BYTES / (1024 * 1024) });
+			size += value.byteLength;
+			if (size > MAX_BODY_BYTES) throw new WebFetchFailure({ kind: "tooLarge", limitMiB: MAX_BODY_BYTES / (1024 * 1024) });
+			if (binary) chunks.push(value);
 			text += decoder.decode(value, { stream: true });
 		}
-		return text + decoder.decode();
+		text += decoder.decode();
+		return binary ? { text, bytes: Buffer.concat(chunks) } : { text };
 	} finally {
 		signal?.removeEventListener("abort", onAbort);
 		void reader.cancel().catch(() => {});
 		reader.releaseLock();
 	}
+}
+
+/** File extensions by media type, for a saved binary body. */
+const EXTENSIONS: Record<string, string> = {
+	"application/pdf": "pdf",
+	"application/zip": "zip",
+	"application/gzip": "gz",
+	"application/x-gzip": "gz",
+	"application/x-tar": "tar",
+	"application/x-7z-compressed": "7z",
+	"application/vnd.rar": "rar",
+	"application/msword": "doc",
+	"application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+	"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+	"application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
+	"application/vnd.ms-excel": "xls",
+	"application/vnd.ms-powerpoint": "ppt",
+	"application/wasm": "wasm",
+	"image/png": "png",
+	"image/jpeg": "jpg",
+	"image/gif": "gif",
+	"image/webp": "webp",
+	"image/bmp": "bmp",
+	"image/tiff": "tiff",
+	"image/x-icon": "ico",
+	"image/vnd.microsoft.icon": "ico",
+	"image/avif": "avif",
+	"audio/mpeg": "mp3",
+	"audio/wav": "wav",
+	"audio/ogg": "ogg",
+	"video/mp4": "mp4",
+	"video/webm": "webm",
+	"font/woff": "woff",
+	"font/woff2": "woff2",
+	"font/ttf": "ttf",
+	"font/otf": "otf",
+};
+
+/** Leading bytes that name a format when the media type does not (`application/octet-stream`). */
+const SIGNATURES: [prefix: number[], extension: string][] = [
+	[[0x25, 0x50, 0x44, 0x46, 0x2d], "pdf"],
+	[[0x89, 0x50, 0x4e, 0x47], "png"],
+	[[0xff, 0xd8, 0xff], "jpg"],
+	[[0x47, 0x49, 0x46, 0x38], "gif"],
+	[[0x50, 0x4b, 0x03, 0x04], "zip"],
+	[[0x1f, 0x8b], "gz"],
+];
+
+/** The extension a saved binary body gets: by its media type, else by its leading bytes, else `bin`. */
+export function binaryExtension(bytes: Uint8Array, mime: string): string {
+	const known = EXTENSIONS[mime];
+	if (known) return known;
+	const signed = SIGNATURES.find(([prefix]) => prefix.every((byte, i) => bytes[i] === byte));
+	return signed?.[1] ?? "bin";
 }

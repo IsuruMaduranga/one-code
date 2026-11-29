@@ -229,13 +229,15 @@ describe("web-fetch runtime regressions", () => {
 		expect(result.content[0].text).toContain("release: 3.2");
 	});
 
-	it("rejects a PDF instead of claiming its binary bytes are readable page content", async () => {
-		vi.mocked(fetch).mockResolvedValueOnce(new Response("%PDF-1.7\ncompressed bytes\x00\xff", {
-			headers: { "content-type": "application/pdf" },
-		}));
-		const result = await harness()();
-		expect(result.isError).toBe(true);
-		expect(result.content[0].text).toMatch(/PDF|application\/pdf/);
-		expect(result.content[0].text).not.toContain("compressed bytes");
+	it("answers a PDF from its decoded bytes and saves the bytes, naming the file, as Claude Code does", async () => {
+		const pdf = "%PDF-1.7\ncompressed bytes\x00\xff";
+		vi.mocked(fetch).mockResolvedValueOnce(new Response(pdf, { headers: { "content-type": "application/pdf" } }));
+		const result = await harness()({ prompt: "What is it?" });
+		expect(result.isError).toBeUndefined();
+		const saved = result.details.savedFile as string;
+		expect(saved.startsWith(join(work, "fetch-runtime", "tool-results", "webfetch-"))).toBe(true);
+		expect(readFileSync(saved).equals(Buffer.from(pdf))).toBe(true);
+		expect(result.content[0].text.startsWith(`Source: ${url}\nAnswered by ${reader} from the full page`)).toBe(true);
+		expect(result.content[0].text.endsWith(`\n\n[Binary content (application/pdf, ${Buffer.byteLength(pdf)} bytes) also saved to ${saved}]`)).toBe(true);
 	});
 });

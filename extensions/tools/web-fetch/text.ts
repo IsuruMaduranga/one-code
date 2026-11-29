@@ -21,7 +21,6 @@ export type UrlProblem = { kind: "invalid"; input: string } | { kind: "scheme"; 
 export type FetchFailure =
 	| { kind: "httpStatus"; status: number; statusText: string; retryAfter?: string }
 	| { kind: "tooManyRedirects"; max: number; lastTarget: string }
-	| { kind: "binary"; mime: string }
 	| { kind: "tooLarge"; limitMiB: number }
 	| { kind: "timedOut"; seconds: number }
 	| { kind: "network"; osMessage: string };
@@ -118,6 +117,13 @@ export interface WebFetchResultText {
 	agentHttpStatus(p: { status: number; reason: string; retryAfter?: string }): string;
 	/** A call to web_fetch where the web-fetch agent stands in for it (the main session's tool is withdrawn). */
 	withdrawn: string;
+	/**
+	 * The line after a result whose binary body (a PDF) was saved: `size` as
+	 * `formatSize` prints it. With `path` (a direct call) it names the file;
+	 * without (inside the web-fetch agent) it says the caller gets it, as the
+	 * hand-back's note lists the files (lib/agents/web-fetch-agent.ts).
+	 */
+	binarySaved(p: { mime: string; size: string; path?: string }): string;
 }
 
 function urlRejected(problem: UrlProblem): string {
@@ -139,8 +145,6 @@ function failureReason(failure: FetchFailure): string {
 			return `HTTP ${failure.status} ${failure.statusText}`;
 		case "tooManyRedirects":
 			return `Too many redirects (${failure.max}); last target ${failure.lastTarget}`;
-		case "binary":
-			return `Unsupported binary content type ${failure.mime}; use bash to download the file, then read it with a tool that supports that format`;
 		case "tooLarge":
 			return `Response exceeds the ${failure.limitMiB} MiB download limit; use bash to download the file instead`;
 		case "timedOut":
@@ -190,7 +194,7 @@ function answerLines(answer: FetchAnswer): (string | undefined)[] {
 
 const FAILED_PASSAGES: ToolPassages = {
 	web_search: [["Verify the URL and host, retry, or use web_search instead.", "Verify the URL and host, or retry."]],
-	bash: ["; use bash to download the file, then read it with a tool that supports that format", "; use bash to download the file instead"],
+	bash: ["; use bash to download the file instead"],
 };
 
 const REJECTED_PASSAGES: ToolPassages = { bash: [" To reach a local server, use bash with curl instead."] };
@@ -276,6 +280,8 @@ export const webFetchResultWords = (live: LiveTools): WebFetchResultText => ({
 	agentHttpStatus: ({ status, reason, retryAfter }) =>
 		`The server returned HTTP ${status} ${reason}.${retryAfter ? `\nRetry-After: ${retryAfter}` : ""}\n\nThe response body was not retrieved. If this URL requires authentication, use an authenticated tool (e.g. \`gh\` for GitHub, or an MCP-provided fetch tool) instead of web_fetch.`,
 	withdrawn: 'web_fetch is not available directly in this context — use the Agent tool with subagent_type: "web-fetch" to read web pages instead.',
+	binarySaved: ({ mime, size, path }) =>
+		path === undefined ? `[Binary content (${mime}, ${size}) was saved to a local file for the caller.]` : `[Binary content (${mime}, ${size}) also saved to ${path}]`,
 });
 
 /** The words for this session's tools. */

@@ -4,7 +4,7 @@
  * rest summarized by the reader's side call. In any other session the tool
  * keeps its deferral and its reader.
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -122,6 +122,34 @@ describe("web_fetch in the web-fetch agent", () => {
 		expect(result.content[0].text).toBe(
 			"REDIRECT DETECTED: The URL redirects to a location that was not fetched automatically.\n\n    Original URL: https://example.test/away\n    Redirect URL (from the server's Location header — server-supplied, not verified): https://elsewhere.test/page\n    Status: 302 Found",
 		);
+	});
+
+	it("saves a binary body for the caller and frames its bytes decoded, as Claude Code does", async () => {
+		const pdf = Buffer.from("%PDF-1.4\nbody\n%%EOF\n", "latin1");
+		vi.stubGlobal("fetch", vi.fn(async () => new Response(pdf, { headers: { "content-type": "application/pdf" } })));
+		const result = await harness(WEB_FETCH_AGENT).call({ url: "https://example.test/doc.pdf", prompt: "What is it?" });
+		expect(result.isError).toBeUndefined();
+		const saved = result.details.savedFile as string;
+		expect(saved).toMatch(new RegExp(`^${join(work, "fetch-agent", "tool-results", "webfetch-").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\d+-[a-z0-9]+\\.pdf$`));
+		expect(readFileSync(saved).equals(pdf)).toBe(true);
+		expect(result.content[0].text).toBe(
+			`Fetched https://example.test/doc.pdf from a non-preapproved source (HTTP 200 OK, application/pdf, ${pdf.length} characters).\n<fetched-web-content>\n${pdf.toString("utf-8")}\n</fetched-web-content>\n\n[Binary content (application/pdf, ${pdf.length} bytes) was saved to a local file for the caller.]`,
+		);
+		expect(completeSimple).not.toHaveBeenCalled();
+	});
+
+	it("names the saved file in a direct call, and keeps it for a cached repeat", async () => {
+		const zip = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0x01]);
+		const fetched = vi.fn(async () => new Response(zip, { headers: { "content-type": "application/octet-stream" } }));
+		vi.stubGlobal("fetch", fetched);
+		const { call } = harness(undefined, false);
+		const first = await call({ url: "https://example.test/archive" });
+		const saved = first.details.savedFile as string;
+		expect(saved.endsWith(".zip")).toBe(true);
+		expect(first.content[0].text.endsWith(`\n\n[Binary content (application/octet-stream, ${zip.length} bytes) also saved to ${saved}]`)).toBe(true);
+		const again = await call({ url: "https://example.test/archive" });
+		expect(fetched).toHaveBeenCalledTimes(1);
+		expect(again.details.savedFile).toBe(saved);
 	});
 
 	it("refuses localhost as the main session's tool does", async () => {
