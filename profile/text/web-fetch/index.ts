@@ -5,7 +5,7 @@
  */
 
 import type { LiveTools, WebFetchText } from "../../../extensions/sdk/profile.ts";
-import { webFetchDescription } from "./description.ts";
+import { WEB_FETCH_AGENT_TOOL_DESCRIPTION, webFetchDescription } from "./description.ts";
 
 /** The summary's closing instruction: a preapproved documentation site's text may be quoted freely; any other page's under the quoting rules. */
 const OVERFLOW_GUIDELINES = {
@@ -39,6 +39,14 @@ export const webFetchText = (live: LiveTools): WebFetchText => ({
 			"Question to answer from the page. A small same-provider model reads the whole page and returns just the answer, keeping long pages out of context. Omit to get the raw page markdown",
 		offset: "Character offset to resume from for a long page",
 		max_chars: (defaultChars) => `Characters to return (default ${defaultChars})`,
+	},
+	agent: {
+		description: WEB_FETCH_AGENT_TOOL_DESCRIPTION,
+		params: {
+			url: "The URL to fetch content from",
+			prompt: "The prompt to run on the fetched content",
+			offset: "Character position in the page text to start reading from. Use it to read on through a page too long for one call, with the value the previous result gave.",
+		},
 	},
 	searchKeywords: ["fetch", "url", "webpage", "web page", "read page", "http", "download", "docs", "article"],
 	// The page is untrusted (a fetched page telling the reader to do something

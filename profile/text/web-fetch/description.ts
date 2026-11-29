@@ -37,6 +37,14 @@ Usage notes:
   - For GitHub URLs, prefer using the gh CLI via bash instead (e.g., gh pr view, gh issue view, gh api).
 `;
 
+/** Inside the web-fetch agent, on every tier: Claude Code's description there, with One Code's tool name. */
+export const WEB_FETCH_AGENT_TOOL_DESCRIPTION = `Fetches a URL, converts the page to markdown, and answers \`prompt\` against it using a small fast model.
+
+- Fails on authenticated/private URLs — use an authenticated MCP tool or \`gh\` for those instead.
+- Fails on localhost and other hostnames without a dot; for a local server, use curl via bash.
+- HTTP is upgraded to HTTPS. Cross-host redirects are returned to you rather than followed; call again with the redirect URL.
+- Responses are cached for 15 minutes per URL.`;
+
 export function webFetchDescription(form: DescriptionForm): string {
 	return form === "long" ? WEB_FETCH_LONG_DESCRIPTION : WEB_FETCH_SHORT_DESCRIPTION;
 }

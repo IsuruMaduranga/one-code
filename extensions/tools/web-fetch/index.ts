@@ -39,7 +39,7 @@ import { fetchOutcome, isPrivateOrLocalUrl, nativeFetchBody, type ThinkingFields
 import { persistIfLarge, sessionResultsDir, toolResultsDir } from "../../lib/request/persisted-output.ts";
 import { shownLine, toolRenderers, withResultDisplay } from "../../lib/ui/tui-render.ts";
 import { type Received, receivedLine } from "./received.ts";
-import { registerFormTool } from "../../lib/profile/tool-variants.ts";
+import { type DescriptionForm, registerFormTool } from "../../lib/profile/tool-variants.ts";
 import { isBinaryMediaType, mediaType, readResponseBody, shownMediaType, WebFetchFailure } from "./response.ts";
 import { pageContent } from "./page-content.ts";
 import type { FetchAnswer, ReaderFailure, WebFetchText } from "./text.ts";
@@ -292,19 +292,28 @@ function webFetchExtension(pi: ExtensionAPI) {
 		}
 	};
 
-	// Short or long text by the model's tier (the profile's description, lib/profile/tool-variants.ts).
+	/** The tool's words inside the web-fetch agent, where the profile gives them. */
+	const agentWords = agentFrame ? text.agent : undefined;
+	// Short or long text by the model's tier (the profile's description, lib/profile/tool-variants.ts); one text inside the agent.
+	const describe = (form: DescriptionForm) => agentWords?.description ?? text.description(form);
 	const tool = defineTool({
 		name: "web_fetch",
 		label: "Web Fetch",
 		// The model reads the page with its framing; the user sees Claude Code's "Received 2.4KB (200 OK)", the text on ctrl+o.
 		...withResultDisplay(toolRenderers("Web Fetch"), (result, expanded) => (expanded ? undefined : receivedLine(result.details as FetchDetails | undefined))),
-		description: text.description("short"),
-		parameters: Type.Object({
-			url: Type.String({ description: text.params.url }),
-			prompt: Type.Optional(Type.String({ description: text.params.prompt })),
-			offset: Type.Optional(Type.Integer({ minimum: 0, description: text.params.offset })),
-			max_chars: Type.Optional(Type.Integer({ minimum: 1000, maximum: 100_000, description: text.params.max_chars(DEFAULT_MAX_CHARS) })),
-		}),
+		description: describe("short"),
+		parameters: agentWords
+			? Type.Object({
+					url: Type.String({ description: agentWords.params.url }),
+					prompt: Type.String({ description: agentWords.params.prompt }),
+					offset: Type.Optional(Type.Integer({ minimum: 0, description: agentWords.params.offset })),
+				})
+			: Type.Object({
+					url: Type.String({ description: text.params.url }),
+					prompt: Type.Optional(Type.String({ description: text.params.prompt })),
+					offset: Type.Optional(Type.Integer({ minimum: 0, description: text.params.offset })),
+					max_chars: Type.Optional(Type.Integer({ minimum: 1000, maximum: 100_000, description: text.params.max_chars(DEFAULT_MAX_CHARS) })),
+				}),
 		async execute(toolCallId, params, signal, _onUpdate, ctx) {
 			const normalized = normalizeUrl(params.url);
 			if ("problem" in normalized) {
@@ -365,7 +374,7 @@ function webFetchExtension(pi: ExtensionAPI) {
 					return `${text}\n\n${webFetchResultText(view.live).binarySaved({ ...facts, ...where })}`;
 				};
 
-				// The web-fetch agent gets the page itself in its frame, `max_chars` aside: the frame keeps its own clip.
+				// The web-fetch agent gets the page itself in its frame, which keeps its own clip.
 				if (agentFrame) {
 					const preapproved = isPreapprovedUrl(target);
 					const facts = await pageFrame({
@@ -411,7 +420,7 @@ function webFetchExtension(pi: ExtensionAPI) {
 				}
 
 				const offset = params.offset ?? 0;
-				const page = paginate(entry.markdown, offset, params.max_chars ?? DEFAULT_MAX_CHARS);
+				const page = paginate(entry.markdown, offset, (params as { max_chars?: number }).max_chars ?? DEFAULT_MAX_CHARS);
 				// A binary body is not paged through, as its frame offers no offset either: the saved file is the way to read it.
 				const nextOffset = isBinaryMediaType(entry.mime) ? undefined : page.nextOffset;
 				const window = page.truncated ? { from: offset, to: offset + page.text.length, total: page.totalChars, next: nextOffset } : undefined;
@@ -463,7 +472,7 @@ function webFetchExtension(pi: ExtensionAPI) {
 			}
 		},
 	});
-	registerFormTool(pi, tool, text.description);
+	registerFormTool(pi, tool, describe);
 
 	// The web-fetch agent's one tool is up front, as Claude Code declares it there.
 	if (!agentFrame) deferBaseTool(pi.events, "web_fetch", text.searchKeywords);

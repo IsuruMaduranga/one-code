@@ -45,6 +45,13 @@ export interface WebFetchText {
 	/** Short on frontier and workhorse, long on cheap and tiny (lib/profile/tool-variants.ts). */
 	description(form: DescriptionForm): string;
 	params: Record<"url" | "prompt" | "offset", string> & { max_chars(defaultChars: number): string };
+	/**
+	 * The tool as the web-fetch agent sees it, compatible with Claude Code's
+	 * WebFetch there: one description on every tier, `prompt` required, no
+	 * `max_chars` (the frame keeps its own clip). Absent, the agent gets the
+	 * main session's definition.
+	 */
+	agent?: { description: string; params: Record<"url" | "prompt" | "offset", string> };
 	/** Search terms for `tool_search`, beyond the tool's name and description. */
 	searchKeywords: string[];
 	/** The reader model's prompt; `page` is already framed. `cutAt` when the page was cut to fit. */
