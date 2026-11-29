@@ -71,7 +71,7 @@ export async function readResponseBody(response: Response, signal?: AbortSignal)
 		decoder = new TextDecoder("utf-8");
 	}
 	const reader = response.body?.getReader();
-	if (!reader) return binary ? { text: "", bytes: Buffer.alloc(0) } : { text: "" };
+	if (!reader) return { text: "", ...(binary ? { bytes: Buffer.alloc(0) } : {}) };
 	const onAbort = () => { void reader.cancel(signal?.reason).catch(() => {}); };
 	signal?.addEventListener("abort", onAbort, { once: true });
 	let size = 0;
@@ -85,11 +85,13 @@ export async function readResponseBody(response: Response, signal?: AbortSignal)
 			if (done) break;
 			size += value.byteLength;
 			if (size > MAX_BODY_BYTES) throw new WebFetchFailure({ kind: "tooLarge", limitMiB: MAX_BODY_BYTES / (1024 * 1024) });
+			// A binary body is decoded once, whole, below.
 			if (binary) chunks.push(value);
-			text += decoder.decode(value, { stream: true });
+			else text += decoder.decode(value, { stream: true });
 		}
-		text += decoder.decode();
-		return binary ? { text, bytes: Buffer.concat(chunks) } : { text };
+		if (!binary) return { text: text + decoder.decode() };
+		const bytes = Buffer.concat(chunks);
+		return { text: decoder.decode(bytes), bytes };
 	} finally {
 		signal?.removeEventListener("abort", onAbort);
 		void reader.cancel().catch(() => {});
@@ -133,7 +135,7 @@ const EXTENSIONS: Record<string, string> = {
 	"font/otf": "otf",
 };
 
-/** Leading bytes that name a format when the media type does not (`application/octet-stream`). */
+/** Leading bytes that name a format when the media type does not (`application/octet-stream`), as Claude Code also sniffs. */
 const SIGNATURES: [prefix: number[], extension: string][] = [
 	[[0x25, 0x50, 0x44, 0x46, 0x2d], "pdf"],
 	[[0x89, 0x50, 0x4e, 0x47], "png"],

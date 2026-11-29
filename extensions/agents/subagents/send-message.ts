@@ -17,7 +17,7 @@ import { OUTPUT_CAP } from "./outcome.ts";
 import { FORK_AGENT, type RunRegistry } from "./runs.ts";
 import { formatStats } from "../../lib/agents/usage.ts";
 import type { SubagentsText } from "./text.ts";
-import { handBackWarning, oneShotNote, sessionOutlivesTurn } from "../../lib/notify/notifications.ts";
+import { handBackWarning, oneShotNote, sessionOutlivesTurn, withReview } from "../../lib/notify/notifications.ts";
 import type { LiveRunRegistry } from "./live-runs.ts";
 import { awaitHandBackReview } from "./hand-back-review.ts";
 import type { SubagentWidget } from "./panel-widget.ts";
@@ -327,7 +327,7 @@ export function createSendMessage(
 						type: "text",
 						text:
 							`${subagentResultText().inlineReply({ name: record.name, note: oneShotNote("agentTurn") })}\n\n` +
-							`${relocationNote}${outcome.harnessNote ? `${outcome.harnessNote}\n\n` : ""}${bounded(outcome.output, `${taskId}-reply`, OUTPUT_CAP)}\n\n(${formatStats(outcome.toolCalls, outcome.usage)})`,
+							`${relocationNote}${withReview(bounded(outcome.output, `${taskId}-reply`, OUTPUT_CAP), outcome.harnessNote)}\n\n(${formatStats(outcome.toolCalls, outcome.usage)})`,
 					},
 				],
 				details: { agentRuns: [record] },

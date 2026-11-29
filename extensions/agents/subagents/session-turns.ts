@@ -17,7 +17,6 @@ import type { ChildOutcome } from "./outcome.ts";
 import { addUsage, emptyUsage, type UsageTotals } from "../../lib/agents/usage.ts";
 import { type RunFailure, subagentResultText } from "../../lib/agents/subagent-text.ts";
 import { savedFilesNote } from "../../lib/agents/web-fetch-agent.ts";
-import { sep } from "node:path";
 
 /** Where a guard in the child reports that it stopped the turn (the tracker; runner.ts wires it to the child's bus). */
 export interface TurnFailureSink {
@@ -77,16 +76,16 @@ export class SessionTurnTracker implements HandbackSlot, TurnFailureSink {
 	 * Set for the built-in web-fetch agent (`trackSavedWebFiles`): the folder
 	 * its web_fetch saves binary bodies in, and the files this turn saved.
 	 */
-	private savedWeb: { dir: string; paths: string[] } | undefined;
+	private savedWeb: { dir: string; paths: Set<string> } | undefined;
 
 	/** This run is the built-in web-fetch agent: its turns' outcomes carry the saved-files note for the hand-back. */
 	trackSavedWebFiles(dir: string): void {
-		this.savedWeb = { dir, paths: [] };
+		this.savedWeb = { dir, paths: new Set() };
 	}
 
 	/** Call when a new turn is started (a prompt sent while idle). */
 	beginTurn(): void {
-		if (this.savedWeb) this.savedWeb.paths = [];
+		this.savedWeb?.paths.clear();
 		this.turnText = "";
 		this.providerError = undefined;
 		this.aborted = undefined;
@@ -137,7 +136,7 @@ export class SessionTurnTracker implements HandbackSlot, TurnFailureSink {
 			case "tool_execution_end": {
 				// The tool's own details, never the model's text: web_fetch names the file it saved (tools/web-fetch/index.ts).
 				const saved = event.toolName === "web_fetch" ? (event.result?.details as { savedFile?: unknown } | undefined)?.savedFile : undefined;
-				if (this.savedWeb && typeof saved === "string" && !this.savedWeb.paths.includes(saved)) this.savedWeb.paths.push(saved);
+				if (typeof saved === "string") this.savedWeb?.paths.add(saved);
 				return false;
 			}
 			case "message_end": {
@@ -169,7 +168,7 @@ export class SessionTurnTracker implements HandbackSlot, TurnFailureSink {
 	turnOutcome(): ChildOutcome {
 		const outcome = finishOutcome(this.result, this.providerError, this.toolCalls, this.usage, this.actions, this.aborted, this.harnessStop);
 		if (!this.savedWeb) return outcome;
-		return { ...outcome, harnessNote: savedFilesNote({ dirs: [this.savedWeb.dir], paths: [...this.savedWeb.paths] }, sep) };
+		return { ...outcome, harnessNote: savedFilesNote(this.savedWeb.dir, [...this.savedWeb.paths]) };
 	}
 }
 

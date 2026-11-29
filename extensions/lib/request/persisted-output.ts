@@ -48,6 +48,11 @@ export function sessionResultsDir(ctx: SessionCtx | undefined): string {
 	return sessionTempDir(ctx);
 }
 
+/** The folder a session's saved outputs go in: `<sessionResultsDir>/tool-results`, Claude Code's name for it. */
+export function toolResultsDir(ctx: SessionCtx | undefined): string {
+	return join(sessionResultsDir(ctx), "tool-results");
+}
+
 /**
  * The project's session folder, where every session's transcript sits: auto
  * mode's decision log (one for the project, each line naming its session) and

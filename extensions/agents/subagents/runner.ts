@@ -15,8 +15,7 @@
 import { childWriteWatcher } from "../../lib/agents/child-writes.ts";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { sessionResultsDir } from "../../lib/request/persisted-output.ts";
+import { toolResultsDir } from "../../lib/request/persisted-output.ts";
 import { WEB_FETCH_AGENT } from "../../lib/agents/web-fetch-agent.ts";
 import { type AgentSession, type ExtensionAPI, type ExtensionError, getAgentDir, SessionManager, SettingsManager, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { Api, Message, Model } from "@earendil-works/pi-ai";
@@ -97,7 +96,7 @@ export function builtInAgentName(agent: Pick<AgentDefinition, "name" | "source">
  */
 function trackWebFetchSaves(tracker: SessionTurnTracker, spec: Pick<ChildSessionSpec, "agent" | "cwd">, session: Session): void {
 	if (builtInAgentName(spec.agent) !== WEB_FETCH_AGENT) return;
-	tracker.trackSavedWebFiles(join(sessionResultsDir({ cwd: spec.cwd, sessionManager: session.sessionManager }), "tool-results"));
+	tracker.trackSavedWebFiles(toolResultsDir({ cwd: spec.cwd, sessionManager: session.sessionManager }));
 }
 
 /** The fields buildChildSession needs — the common subset of a blocking and a resident run. */
