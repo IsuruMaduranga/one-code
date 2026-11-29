@@ -1434,6 +1434,29 @@ describe("PERMISSIONS-REVIEW-2026-09-05 medium findings", () => {
 			expect(decide({ ...base, toolName: "web_fetch", subject: "https://docs.example.com.evil.test/a", allow }).decision).toBe("ask");
 		});
 
+		it("fetches a preapproved documentation page without asking, once no rule decided it", () => {
+			const docs = "https://docs.python.org/3/library/json.html";
+			for (const mode of ["default", "acceptEdits", "dontAsk"] as const) {
+				expect(decide({ ...base, mode, toolName: "web_fetch", subject: docs })).toEqual({ decision: "allow", cause: "preapproved" });
+				expect(decide({ ...base, mode, toolName: "web_fetch", subject: "https://example.com/" }).decision).not.toBe("allow");
+			}
+			// A GitHub repository counts only at its root and on its main branch.
+			expect(decide({ ...base, toolName: "web_fetch", subject: "https://github.com/anthropics/claude-code" }).decision).toBe("allow");
+			expect(decide({ ...base, toolName: "web_fetch", subject: "https://docs.python.org.evil.test/3/" }).decision).toBe("ask");
+			// Deny and ask rules still bind it.
+			expect(decide({ ...base, toolName: "web_fetch", subject: docs, deny: parseRules(["WebFetch(domain:docs.python.org)"]) }).decision).toBe("deny");
+			expect(decide({ ...base, toolName: "web_fetch", subject: docs, ask: parseRules(["WebFetch"]) }).decision).toBe("ask");
+			// A URL glob rule matches the raw spelling, so only a URL spelled as fetched counts as preapproved.
+			const globDeny = parseRules(["WebFetch(https://docs.python.org/*)"]);
+			for (const spelling of ["http://docs.python.org/3/", "https://DOCS.python.org/3/", "HTTPS://docs.python.org/3/"]) {
+				expect(decide({ ...base, toolName: "web_fetch", subject: spelling, deny: globDeny }).decision).toBe("ask");
+			}
+			// Auto mode skips the classifier for it on every model; any other page is classified.
+			expect(decide({ ...base, mode: "auto", claudeCodeFastPaths: true, toolName: "web_fetch", subject: docs }).decision).toBe("allow");
+			expect(decide({ ...base, mode: "auto", toolName: "web_fetch", subject: docs })).toEqual({ decision: "allow", cause: "preapproved" });
+			expect(decide({ ...base, mode: "auto", claudeCodeFastPaths: true, toolName: "web_fetch", subject: "https://example.com/" }).decision).toBe("classify");
+		});
+
 		it("judges monitor's command with bash-rule semantics", () => {
 			const allow = parseRules(["monitor(tail:*)"]);
 			expect(decide({ ...base, toolName: "monitor", subject: "tail -f app.log", allow }).decision).toBe("allow");

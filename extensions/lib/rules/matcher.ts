@@ -17,6 +17,7 @@ import { domainToASCII } from "node:url";
 import { analyzeShellCommand, gateKnowsCommand, INLINE_SCRIPT_SHELLS, inlineShellScripts, isUnknownTilde, leadTokens, movesDirectory, namesWrite, parseCommand, programName, resolvePayload, type ShellEvidence } from "../shell/shell-analysis.ts";
 import { pathArgument, resolveForContainment, toAbsolute, toAbsoluteBash } from "../shell/paths.ts";
 import { isSensitivePath } from "../shell/sensitive.ts";
+import { isPreapprovedUrl } from "./preapproved-hosts.ts";
 import { isProtectedPath, isWritingTool } from "./protected-paths.ts";
 import { normalizeToolPath } from "./tool-path.ts";
 import { powershellTreeContainedEdits, powershellTreeNamesWrite, powershellTreeUnlistedOnly } from "../shell/powershell-tree.ts";
@@ -945,6 +946,16 @@ function matchesDomainPattern(pattern: string, host: string): boolean {
 	return new RegExp(`^${subdomains ? "(?:[^.:]+\\.)+" : ""}${source}$`).test(candidate);
 }
 
+/** Whether `url` is already the https URL web_fetch fetches, in `URL`'s canonical spelling. */
+function spelledAsFetched(url: string): boolean {
+	try {
+		const parsed = new URL(url);
+		return parsed.protocol === "https:" && parsed.href === url;
+	} catch {
+		return false;
+	}
+}
+
 /** Domain rules match normalized hosts; other patterns are globs over the whole URL. */
 function matchesUrlPattern(pattern: string, url: string): boolean {
 	const domain = pattern.match(/^domain:(.+)$/)?.[1]?.trim();
@@ -1331,6 +1342,8 @@ export interface Decision {
 		| "sandboxed"
 		/** A read tool outside the working space, allowed unclassified in auto mode (Claude Code's safe allowlist). */
 		| "outside-read"
+		/** A web_fetch of a preapproved documentation page (preapproved-hosts.ts), once no rule decided it. */
+		| "preapproved"
 		/** A read tool outside the working space, refused by `blockReadsOutsideWorkingDirectories`. */
 		| "blocked-outside-read"
 		/** A read, or an acceptEdits write, whose path is outside the working directory. */
@@ -1965,6 +1978,13 @@ export function decide(params: DecideInput): Decision {
 		const evidence = shellEvidence(subject);
 		if (!evidence.writes.some((write) => isProtected(write.absolute, write.resolved)) && !writesUnderFamilyRule(familyTargets(evidence))) return { decision: "allow", cause: "sandboxed" };
 	}
+
+	// A page on a preapproved documentation site is fetched without asking once
+	// no rule decided the call, as Claude Code does, in auto mode too on every
+	// model (Claude Code's local classifier path skips it the same way). Only a
+	// URL already spelled as fetched (https, canonical) counts: a glob rule
+	// matches the raw spelling, so `http://` or an uppercase host would slip past it.
+	if (tool === "web_fetch" && subject && spelledAsFetched(subject) && isPreapprovedUrl(subject)) return { decision: "allow", cause: "preapproved" };
 
 	if (mode === "auto" && (DELEGATION_TOOLS.has(tool) || CLASSIFY_IN_AUTO_TOOLS.has(tool))) {
 		return { decision: "classify", cause: "mode" };

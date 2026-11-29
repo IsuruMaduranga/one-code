@@ -43,7 +43,7 @@ function harness(agent: string | undefined, child = agent !== undefined) {
 	fake.events.on(DEFER_CHANNEL, (data) => deferred.push((data as { name: string }).name));
 	webFetchExtension(fake.pi as never);
 	const call = (params: Record<string, unknown>) => fake.tools.get("web_fetch")!.execute("fetch-agent", params, undefined, undefined, ctx) as Promise<Result>;
-	return { call, deferred };
+	return { call, deferred, tool: fake.tools.get("web_fetch") as unknown as { description: string; parameters: { required?: string[]; properties: Record<string, { description?: string }> } } };
 }
 
 const page = (body: string, init: ResponseInit = {}) => new Response(body, { headers: { "content-type": "text/plain; charset=utf-8" }, ...init });
@@ -62,6 +62,23 @@ describe("web_fetch in the web-fetch agent", () => {
 		expect(harness(WEB_FETCH_AGENT).deferred).toEqual([]);
 		expect(harness("explore").deferred).toEqual(["web_fetch"]);
 		expect(harness(undefined).deferred).toEqual(["web_fetch"]);
+	});
+
+	it("declares the agent's own definition there: one description, `prompt` required, no `max_chars`", () => {
+		const words = requireText("webFetch");
+		const agentTool = harness(WEB_FETCH_AGENT).tool;
+		expect(agentTool.description).toBe(words.agent?.description);
+		expect(agentTool.parameters.required).toEqual(["url", "prompt"]);
+		expect(Object.keys(agentTool.parameters.properties)).toEqual(["url", "prompt", "offset"]);
+		expect(agentTool.parameters.properties.offset.description).toBe(words.agent?.params.offset);
+		// Strict as Claude Code's: an unknown argument (a `max_chars` sent from habit) fails, a URL must be one.
+		expect(agentTool.parameters).toMatchObject({ additionalProperties: false, properties: { url: { format: "uri" } } });
+		// Every other session keeps the main definition, `max_chars` and an optional `prompt` with it.
+		for (const other of [harness("explore").tool, harness(undefined).tool]) {
+			expect(other.description).toBe(words.description("short"));
+			expect(other.parameters.required).toEqual(["url"]);
+			expect(Object.keys(other.parameters.properties)).toContain("max_chars");
+		}
 	});
 
 	it("returns the page itself in its frame, with no model call", async () => {

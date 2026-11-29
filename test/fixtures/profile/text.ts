@@ -114,6 +114,10 @@ export const webFetch: NonNullable<ProfileText["webFetch"]> = {
 		offset: "[webFetch.params.offset]",
 		max_chars: (defaultChars) => mark("webFetch.params.max_chars", defaultChars),
 	},
+	agent: {
+		description: "[webFetch.agent.description]",
+		params: { url: "[webFetch.agent.params.url]", prompt: "[webFetch.agent.params.prompt]", offset: "[webFetch.agent.params.offset]" },
+	},
 	searchKeywords: ["[webFetch.searchKeywords]"],
 	reader: {
 		system: "[webFetch.reader.system]",

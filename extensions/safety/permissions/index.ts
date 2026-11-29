@@ -1550,7 +1550,7 @@ function permissionsExtension(pi: ExtensionAPI) {
 
 		if (result.decision === "allow" && !floorReason) {
 			if (mode === "auto") {
-				if (result.cause === "read-only") logDecision(ctx, { tool: event.toolName, subject: matchSubject, outcome: "allow", source: "pre-gate" });
+				if (result.cause === "read-only" || result.cause === "preapproved") logDecision(ctx, { tool: event.toolName, subject: matchSubject, outcome: "allow", source: "pre-gate" });
 				noteAllow();
 			}
 			return undefined;

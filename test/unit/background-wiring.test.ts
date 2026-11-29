@@ -622,6 +622,13 @@ async function freshSessionNotify(reason: string) {
 	return notify;
 }
 
+/**
+ * A test that streams a real 12,000-line command. Each takes under a second
+ * alone or under CPU load (macOS and Linux, 2026-11-29); the full suite on a
+ * 4-CPU CI runner once took one past the default 5 s.
+ */
+const LONG_STREAM_MS = 15_000;
+
 describe("background wiring: monitor lifecycle (LIFECYCLE-REVIEW-2026-09-06)", () => {
 	it("H1: a monitor whose command ends after session_shutdown repaints nothing, notifies nothing, and never throws", async () => {
 		const fake = mount();
@@ -943,7 +950,7 @@ describe("background wiring: monitor lifecycle (LIFECYCLE-REVIEW-2026-09-06)", (
 		}
 	});
 
-	it("a one-shot monitor past the in-memory cap persists every line from its spool", async () => {
+	it("a one-shot monitor past the in-memory cap persists every line from its spool", { timeout: LONG_STREAM_MS }, async () => {
 		const dir = mkdtempSync(join(tmpdir(), "monitor-oneshot-spool-"));
 		try {
 			const fake = mount();
@@ -977,7 +984,7 @@ describe("background wiring: monitor lifecycle (LIFECYCLE-REVIEW-2026-09-06)", (
 		}
 	});
 
-	it("a session-less one-shot monitor past the in-memory cap still spools every line", async () => {
+	it("a session-less one-shot monitor past the in-memory cap still spools every line", { timeout: LONG_STREAM_MS }, async () => {
 		const fake = mount();
 		const persisted = vi.spyOn(toolResultWords, "persisted");
 		await fake.tools.get("monitor")!.execute(
@@ -1000,7 +1007,7 @@ describe("background wiring: monitor lifecycle (LIFECYCLE-REVIEW-2026-09-06)", (
 		}
 	});
 
-	it("a one-shot monitor past the in-memory cap whose spool fails says only the tail was kept", async () => {
+	it("a one-shot monitor past the in-memory cap whose spool fails says only the tail was kept", { timeout: LONG_STREAM_MS }, async () => {
 		const dir = mkdtempSync(join(tmpdir(), "monitor-oneshot-spool-fail-"));
 		spool.fail = true;
 		try {
