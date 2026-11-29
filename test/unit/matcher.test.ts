@@ -1446,6 +1446,11 @@ describe("PERMISSIONS-REVIEW-2026-09-05 medium findings", () => {
 			// Deny and ask rules still bind it.
 			expect(decide({ ...base, toolName: "web_fetch", subject: docs, deny: parseRules(["WebFetch(domain:docs.python.org)"]) }).decision).toBe("deny");
 			expect(decide({ ...base, toolName: "web_fetch", subject: docs, ask: parseRules(["WebFetch"]) }).decision).toBe("ask");
+			// A URL glob rule matches the raw spelling, so only a URL spelled as fetched counts as preapproved.
+			const globDeny = parseRules(["WebFetch(https://docs.python.org/*)"]);
+			for (const spelling of ["http://docs.python.org/3/", "https://DOCS.python.org/3/", "HTTPS://docs.python.org/3/"]) {
+				expect(decide({ ...base, toolName: "web_fetch", subject: spelling, deny: globDeny }).decision).toBe("ask");
+			}
 			// Auto mode skips the classifier for it only on a model with Claude Code's fast paths.
 			expect(decide({ ...base, mode: "auto", claudeCodeFastPaths: true, toolName: "web_fetch", subject: docs }).decision).toBe("allow");
 			expect(decide({ ...base, mode: "auto", toolName: "web_fetch", subject: docs }).decision).toBe("classify");

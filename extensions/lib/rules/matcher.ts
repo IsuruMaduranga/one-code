@@ -946,6 +946,16 @@ function matchesDomainPattern(pattern: string, host: string): boolean {
 	return new RegExp(`^${subdomains ? "(?:[^.:]+\\.)+" : ""}${source}$`).test(candidate);
 }
 
+/** Whether `url` is already the https URL web_fetch fetches, in `URL`'s canonical spelling. */
+function spelledAsFetched(url: string): boolean {
+	try {
+		const parsed = new URL(url);
+		return parsed.protocol === "https:" && parsed.href === url;
+	} catch {
+		return false;
+	}
+}
+
 /** Domain rules match normalized hosts; other patterns are globs over the whole URL. */
 function matchesUrlPattern(pattern: string, url: string): boolean {
 	const domain = pattern.match(/^domain:(.+)$/)?.[1]?.trim();
@@ -1971,8 +1981,10 @@ export function decide(params: DecideInput): Decision {
 
 	// A page on a preapproved documentation site is fetched without asking once
 	// no rule decided the call, as Claude Code does. Auto mode skips the
-	// classifier for it only on a model with Claude Code's fast paths.
-	if (tool === "web_fetch" && subject && isPreapprovedUrl(subject) && (mode !== "auto" || fastPaths)) return { decision: "allow", cause: "preapproved" };
+	// classifier for it only on a model with Claude Code's fast paths. Only a
+	// URL already spelled as fetched (https, canonical) counts: a glob rule
+	// matches the raw spelling, so `http://` or an uppercase host would slip past it.
+	if (tool === "web_fetch" && subject && spelledAsFetched(subject) && isPreapprovedUrl(subject) && (mode !== "auto" || fastPaths)) return { decision: "allow", cause: "preapproved" };
 
 	if (mode === "auto" && (DELEGATION_TOOLS.has(tool) || CLASSIFY_IN_AUTO_TOOLS.has(tool))) {
 		return { decision: "classify", cause: "mode" };
