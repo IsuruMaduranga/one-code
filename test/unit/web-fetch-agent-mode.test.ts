@@ -4,7 +4,7 @@
  * rest summarized by the reader's side call. In any other session the tool
  * keeps its deferral and its reader.
  */
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +12,7 @@ import type { AssistantMessage, Context } from "@earendil-works/pi-ai";
 import type { completeSimple as CompleteSimple } from "@earendil-works/pi-ai/compat";
 import { registryStream } from "./helpers/side-call-registry.ts";
 import webFetchExtension from "../../extensions/tools/web-fetch/index.ts";
+import { saveBinary } from "../../extensions/tools/web-fetch/saved-binary.ts";
 import { markChildBus } from "../../extensions/lib/agents/child-extensions.ts";
 import { DEFER_CHANNEL } from "../../extensions/lib/request/deferred.ts";
 import { WEB_FETCH_AGENT } from "../../extensions/lib/agents/web-fetch-agent.ts";
@@ -159,6 +160,26 @@ describe("web_fetch in the web-fetch agent", () => {
 		expect(result.content[0].text).toContain(`Showing characters 0–1000 of ${body.length}.\n`);
 		expect(result.content[0].text).not.toContain("Continue with offset");
 		expect(result.details.nextOffset).toBeUndefined();
+	});
+
+	it("saves a body under its folder, or says why it could not", async () => {
+		const saved = await saveBinary(Buffer.from("%PDF-1.4"), "application/pdf", join(work, "out"));
+		expect("path" in saved && readFileSync(saved.path, "latin1")).toBe("%PDF-1.4");
+		writeFileSync(join(work, "blocked"), "");
+		expect(await saveBinary(Buffer.from("x"), "application/pdf", join(work, "blocked", "out"))).toEqual({ error: expect.stringContaining("blocked") });
+	});
+
+	it("names a failed save in the result and fetches again on the next call", async () => {
+		writeFileSync(join(work, "fetch-agent"), ""); // a file where the results folder should be
+		const pdf = Buffer.from("%PDF-1.4\n");
+		const fetched = vi.fn(async () => new Response(pdf, { headers: { "content-type": "application/pdf" } }));
+		vi.stubGlobal("fetch", fetched);
+		const { call } = harness(undefined, false);
+		const result = await call({ url: "https://example.test/doc.pdf" });
+		expect(result.details.savedFile).toBeUndefined();
+		expect(result.content[0].text).toMatch(/\n\n\[Binary content \(application\/pdf, 9 bytes\) could not be saved to a local file: .+\]$/);
+		await call({ url: "https://example.test/doc.pdf" });
+		expect(fetched).toHaveBeenCalledTimes(2);
 	});
 
 	it("refuses localhost as the main session's tool does", async () => {

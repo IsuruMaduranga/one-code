@@ -803,6 +803,7 @@ export class SubagentRuntime {
 					usage: tracker.usage,
 					actions: tracker.actions,
 					failed: true,
+					harnessNote: tracker.turnOutcome().harnessNote,
 				});
 			});
 		};

@@ -121,9 +121,11 @@ export interface WebFetchResultText {
 	 * The line after a result whose binary body (a PDF) was saved: `size` as
 	 * `formatSize` prints it. With `path` (a direct call) it names the file;
 	 * without (inside the web-fetch agent) it says the caller gets it, as the
-	 * hand-back's note lists the files (lib/agents/web-fetch-agent.ts).
+	 * hand-back's note lists the files (lib/agents/web-fetch-agent.ts). With
+	 * `error` the save failed, and the line says so (Claude Code says nothing;
+	 * a tool's failure is never silent here).
 	 */
-	binarySaved(p: { mime: string; size: string; path?: string }): string;
+	binarySaved(p: { mime: string; size: string; path?: string; error?: string }): string;
 }
 
 function urlRejected(problem: UrlProblem): string {
@@ -280,8 +282,12 @@ export const webFetchResultWords = (live: LiveTools): WebFetchResultText => ({
 	agentHttpStatus: ({ status, reason, retryAfter }) =>
 		`The server returned HTTP ${status} ${reason}.${retryAfter ? `\nRetry-After: ${retryAfter}` : ""}\n\nThe response body was not retrieved. If this URL requires authentication, use an authenticated tool (e.g. \`gh\` for GitHub, or an MCP-provided fetch tool) instead of web_fetch.`,
 	withdrawn: 'web_fetch is not available directly in this context — use the Agent tool with subagent_type: "web-fetch" to read web pages instead.',
-	binarySaved: ({ mime, size, path }) =>
-		path === undefined ? `[Binary content (${mime}, ${size}) was saved to a local file for the caller.]` : `[Binary content (${mime}, ${size}) also saved to ${path}]`,
+	binarySaved: ({ mime, size, path, error }) =>
+		error !== undefined
+			? `[Binary content (${mime}, ${size}) could not be saved to a local file: ${error}]`
+			: path === undefined
+				? `[Binary content (${mime}, ${size}) was saved to a local file for the caller.]`
+				: `[Binary content (${mime}, ${size}) also saved to ${path}]`,
 });
 
 /** The words for this session's tools. */

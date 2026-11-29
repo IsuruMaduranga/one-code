@@ -151,9 +151,10 @@ export function createHandBack(
 		const status: TaskStatus = opts.stopped ? "killed" : opts.outcome.failed ? "failed" : "completed";
 		const record = registry.resolve(opts.from);
 		// task_output may withdraw only a hand-back its own result repeats: not
-		// one carrying auto mode's flag, and not a later turn's update, since
+		// one carrying auto mode's flag or the turn's own note (task_output
+		// returns the report alone), and not a later turn's update, since
 		// task_output returns the first turn's report for that task id.
-		const withdrawable = warning === undefined && opts.details?.update !== true;
+		const withdrawable = warning === undefined && opts.outcome.harnessNote === undefined && opts.details?.update !== true;
 		const details = {
 			...opts.details,
 			taskId: opts.taskId,
