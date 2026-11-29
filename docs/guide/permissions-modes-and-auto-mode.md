@@ -43,7 +43,7 @@ go through the usual checks.
 `web_fetch` reads a page on one of the preapproved documentation sites (such
 as `docs.python.org`, `developer.mozilla.org`, or `react.dev`) without asking,
 as Claude Code does. Your `deny` and `ask` rules still apply to those sites.
-In auto mode the classifier skips them only on frontier and workhorse models.
+In auto mode they skip the classifier on every model.
 
 ## Permission rules
 

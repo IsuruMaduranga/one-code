@@ -1980,11 +1980,11 @@ export function decide(params: DecideInput): Decision {
 	}
 
 	// A page on a preapproved documentation site is fetched without asking once
-	// no rule decided the call, as Claude Code does. Auto mode skips the
-	// classifier for it only on a model with Claude Code's fast paths. Only a
+	// no rule decided the call, as Claude Code does, in auto mode too on every
+	// model (Claude Code's local classifier path skips it the same way). Only a
 	// URL already spelled as fetched (https, canonical) counts: a glob rule
 	// matches the raw spelling, so `http://` or an uppercase host would slip past it.
-	if (tool === "web_fetch" && subject && spelledAsFetched(subject) && isPreapprovedUrl(subject) && (mode !== "auto" || fastPaths)) return { decision: "allow", cause: "preapproved" };
+	if (tool === "web_fetch" && subject && spelledAsFetched(subject) && isPreapprovedUrl(subject)) return { decision: "allow", cause: "preapproved" };
 
 	if (mode === "auto" && (DELEGATION_TOOLS.has(tool) || CLASSIFY_IN_AUTO_TOOLS.has(tool))) {
 		return { decision: "classify", cause: "mode" };

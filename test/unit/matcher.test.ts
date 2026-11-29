@@ -1451,9 +1451,9 @@ describe("PERMISSIONS-REVIEW-2026-09-05 medium findings", () => {
 			for (const spelling of ["http://docs.python.org/3/", "https://DOCS.python.org/3/", "HTTPS://docs.python.org/3/"]) {
 				expect(decide({ ...base, toolName: "web_fetch", subject: spelling, deny: globDeny }).decision).toBe("ask");
 			}
-			// Auto mode skips the classifier for it only on a model with Claude Code's fast paths.
+			// Auto mode skips the classifier for it on every model; any other page is classified.
 			expect(decide({ ...base, mode: "auto", claudeCodeFastPaths: true, toolName: "web_fetch", subject: docs }).decision).toBe("allow");
-			expect(decide({ ...base, mode: "auto", toolName: "web_fetch", subject: docs }).decision).toBe("classify");
+			expect(decide({ ...base, mode: "auto", toolName: "web_fetch", subject: docs })).toEqual({ decision: "allow", cause: "preapproved" });
 			expect(decide({ ...base, mode: "auto", claudeCodeFastPaths: true, toolName: "web_fetch", subject: "https://example.com/" }).decision).toBe("classify");
 		});
 

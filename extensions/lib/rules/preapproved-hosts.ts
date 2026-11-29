@@ -5,8 +5,8 @@
  * its quoting rules (tools/web-fetch/frame.ts, text.ts).
  *
  * The permission gate also fetches a page here without asking, once no deny,
- * ask or allow rule decided the call (matcher.ts `decide`); in auto mode it
- * skips the classifier only on a model with Claude Code's fast paths.
+ * ask or allow rule decided the call (matcher.ts `decide`), and in auto mode
+ * without the classifier, on every model.
  *
  * An entry is a hostname, or a hostname and a path prefix. On GitHub's hosts
  * a path entry other than `github.com/anthropics` counts only for a
