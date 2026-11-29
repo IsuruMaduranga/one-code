@@ -23,7 +23,7 @@ import { OUTPUT_CAP } from "./outcome.ts";
 import { type AgentRunRecord, FORK_AGENT, peerRunNameRefusal, resolveRunName, type RunRegistry } from "./runs.ts";
 import { emptyUsage, formatStats } from "../../lib/agents/usage.ts";
 import { isGitRepo, keptWorktreeNote } from "../../lib/agents/agent-worktree.ts";
-import { oneShotNote, sessionOutlivesTurn } from "../../lib/notify/notifications.ts";
+import { oneShotNote, sessionOutlivesTurn, withReview } from "../../lib/notify/notifications.ts";
 import { type SubagentRefusal, subagentResultText } from "../../lib/agents/subagent-text.ts";
 import { type PreparedRun, type RunRequest, spawnFallbackModel, type SubagentHost, refuseCall, type SharedFlags } from "./run-shapes.ts";
 import type { SubagentParams } from "./tool-params.ts";
@@ -263,7 +263,7 @@ export function createAgentCall(
 				content: [
 					{
 						type: "text",
-						text: `${notes.length ? `${notes.join("\n")}\n\n` : ""}${inlineNote}\n\n${bounded(result.output, `${prepared[0].record.taskId}-report`, OUTPUT_CAP)}${worktreeNote}\n\n(${stats})`,
+						text: `${notes.length ? `${notes.join("\n")}\n\n` : ""}${inlineNote}\n\n${withReview(bounded(result.output, `${prepared[0].record.taskId}-report`, OUTPUT_CAP), result.harnessNote)}${worktreeNote}\n\n(${stats})`,
 					},
 				],
 				details: { results: [result], agentRuns: records },

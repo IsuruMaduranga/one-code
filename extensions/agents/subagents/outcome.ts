@@ -55,6 +55,12 @@ export interface ChildOutcome {
 	 * steps each passed. Never carries tool output — see lib/rules/auto-mode-actions.ts.
 	 */
 	actions: ChildAction[];
+	/**
+	 * A note from the harness that goes above the report on every route the
+	 * report takes (the built-in web-fetch agent's saved files,
+	 * lib/agents/web-fetch-agent.ts savedFilesNote). Never part of the report.
+	 */
+	harnessNote?: string;
 }
 
 /** A blocking run handle: await the result, or kill/snapshot it while it runs. */

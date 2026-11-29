@@ -17,6 +17,7 @@ import {
 	type HandBackVerdict,
 	handBackPointer,
 	handBackWarning,
+	notesAbove,
 	taskNotification,
 	type TaskStatus,
 	withReview,
@@ -150,9 +151,10 @@ export function createHandBack(
 		const status: TaskStatus = opts.stopped ? "killed" : opts.outcome.failed ? "failed" : "completed";
 		const record = registry.resolve(opts.from);
 		// task_output may withdraw only a hand-back its own result repeats: not
-		// one carrying auto mode's flag, and not a later turn's update, since
+		// one carrying auto mode's flag or the turn's own note (task_output
+		// returns the report alone), and not a later turn's update, since
 		// task_output returns the first turn's report for that task id.
-		const withdrawable = warning === undefined && opts.details?.update !== true;
+		const withdrawable = warning === undefined && opts.outcome.harnessNote === undefined && opts.details?.update !== true;
 		const details = {
 			...opts.details,
 			taskId: opts.taskId,
@@ -173,13 +175,15 @@ export function createHandBack(
 				result,
 				usage: { subagentTokens: opts.outcome.usage.total, toolUses: opts.outcome.toolCalls, durationMs: Date.now() - opts.startedAt },
 			});
+		// The harness's notes above the report: auto mode's flag, then the turn's own note (the web-fetch agent's saved files).
+		const above = notesAbove(warning, opts.outcome.harnessNote);
 		if (status !== "completed" || record?.agent === FORK_AGENT || shared.permissionMode !== "auto") {
-			notify("subagent-result", envelope(withReview(opts.report, warning)), details);
+			notify("subagent-result", envelope(withReview(opts.report, above)), details);
 			return;
 		}
 		// CC's mid-turn form applies to hand-backs too (observed live: a report
 		// landing while the parent works takes the other opener and the hint).
-		notify("subagent-message", agentMessage({ from: opts.from, body: opts.report, handBack: true, warning, midTurn: shared.parentBusy }), details);
+		notify("subagent-message", agentMessage({ from: opts.from, body: opts.report, handBack: true, warning: above, midTurn: shared.parentBusy }), details);
 		notify("subagent-result", envelope(handBackPointer(opts.from, opts.review !== undefined)), details);
 	};
 

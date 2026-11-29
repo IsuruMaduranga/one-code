@@ -15,6 +15,8 @@
 import { childWriteWatcher } from "../../lib/agents/child-writes.ts";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
+import { toolResultsDir } from "../../lib/request/persisted-output.ts";
+import { WEB_FETCH_AGENT } from "../../lib/agents/web-fetch-agent.ts";
 import { type AgentSession, type ExtensionAPI, type ExtensionError, getAgentDir, SessionManager, SettingsManager, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { Api, Message, Model } from "@earendil-works/pi-ai";
 import { whenAborted } from "../../lib/core/abort.ts";
@@ -85,6 +87,16 @@ type Session = AgentSession;
  */
 export function builtInAgentName(agent: Pick<AgentDefinition, "name" | "source"> | undefined): string | undefined {
 	return agent?.source === "built-in" ? agent.name : undefined;
+}
+
+/**
+ * The built-in web-fetch agent's turns carry the saved-files note for the
+ * hand-back: its web_fetch saves binary bodies beside the child's own
+ * persisted outputs (tools/web-fetch/index.ts), so that is the folder named.
+ */
+function trackWebFetchSaves(tracker: SessionTurnTracker, spec: Pick<ChildSessionSpec, "agent" | "cwd">, session: Session): void {
+	if (builtInAgentName(spec.agent) !== WEB_FETCH_AGENT) return;
+	tracker.trackSavedWebFiles(toolResultsDir({ cwd: spec.cwd, sessionManager: session.sessionManager }));
 }
 
 /** The fields buildChildSession needs — the common subset of a blocking and a resident run. */
@@ -636,6 +648,7 @@ export class SubagentRuntime {
 				// SendMessage resume path consume it with a bare .then().
 				const built = await this.buildChildSession(options, tracker, options.background === true);
 				session = built.session;
+				trackWebFetchSaves(tracker, options, session);
 				spawnNote = built.note;
 				unsubscribe = this.wireTracker(session, tracker, options.onProgress, undefined, options.sink);
 				// A resume continues a unique history; only a fresh run shares a prefix.
@@ -655,7 +668,8 @@ export class SubagentRuntime {
 			} catch (error) {
 				// Keep the fallback note if the model was swapped before the turn failed.
 				return withNote(
-					{ output: subagentResultText().failure({ kind: "failed", osMessage: (error as Error).message }), toolCalls: tracker.toolCalls, usage: tracker.usage, actions: tracker.actions, failed: true },
+					// The turn's own note too: a web-fetch agent may have saved files before the failure.
+					{ output: subagentResultText().failure({ kind: "failed", osMessage: (error as Error).message }), toolCalls: tracker.toolCalls, usage: tracker.usage, actions: tracker.actions, failed: true, harnessNote: tracker.turnOutcome().harnessNote },
 					spawnNote,
 				);
 			} finally {
@@ -691,6 +705,7 @@ export class SubagentRuntime {
 		const tracker = new SessionTurnTracker();
 		const built = await this.buildChildSession(options, tracker, true);
 		const session = built.session;
+		trackWebFetchSaves(tracker, options, session);
 		let spawnNote = built.note;
 		let exited = false;
 		let exitPromise: Promise<void> | undefined;
@@ -788,6 +803,7 @@ export class SubagentRuntime {
 					usage: tracker.usage,
 					actions: tracker.actions,
 					failed: true,
+					harnessNote: tracker.turnOutcome().harnessNote,
 				});
 			});
 		};

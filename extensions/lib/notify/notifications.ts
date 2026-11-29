@@ -62,9 +62,11 @@ export interface AgentMessageFields {
 	/** A final report: the hand-back preamble, then `body` indented two spaces. */
 	handBack?: boolean;
 	/**
-	 * Auto mode's verdict on a hand-back (`handBackWarning`): placed above the
-	 * preamble, itself indented two spaces and joined by a single newline — CC's
-	 * SubagentHandback assembly (`warning\npreamble\nreport`). Hand-backs only.
+	 * The harness's notes above a hand-back (`notesAbove`: auto mode's verdict,
+	 * `handBackWarning`, then a note such as the web-fetch agent's saved
+	 * files): placed above the preamble, indented two spaces and joined by a
+	 * single newline — CC's SubagentHandback assembly (`warning\npreamble\nreport`).
+	 * Hand-backs only.
 	 */
 	warning?: string;
 	/** Delivered while the receiving session is mid-turn: CC's other opener plus the reply hint — for hand-backs too. */
@@ -74,6 +76,11 @@ export interface AgentMessageFields {
 /** Prepend a review flag (auto mode's hand-back verdict) to a body, when there is one. */
 export function withReview(body: string, flag: string | undefined): string {
 	return flag ? `${flag}\n\n${body}` : body;
+}
+
+/** The harness's notes that go above a report, in order (auto mode's flag, then a note such as the web-fetch agent's saved files), as one block; undefined when there are none. */
+export function notesAbove(...notes: (string | undefined)[]): string | undefined {
+	return notes.filter(Boolean).join("\n\n") || undefined;
 }
 
 /** CC's `<agent-message>` envelope: opener, the framed body, a blank line, the guard. */

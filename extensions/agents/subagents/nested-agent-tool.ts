@@ -22,6 +22,7 @@ import { formatStats } from "../../lib/agents/usage.ts";
 import type { SubagentsText } from "./text.ts";
 import { cronWords } from "../../lib/agents/cron-text.ts";
 import { subagentResultText } from "../../lib/agents/subagent-text.ts";
+import { withReview } from "../../lib/notify/notifications.ts";
 import { MAX_SPAWN_DEPTH, type Resident, type SharedFlags, spawnFallbackModel, type SubagentHost, refuseCall } from "./run-shapes.ts";
 import { nestedAgentParams } from "./tool-params.ts";
 import { runFiles } from "./run-files.ts";
@@ -167,7 +168,7 @@ export function createNestedAgentTool(
 					content: [
 						{
 							type: "text" as const,
-							text: `${notes.length ? `${notes.join("\n")}\n\n` : ""}${bounded(result.output, `${record.taskId}-report`, OUTPUT_CAP)}\n\n(${formatStats(result.toolCalls, result.usage)})`,
+							text: `${notes.length ? `${notes.join("\n")}\n\n` : ""}${withReview(bounded(result.output, `${record.taskId}-report`, OUTPUT_CAP), result.harnessNote)}\n\n(${formatStats(result.toolCalls, result.usage)})`,
 						},
 					],
 					details: { agentRuns: [record] },

@@ -9,8 +9,8 @@
  * and a side call summarizes the rest for the call's request: it reads at
  * most `SUMMARY_READS` characters of the rest, and its summary is cut to
  * `SUMMARY_CHARS`. The frame then names the offset that reads on, unless the
- * summary covered everything. When the budget leaves no room for a summary,
- * the head alone is shown.
+ * summary covered everything or the body is binary. When the budget leaves
+ * no room for a summary, the head alone is shown.
  */
 
 import { STATUS_CODES } from "node:http";
@@ -73,6 +73,8 @@ export interface FrameInput {
 	offset: number;
 	/** On a preapproved documentation site (preapproved.ts). */
 	preapproved: boolean;
+	/** The body is binary (response.ts `isBinaryMediaType`), shown decoded: its frame never offers an offset to read on from. */
+	binary?: boolean;
 	/**
 	 * Summarizes the rest of a long page for the call's request: `page` is the
 	 * rest cut to `SUMMARY_READS`, `truncated` whether it was cut. A rejection
@@ -108,6 +110,6 @@ export async function pageFrame(input: FrameInput): Promise<FrameFacts> {
 		if (input.signal?.aborted) throw error;
 	}
 	// A summary of all of the rest leaves nothing to read on to; without one, reading on starts where the verbatim text stops.
-	const readOn = summary === undefined ? at : rest.length === read ? undefined : at + read;
+	const readOn = input.binary ? undefined : summary === undefined ? at : rest.length === read ? undefined : at + read;
 	return { ...facts, shown, cut: { at, rest: { length: rest.length, read, summary, readOn } } };
 }

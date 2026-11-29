@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { productStateDir } from "../profile/paths.ts";
 import { privateSessionTempDir } from "../core/scratchpad.ts";
 import { toolResultsText } from "./tool-results-text.ts";
+import { formatSize } from "../ui/text-width.ts";
 
 /**
  * Where a session's oversized outputs are persisted, and its subagents' runs:
@@ -46,6 +47,14 @@ export function sessionResultsDir(ctx: SessionCtx | undefined): string {
 		// fall through to the private temp folder
 	}
 	return sessionTempDir(ctx);
+}
+
+/** The folder under a session's results dir that its saved outputs go in, Claude Code's name for it. */
+const TOOL_RESULTS = "tool-results";
+
+/** The folder a session's saved outputs go in: `<sessionResultsDir>/tool-results`. */
+export function toolResultsDir(ctx: SessionCtx | undefined): string {
+	return join(sessionResultsDir(ctx), TOOL_RESULTS);
 }
 
 /**
@@ -113,10 +122,6 @@ export function taskOutputPath(ctx: SessionCtx | undefined, taskId: string): str
 export const PERSIST_MAX_BYTES = 50 * 1024;
 export const PREVIEW_BYTES = 2 * 1024;
 
-function formatSize(bytes: number): string {
-	return bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)}KB` : `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
-}
-
 export interface PersistOptions {
 	/** Directory the `tool-results/` folder is created under (the session dir). */
 	dir: string;
@@ -152,9 +157,10 @@ export function persistIfLargeOutcome(text: string, options: PersistOptions): { 
 	// cannot split a multibyte character.
 	const preview = text.slice(0, previewBytes);
 
-	const file = join(options.dir, "tool-results", `${options.id.replace(/[^A-Za-z0-9._-]/g, "_")}.txt`);
+	const folder = join(options.dir, TOOL_RESULTS);
+	const file = join(folder, `${options.id.replace(/[^A-Za-z0-9._-]/g, "_")}.txt`);
 	try {
-		mkdirSync(join(options.dir, "tool-results"), { recursive: true });
+		mkdirSync(folder, { recursive: true });
 		writeFileSync(file, text);
 		return { text: persistedBlock(toolResultsText.persisted({ size: formatSize(size), file }), preview, previewBytes), saved: true };
 	} catch (error) {
