@@ -115,9 +115,11 @@ refuse the send, and when the turn was interrupted or failed.
 ## The runaway guard
 
 Two sessions could answer each other forever while you're away. To stop
-that, a session hands at most 20 pieces of peer mail to its model after the
-last time you typed in it. Past that it holds new mail in the inbox and shows
-you a notice, naming the latest sender and its first line. In `onecode peers
+that, a session hands peer mail to its model at most 20 times after the last
+time you typed in it. Mail that arrives together goes over in one hand-over,
+so 20 hand-overs can carry more than 20 messages. Past that the session holds
+new mail in the inbox and shows you a notice, naming the latest sender and its
+first line. In `onecode peers
 list` such a session shows as "holding mail for its user".
 
 Send any message in that session and the held mail comes in, and the count

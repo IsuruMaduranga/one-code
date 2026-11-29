@@ -140,8 +140,10 @@ Rebind keys in pi's keybindings file; see pi's documentation.
 
 ## Command-line flags
 
-`onecode` forwards every flag to pi except `--version`, `doctor`, and `peers`. On the
-extension install, use `pi` in place of `onecode`.
+`onecode` forwards every flag to pi except `--version`, `doctor`, `peers`, and
+`--agent-dir`. It drops `--agent-dir` and the argument after it, so set
+`ONECODE_AGENT_DIR` to move the app's agent directory. On the extension install,
+use `pi` in place of `onecode`.
 
 | Flag | What it does |
 |---|---|
