@@ -105,4 +105,13 @@ describe("tool-search withhold", () => {
 		const result = await fake.runTool("tool_search", { query: "select:task_create,web_fetch,task_craete" });
 		expect(result.content[0]?.text).toBe(toolSearchResultText.result({ added: ["web_fetch"], already: [], refused: [], missing: ["task_craete"], withdrawn: ["task_create"] }));
 	});
+
+	it("gives a withheld tool's own note in a select: of it", async () => {
+		const note = 'web_fetch is not available directly in this context — use the Agent tool with subagent_type: "web-fetch" to read web pages instead.';
+		fake.pi.events.emit(WITHHOLD_CHANNEL, { name: "web_fetch", missText: note });
+		const alone = await fake.runTool("tool_search", { query: "select:web_fetch" });
+		expect(alone.content[0]?.text).toBe(`No tools matched "select:web_fetch". Withdrawn for the current model (do not retry): web_fetch. ${note} Tools that can be loaded: task_create`);
+		const mixed = await fake.runTool("tool_search", { query: "select:task_create,WebFetch,web_fetch" });
+		expect(mixed.content[0]?.text).toBe(`Loaded task_create. These tools are now callable. Withdrawn for the current model (do not retry): WebFetch, web_fetch. ${note}`);
+	});
 });

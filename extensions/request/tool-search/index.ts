@@ -99,7 +99,7 @@ function toolSearchExtension(pi: ExtensionAPI) {
 	// of a bare "not found": the registry itself can't answer that, since
 	// removal is what makes the name stop being deferred (searchable/loadable).
 	// A re-defer (a model change bringing it back) clears the name from here.
-	// Each name maps to the tool's own note for a call to it (`WithholdRequest.missText`), when it sent one.
+	// Each name maps to the tool's own note for a call to it or a `select:` of it (`WithholdRequest.missText`), when it sent one.
 	const withheld = new Map<string, string | undefined>();
 	let sessionStarted = false;
 	// After session_shutdown every pi.* call throws (the runner is invalidated,
@@ -540,20 +540,22 @@ function toolSearchExtension(pi: ExtensionAPI) {
 			const notFound = unmatched.filter((request) => !alreadyActive(request.name));
 			// A withheld name can still sit in the frozen listing (withdrawn by a model
 			// change after the first request), so it gets "do not retry", not a
-			// spelling hint. Both notes quote the model's own spelling.
+			// spelling hint. Both notes quote the model's own spelling. A withheld
+			// tool's own note (where its work goes instead) follows, as on a call to it.
 			const withdrawn = [...new Set(notFound.filter((n) => withdrawnName(n.name)).map((n) => n.asWritten))];
+			const withdrawnNotes = [...new Set(notFound.flatMap((n) => withheld.get(n.name) ?? []))];
 			const missing = [...new Set(notFound.filter((n) => !withdrawnName(n.name)).map((n) => n.asWritten))];
 
 			if (matches.length === 0 && eager.length > 0) {
 				return {
-					content: [{ type: "text", text: toolSearchResultText.result({ added: [], already: eager, refused: [], missing, withdrawn }) }],
+					content: [{ type: "text", text: toolSearchResultText.result({ added: [], already: eager, refused: [], missing, withdrawn, withdrawnNotes }) }],
 					details: { matches: eager, added: [] as string[], notFound, refused: [] as string[] },
 				};
 			}
 
 			if (matches.length === 0) {
 				return {
-					content: [{ type: "text", text: toolSearchResultText.noMatch({ query: params.query, missing, withdrawn, loadable: available.map((t) => t.name) }) }],
+					content: [{ type: "text", text: toolSearchResultText.noMatch({ query: params.query, missing, withdrawn, withdrawnNotes, loadable: available.map((t) => t.name) }) }],
 					details: { matches: [] as string[], added: [] as string[], notFound, refused: [] as string[], ...shownLine(`No tools matched "${params.query}"`, "error") },
 					isError: true,
 				};
@@ -576,7 +578,7 @@ function toolSearchExtension(pi: ExtensionAPI) {
 			const loaded = [...new Set([...matchNames, ...eager])].filter((name) => now.has(name));
 			const already = loaded.filter((name) => !added.includes(name));
 			return {
-				content: [{ type: "text", text: toolSearchResultText.result({ added, already, refused, missing, withdrawn }) }],
+				content: [{ type: "text", text: toolSearchResultText.result({ added, already, refused, missing, withdrawn, withdrawnNotes }) }],
 				details: { matches: loaded, added, notFound, refused },
 				isError: loaded.length === 0,
 			};
