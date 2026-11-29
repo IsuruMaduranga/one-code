@@ -94,6 +94,25 @@ export function applyLauncherEnv(env, { home = homedir(), appVersion, installMet
 }
 
 /**
+ * `args` without `--agent-dir <dir>`. pi takes the pair out before its parser
+ * runs (pi 1.7.0, cli/agent-dir-arg.ts), whatever the next argument is, and
+ * leaves everything after `--` alone; this does the same. The app drops the
+ * pair before pi sees it: pi would set the agent directory again after the
+ * app did (`applyLauncherEnv`), to one whose settings do not load the app's
+ * extensions. The extension's own flag readers use it too
+ * (lib/profile/pi-tool-flags.ts).
+ */
+export function withoutAgentDir(args) {
+	const rest = [];
+	for (let i = 0; i < args.length; i++) {
+		if (args[i] === "--") return [...rest, ...args.slice(i)];
+		if (args[i] === "--agent-dir") i++;
+		else rest.push(args[i]);
+	}
+	return rest;
+}
+
+/**
  * pi's settings for an agent directory that has none yet. Thinking collapsed
  * and prose flush with the tool rows are One Code's look, and pi reads its
  * settings before any extension loads, so the branding extension's own

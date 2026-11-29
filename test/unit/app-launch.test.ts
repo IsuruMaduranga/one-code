@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { vi } from "vitest";
 import bashExtension from "../../extensions/tools/bash/index.ts";
@@ -201,6 +202,41 @@ describe("the app launcher (lib/app/create-app.mjs) applies the launcher environ
 		expect(applyAt).toBeGreaterThan(0);
 		expect(source.indexOf("if (runDoctor) {")).toBeGreaterThan(applyAt);
 		expect(source.indexOf('await import(resolve("@earendil-works/pi-coding-agent"))')).toBeGreaterThan(applyAt);
+	});
+
+	it("drops pi's --agent-dir and its argument before any path reads the arguments", () => {
+		const argvAt = source.indexOf("const argv = withoutAgentDir(withoutProfileFlags(processArgv.slice(2), productBrand));");
+		expect(argvAt).toBeGreaterThan(0);
+		expect(source.split("processArgv.slice(2)")).toHaveLength(2);
+		for (const reader of ['argv[0] === "--version"', 'argv[0] === "doctor"', 'argv[0] === "peers"', "runPeersCli(argv.slice(1)", "await main(argv,"]) expect(source.indexOf(reader), reader).toBeGreaterThan(argvAt);
+	});
+
+	it("takes --agent-dir out as pi 1.7.0 does: the next argument whatever it is, nothing after --", async () => {
+		const { withoutAgentDir } = await import("../../extensions/lib/app/app-launch.mjs");
+		const { applyAgentDirArg } = (await import(pathToFileURL(join(repoRoot, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "cli", "agent-dir-arg.js")).href)) as {
+			applyAgentDirArg: (args: string[]) => { kind: string; args?: string[] };
+		};
+		// pi's function also sets the variable: put it back.
+		const saved = process.env.PI_CODING_AGENT_DIR;
+		try {
+			for (const args of [
+				["--agent-dir", "/elsewhere", "-p", "hi"],
+				["doctor", "--agent-dir", "/elsewhere"],
+				["--agent-dir", "-p", "hi"],
+				["--agent-dir", "/a", "--agent-dir", "/b", "peers", "list"],
+				["-p", "--", "--agent-dir", "/elsewhere"],
+				["--agent-dir=/elsewhere", "-p", "hi"],
+			]) {
+				const taken = applyAgentDirArg([...args]);
+				expect(taken.kind, args.join(" ")).toBe("ok");
+				expect(withoutAgentDir(args), args.join(" ")).toEqual(taken.args);
+			}
+		} finally {
+			if (saved === undefined) delete process.env.PI_CODING_AGENT_DIR;
+			else process.env.PI_CODING_AGENT_DIR = saved;
+		}
+		// pi refuses a flag with nothing after it; the app drops it, as pi 1.6.1 ignored it.
+		expect(withoutAgentDir(["-p", "hi", "--agent-dir"])).toEqual(["-p", "hi"]);
 	});
 
 	it("gives a product profile with its own state folder its own transcripts, and the default profile pi's", async () => {
