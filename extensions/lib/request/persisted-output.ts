@@ -48,9 +48,12 @@ export function sessionResultsDir(ctx: SessionCtx | undefined): string {
 	return sessionTempDir(ctx);
 }
 
-/** The folder a session's saved outputs go in: `<sessionResultsDir>/tool-results`, Claude Code's name for it. */
+/** The folder under a session's results dir that its saved outputs go in, Claude Code's name for it. */
+const TOOL_RESULTS = "tool-results";
+
+/** The folder a session's saved outputs go in: `<sessionResultsDir>/tool-results`. */
 export function toolResultsDir(ctx: SessionCtx | undefined): string {
-	return join(sessionResultsDir(ctx), "tool-results");
+	return join(sessionResultsDir(ctx), TOOL_RESULTS);
 }
 
 /**
@@ -157,9 +160,10 @@ export function persistIfLargeOutcome(text: string, options: PersistOptions): { 
 	// cannot split a multibyte character.
 	const preview = text.slice(0, previewBytes);
 
-	const file = join(options.dir, "tool-results", `${options.id.replace(/[^A-Za-z0-9._-]/g, "_")}.txt`);
+	const folder = join(options.dir, TOOL_RESULTS);
+	const file = join(folder, `${options.id.replace(/[^A-Za-z0-9._-]/g, "_")}.txt`);
 	try {
-		mkdirSync(join(options.dir, "tool-results"), { recursive: true });
+		mkdirSync(folder, { recursive: true });
 		writeFileSync(file, text);
 		return { text: persistedBlock(toolResultsText.persisted({ size: formatSize(size), file }), preview, previewBytes), saved: true };
 	} catch (error) {

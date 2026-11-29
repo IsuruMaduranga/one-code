@@ -453,7 +453,7 @@ function makeNormalizer({ home, project, root }) {
 		// pi names a spilled bash output with a random suffix.
 		out = out.replace(/\bpi-bash-[0-9a-f]{16}\.log\b/g, "pi-bash-<SPILL>.log");
 		// A binary body web_fetch saved: the file is named by the time and six random characters.
-		out = out.replace(/\bwebfetch-\d+-[0-9a-z]{1,6}\./g, "webfetch-<SAVED>.");
+		out = out.replace(/\bwebfetch-\d+-[0-9a-z]{0,6}\./g, "webfetch-<SAVED>.");
 		// A workflow run's id (agents/workflow/run-manager.ts) and the seconds it took.
 		out = out.replace(/\bwf_[0-9a-f]{10}\b/g, "wf_<RUN_ID>");
 		out = out.replace(/(output tokens, \$\d+\.\d{4}, )\d+s\b/g, "$1<SECS>s");

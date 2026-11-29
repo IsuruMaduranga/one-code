@@ -39,7 +39,7 @@ export type FetchAnswer =
 	/** The reader model answered `prompt`; `readChars` is set when the page was cut to fit it. */
 	| { kind: "reader"; reader: string; pageChars: number; readChars?: number; cutOff: boolean }
 	/** The page itself; `window` when it was cut, `readerFailure` when a `prompt` went unanswered. */
-	| { kind: "raw"; window?: { from: number; to: number; total: number; next: number }; readerFailure?: ReaderFailure };
+	| { kind: "raw"; window?: { from: number; to: number; total: number; next?: number }; readerFailure?: ReaderFailure };
 
 export interface WebFetchText {
 	/** Short on frontier and workhorse, long on cheap and tiny (lib/profile/tool-variants.ts). */
@@ -187,7 +187,7 @@ function answerLines(answer: FetchAnswer): (string | undefined)[] {
 		case "raw":
 			return [
 				answer.readerFailure && `Could not answer \`prompt\` (${readerFailure(answer.readerFailure)}); returning the raw page content instead.`,
-				answer.window && `Showing characters ${answer.window.from}–${answer.window.to} of ${answer.window.total}. Continue with offset ${answer.window.next}.`,
+				answer.window && `Showing characters ${answer.window.from}–${answer.window.to} of ${answer.window.total}.${answer.window.next === undefined ? "" : ` Continue with offset ${answer.window.next}.`}`,
 			];
 	}
 }

@@ -423,7 +423,9 @@ function webFetchExtension(pi: ExtensionAPI) {
 
 				const offset = params.offset ?? 0;
 				const page = paginate(entry.markdown, offset, params.max_chars ?? DEFAULT_MAX_CHARS);
-				const window = page.truncated ? { from: offset, to: offset + page.text.length, total: page.totalChars, next: page.nextOffset! } : undefined;
+				// A binary body is not paged through, as its frame offers no offset either: the saved file is the way to read it.
+				const nextOffset = isBinaryMediaType(entry.mime) ? undefined : page.nextOffset;
+				const window = page.truncated ? { from: offset, to: offset + page.text.length, total: page.totalChars, next: nextOffset } : undefined;
 				const answer: FetchAnswer = { kind: "raw", window, readerFailure };
 
 				return {
@@ -433,7 +435,7 @@ function webFetchExtension(pi: ExtensionAPI) {
 						url: target,
 						totalChars: page.totalChars,
 						truncated: page.truncated,
-						nextOffset: page.nextOffset,
+						nextOffset,
 						path: "local",
 						...entry.received,
 					},

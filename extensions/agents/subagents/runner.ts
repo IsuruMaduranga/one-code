@@ -668,7 +668,8 @@ export class SubagentRuntime {
 			} catch (error) {
 				// Keep the fallback note if the model was swapped before the turn failed.
 				return withNote(
-					{ output: subagentResultText().failure({ kind: "failed", osMessage: (error as Error).message }), toolCalls: tracker.toolCalls, usage: tracker.usage, actions: tracker.actions, failed: true },
+					// The turn's own note too: a web-fetch agent may have saved files before the failure.
+					{ output: subagentResultText().failure({ kind: "failed", osMessage: (error as Error).message }), toolCalls: tracker.toolCalls, usage: tracker.usage, actions: tracker.actions, failed: true, harnessNote: tracker.turnOutcome().harnessNote },
 					spawnNote,
 				);
 			} finally {

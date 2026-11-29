@@ -152,6 +152,15 @@ describe("web_fetch in the web-fetch agent", () => {
 		expect(again.details.savedFile).toBe(saved);
 	});
 
+	it("shows a long binary body's window in a direct call but offers no offset to page through it", async () => {
+		const body = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(3_000, 0x41)]);
+		vi.stubGlobal("fetch", vi.fn(async () => new Response(body, { headers: { "content-type": "application/pdf" } })));
+		const result = await harness(undefined, false).call({ url: "https://example.test/long.pdf", max_chars: 1000 });
+		expect(result.content[0].text).toContain(`Showing characters 0–1000 of ${body.length}.\n`);
+		expect(result.content[0].text).not.toContain("Continue with offset");
+		expect(result.details.nextOffset).toBeUndefined();
+	});
+
 	it("refuses localhost as the main session's tool does", async () => {
 		const result = await harness(WEB_FETCH_AGENT).call({ url: "http://localhost:3000/", prompt: "Anything?" });
 		expect(result.isError).toBe(true);
