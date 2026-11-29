@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isPreapprovedHost, isPreapprovedUrl, PREAPPROVED_HOSTS } from "../../extensions/tools/web-fetch/preapproved.ts";
+import { isPreapprovedHost, isPreapprovedUrl, PREAPPROVED_HOSTS } from "../../extensions/lib/rules/preapproved-hosts.ts";
 
 describe("preapproved documentation sites", () => {
 	it("lists each site once", () => {

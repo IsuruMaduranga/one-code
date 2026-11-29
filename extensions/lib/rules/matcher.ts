@@ -17,6 +17,7 @@ import { domainToASCII } from "node:url";
 import { analyzeShellCommand, gateKnowsCommand, INLINE_SCRIPT_SHELLS, inlineShellScripts, isUnknownTilde, leadTokens, movesDirectory, namesWrite, parseCommand, programName, resolvePayload, type ShellEvidence } from "../shell/shell-analysis.ts";
 import { pathArgument, resolveForContainment, toAbsolute, toAbsoluteBash } from "../shell/paths.ts";
 import { isSensitivePath } from "../shell/sensitive.ts";
+import { isPreapprovedUrl } from "./preapproved-hosts.ts";
 import { isProtectedPath, isWritingTool } from "./protected-paths.ts";
 import { normalizeToolPath } from "./tool-path.ts";
 import { powershellTreeContainedEdits, powershellTreeNamesWrite, powershellTreeUnlistedOnly } from "../shell/powershell-tree.ts";
@@ -1331,6 +1332,8 @@ export interface Decision {
 		| "sandboxed"
 		/** A read tool outside the working space, allowed unclassified in auto mode (Claude Code's safe allowlist). */
 		| "outside-read"
+		/** A web_fetch of a preapproved documentation page (preapproved-hosts.ts), once no rule decided it. */
+		| "preapproved"
 		/** A read tool outside the working space, refused by `blockReadsOutsideWorkingDirectories`. */
 		| "blocked-outside-read"
 		/** A read, or an acceptEdits write, whose path is outside the working directory. */
@@ -1965,6 +1968,11 @@ export function decide(params: DecideInput): Decision {
 		const evidence = shellEvidence(subject);
 		if (!evidence.writes.some((write) => isProtected(write.absolute, write.resolved)) && !writesUnderFamilyRule(familyTargets(evidence))) return { decision: "allow", cause: "sandboxed" };
 	}
+
+	// A page on a preapproved documentation site is fetched without asking once
+	// no rule decided the call, as Claude Code does. Auto mode skips the
+	// classifier for it only on a model with Claude Code's fast paths.
+	if (tool === "web_fetch" && subject && isPreapprovedUrl(subject) && (mode !== "auto" || fastPaths)) return { decision: "allow", cause: "preapproved" };
 
 	if (mode === "auto" && (DELEGATION_TOOLS.has(tool) || CLASSIFY_IN_AUTO_TOOLS.has(tool))) {
 		return { decision: "classify", cause: "mode" };

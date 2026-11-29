@@ -71,7 +71,7 @@ export interface FrameInput {
 	content: string;
 	/** Where to start reading the page text (the call's `offset`). */
 	offset: number;
-	/** On a preapproved documentation site (preapproved.ts). */
+	/** On a preapproved documentation site (lib/rules/preapproved-hosts.ts). */
 	preapproved: boolean;
 	/** The body is binary (response.ts `isBinaryMediaType`), shown decoded: its frame never offers an offset to read on from. */
 	binary?: boolean;

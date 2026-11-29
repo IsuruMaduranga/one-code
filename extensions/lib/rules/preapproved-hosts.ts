@@ -2,11 +2,11 @@
  * The documentation sites web_fetch counts as preapproved (pure), as Claude
  * Code does. Inside the web-fetch agent a page from any other site is framed
  * as coming "from a non-preapproved source", which the agent's prompt ties to
- * its quoting rules (frame.ts, text.ts).
+ * its quoting rules (tools/web-fetch/frame.ts, text.ts).
  *
- * The list changes only how a result is worded. It grants nothing: whether a
- * fetch from one of these sites needs the user's approval is the permission
- * gate's decision, which does not read this list.
+ * The permission gate also fetches a page here without asking, once no deny,
+ * ask or allow rule decided the call (matcher.ts `decide`); in auto mode it
+ * skips the classifier only on a model with Claude Code's fast paths.
  *
  * An entry is a hostname, or a hostname and a path prefix. On GitHub's hosts
  * a path entry other than `github.com/anthropics` counts only for a

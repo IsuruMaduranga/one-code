@@ -54,7 +54,7 @@ export interface WebFetchText {
 	 * part of a long page past the frame's verbatim text, for the call's
 	 * `prompt` (absent when the call had none). `truncated`: the part was cut
 	 * to what the summary reads. `preapproved`: the page is on a preapproved
-	 * documentation site (preapproved.ts).
+	 * documentation site (lib/rules/preapproved-hosts.ts).
 	 */
 	overflow: { system: string; user(p: { page: string; truncated: boolean; prompt?: string; preapproved: boolean }): string };
 }
@@ -66,7 +66,7 @@ export interface WebFetchText {
 export interface FrameFacts {
 	/** The fetched URL as the frame names it (`new URL(url).href`). */
 	url: string;
-	/** On a preapproved documentation site (preapproved.ts). */
+	/** On a preapproved documentation site (lib/rules/preapproved-hosts.ts). */
 	preapproved: boolean;
 	status: number;
 	/** The status's reason phrase (`OK`, `Not Found`). */

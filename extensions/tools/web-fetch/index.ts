@@ -47,7 +47,7 @@ import { webFetchResultText } from "./text.ts";
 import { nativeWebResultText } from "../../lib/request/native-web-text.ts";
 import { WEB_FETCH_AGENT, webFetchAgentInForce } from "../../lib/agents/web-fetch-agent.ts";
 import { agentStopResult, pageFrame } from "./frame.ts";
-import { isPreapprovedUrl } from "./preapproved.ts";
+import { isPreapprovedUrl } from "../../lib/rules/preapproved-hosts.ts";
 import { saveBinary } from "./saved-binary.ts";
 import { formatSize } from "../../lib/ui/text-width.ts";
 

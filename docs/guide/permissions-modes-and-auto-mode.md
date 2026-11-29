@@ -40,6 +40,11 @@ mode, where the classifier reviews what the scheduled prompt asks for unless an
 allow rule names the tool, as in Claude Code. A fired prompt's own tool calls
 go through the usual checks.
 
+`web_fetch` reads a page on one of the preapproved documentation sites (such
+as `docs.python.org`, `developer.mozilla.org`, or `react.dev`) without asking,
+as Claude Code does. Your `deny` and `ask` rules still apply to those sites.
+In auto mode the classifier skips them only on frontier and workhorse models.
+
 ## Permission rules
 
 One Code reads `allow`, `deny`, and `ask` rules from the same files Claude
