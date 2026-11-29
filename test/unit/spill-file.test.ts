@@ -15,6 +15,7 @@ import { boundSpillIn, dropSpill, keepSpillReadable, piSpillPath } from "../../e
 import { decide } from "../../extensions/lib/rules/matcher.ts";
 import { createFakeCtx } from "./helpers/fake-pi.ts";
 import { toolResultsText } from "../../extensions/lib/request/tool-results-text.ts";
+import { formatSize } from "../../extensions/lib/ui/text-width.ts";
 
 const cwd = mkdtempSync(join(tmpdir(), "spill-cwd-"));
 const resultsDir = mkdtempSync(join(tmpdir(), "spill-results-"));
@@ -28,10 +29,8 @@ const cap = 30_000;
 const bound = { inlineMax: cap, id: "bash-t1" };
 const run = (command: string) =>
 	keepSpillReadable(() => bash.execute("t1", { command }, undefined, undefined, createFakeCtx({ cwd }) as never) as Promise<{ content: Array<{ type: string; text?: string }>; details?: unknown }>, resultsDir, bound);
-/** A saved output's size as the persisted block gives it. */
-const shownSize = (bytes: number) => (bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)}KB` : `${(bytes / (1024 * 1024)).toFixed(1)}MB`);
 /** The profile's line naming a saved output, as the base writes it for `file`. */
-const persistedLine = (file: string) => toolResultsText.persisted({ size: shownSize(statSync(file).size), file });
+const persistedLine = (file: string) => toolResultsText.persisted({ size: formatSize(statSync(file).size), file });
 /** The file in the results dir a persisted block names, by the profile's line for it. */
 const savedPath = (text: string) =>
 	(readdirSync(resultsDir, { recursive: true }) as string[])
@@ -133,7 +132,7 @@ describe("keepSpillReadable with Claude Code's cut", () => {
 		// 1,000 lines of 44 bytes: under pi's limits, over the cap.
 		const text = (await cut("for i in $(seq 1 1000); do echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; done")).content[0].text ?? "";
 		const file = join(resultsDir, "tool-results", "bash-t1.txt");
-		expect(text.startsWith(`<persisted-output>\n${toolResultsText.persisted({ size: "43.0KB", file })}\n`)).toBe(true);
+		expect(text.startsWith(`<persisted-output>\n${toolResultsText.persisted({ size: "43KB", file })}\n`)).toBe(true);
 	});
 
 	it("bounds the output in the error pi throws on a timeout", async () => {

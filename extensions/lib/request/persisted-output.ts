@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { productStateDir } from "../profile/paths.ts";
 import { privateSessionTempDir } from "../core/scratchpad.ts";
 import { toolResultsText } from "./tool-results-text.ts";
+import { formatSize } from "../ui/text-width.ts";
 
 /**
  * Where a session's oversized outputs are persisted, and its subagents' runs:
@@ -120,10 +121,6 @@ export function taskOutputPath(ctx: SessionCtx | undefined, taskId: string): str
 /** Claude Code persists around this size; pi's bash truncation uses 50KB too. */
 export const PERSIST_MAX_BYTES = 50 * 1024;
 export const PREVIEW_BYTES = 2 * 1024;
-
-function formatSize(bytes: number): string {
-	return bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)}KB` : `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
-}
 
 export interface PersistOptions {
 	/** Directory the `tool-results/` folder is created under (the session dir). */
