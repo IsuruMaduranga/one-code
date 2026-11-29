@@ -303,11 +303,14 @@ function webFetchExtension(pi: ExtensionAPI) {
 		...withResultDisplay(toolRenderers("Web Fetch"), (result, expanded) => (expanded ? undefined : receivedLine(result.details as FetchDetails | undefined))),
 		description: describe("short"),
 		parameters: agentWords
-			? Type.Object({
-					url: Type.String({ description: agentWords.params.url }),
-					prompt: Type.String({ description: agentWords.params.prompt }),
-					offset: Type.Optional(Type.Integer({ minimum: 0, description: agentWords.params.offset })),
-				})
+			? Type.Object(
+					{
+						url: Type.String({ format: "uri", description: agentWords.params.url }),
+						prompt: Type.String({ description: agentWords.params.prompt }),
+						offset: Type.Optional(Type.Integer({ minimum: 0, description: agentWords.params.offset })),
+					},
+					{ additionalProperties: false },
+				)
 			: Type.Object({
 					url: Type.String({ description: text.params.url }),
 					prompt: Type.Optional(Type.String({ description: text.params.prompt })),
