@@ -80,7 +80,7 @@ import { createAgentCall } from "./agent-tool.ts";
 import { createSendMessage } from "./send-message.ts";
 import { createAgentsCommands } from "./agents-commands.ts";
 import { featureEnabled, profileText, toolLive } from "../../lib/profile/profile.ts";
-import { WEB_FETCH_AGENT_QUERY_CHANNEL, type WebFetchAgentQuery, webFetchAgentOffered } from "../../lib/agents/web-fetch-agent.ts";
+import { WEB_FETCH_AGENT_QUERY_CHANNEL, type WebFetchAgentQuery, webFetchAgentDenied, webFetchAgentOffered } from "../../lib/agents/web-fetch-agent.ts";
 import { webFetchAgentDefinition } from "./web-fetch-agent.ts";
 
 /** The `one-code:state` key of the models this account refused (lib/models/model-unusable.ts). */
@@ -261,8 +261,14 @@ function subagentsExtension(pi: ExtensionAPI) {
 	 * Whether the built-in web-fetch agent stands in for web_fetch now
 	 * (lib/agents/web-fetch-agent.ts): the session model's tier decides, so it
 	 * follows a model switch. The web-fetch tool asks it to withdraw itself.
-	 * Nothing is offered before the session's tier is known.
+	 * Nothing is offered before the session's tier is known. The deny rules are
+	 * read at session start and at a model switch (`followWebFetchDeny`),
+	 * before the web-fetch tool asks: this extension loads first.
 	 */
+	let webFetchDenied = false;
+	const followWebFetchDeny = (ctx: ExtensionContext) => {
+		webFetchDenied = webFetchAgentDenied(ctx.cwd);
+	};
 	const webFetchOffered = (): boolean => {
 		let tier: ReturnType<typeof requestTier>;
 		try {
@@ -270,7 +276,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 		} catch {
 			return false;
 		}
-		return webFetchAgentOffered({ featureOn: featureEnabled("web-fetch-agent"), defined: words.webFetchAgent !== undefined, agentTool: toolLive("Agent"), webFetchTool: toolLive("web_fetch"), tier });
+		return webFetchAgentOffered({ featureOn: featureEnabled("web-fetch-agent"), defined: words.webFetchAgent !== undefined, agentTool: toolLive("Agent"), webFetchTool: toolLive("web_fetch"), denied: webFetchDenied, tier });
 	};
 	pi.events.on(WEB_FETCH_AGENT_QUERY_CHANNEL, (data) => {
 		(data as WebFetchAgentQuery).offered = webFetchOffered();
@@ -331,6 +337,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 		// before building the menu, or this process picks the refused model again.
 		for (const model of readStringsState(ctx, REFUSED_MODELS_STATE)) unusableModels.add(model);
 		shared.lastCtx = ctx;
+		followWebFetchDeny(ctx);
 		// A replaced session (/clear, /new, /resume) never reaches this instance
 		// with the old one's agents: pi emits `session_shutdown` (reason "new" /
 		// "resume") to the OLD extension instance, which stops every agent below,
@@ -344,6 +351,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 		registerPanelInputHook(ctx);
 	});
 	pi.on("model_select", (event, ctx) => {
+		followWebFetchDeny(ctx);
 		emitModelStatus(ctx, event.model);
 		// The web-fetch agent's row follows the new model's tier.
 		emitAgentCatalog(ctx);

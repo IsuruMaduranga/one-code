@@ -24,6 +24,7 @@ import { webFetchResultText } from "../../extensions/tools/web-fetch/text.ts";
 import { markChildBus } from "../../extensions/lib/agents/child-extensions.ts";
 import { subagentResultText } from "../../extensions/lib/agents/subagent-text.ts";
 import { useProfile } from "./helpers/profile.ts";
+import { writeUserSettings } from "./helpers/settings-files.ts";
 import { createFakeCtx, createFakePi } from "./helpers/fake-pi.ts";
 
 const STAND_IN = { description: "Reads web pages for you.", systemPrompt: "You read web pages." };
@@ -39,7 +40,7 @@ const useStandIn = (fields: Partial<Profile> = {}) =>
 	});
 
 describe("where the web-fetch agent is offered", () => {
-	const on: WebFetchAgentFacts = { featureOn: true, defined: true, agentTool: true, webFetchTool: true, tier: "frontier" };
+	const on: WebFetchAgentFacts = { featureOn: true, defined: true, agentTool: true, webFetchTool: true, denied: false, tier: "frontier" };
 
 	it("stands in for web_fetch on frontier and workhorse models, never on cheap or tiny ones", () => {
 		expect(webFetchAgentOffered(on)).toBe(true);
@@ -50,6 +51,10 @@ describe("where the web-fetch agent is offered", () => {
 
 	it("needs its feature, the profile's words, the Agent tool and web_fetch", () => {
 		for (const off of ["featureOn", "defined", "agentTool", "webFetchTool"] as const) expect(webFetchAgentOffered({ ...on, [off]: false }), off).toBe(false);
+	});
+
+	it("is not offered where a deny rule refuses it", () => {
+		expect(webFetchAgentOffered({ ...on, denied: true })).toBe(false);
 	});
 
 	it("is in force only when an extension answers that it is", () => {
@@ -149,6 +154,32 @@ describe("the subagents extension and the web-fetch agent", () => {
 	it("offers nothing when web_fetch is off", async () => {
 		useStandIn({ tools: { web_fetch: { enabled: false } } });
 		expect((await started("frontier")).offered).toBe(false);
+	});
+
+	it("offers nothing, and lists nothing, where a deny rule refuses the agent", async () => {
+		useStandIn();
+		for (const rule of ["Agent", `Agent(${WEB_FETCH_AGENT})`, "Task"]) {
+			writeUserSettings(dir, dir, { permissions: { deny: [rule] } });
+			const { offered, rows } = await started("frontier");
+			expect(offered, rule).toBe(false);
+			expect((await rows()).some((line: string) => line.startsWith(`- ${WEB_FETCH_AGENT}:`)), rule).toBe(false);
+		}
+	});
+
+	it("still offers it under an ask rule or a deny rule for another agent", async () => {
+		useStandIn();
+		writeUserSettings(dir, dir, { permissions: { ask: ["Agent"], deny: ["Agent(Explore)"] } });
+		expect((await started("frontier")).offered).toBe(true);
+	});
+
+	it("reads the deny rules again at a model switch", async () => {
+		useStandIn();
+		const { fake, ctx } = await started("frontier");
+		expect(webFetchAgentInForce(fake.events)).toBe(true);
+		writeUserSettings(dir, dir, { permissions: { deny: ["Agent"] } });
+		expect(webFetchAgentInForce(fake.events)).toBe(true);
+		await fake.fire("model_select", { model: session }, ctx);
+		expect(webFetchAgentInForce(fake.events)).toBe(false);
 	});
 });
 
