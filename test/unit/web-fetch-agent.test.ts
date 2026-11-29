@@ -71,6 +71,8 @@ describe("the web-fetch agent's definition", () => {
 			name: WEB_FETCH_AGENT,
 			description: STAND_IN.description,
 			tools: ["web_fetch"],
+			// pi keeps MCP tools under an allowlist that names none, so they are excluded by name.
+			excludeTools: ["mcp__*", "list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource"],
 			model: "haiku",
 			systemPrompt: STAND_IN.systemPrompt,
 			source: "built-in",
