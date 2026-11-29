@@ -55,8 +55,10 @@ const DATE_REMINDER_KEY = "instructions-date";
 
 /**
  * The `# userEmail` lookup for `cwd` (lib/context/git-status.ts gitUserEmail),
- * asked once per directory for the life of the process: every session start,
- * compaction and child session wants it. The lookup in flight is shared.
+ * asked once per directory for the life of the process: every first turn,
+ * compaction and child session wants it. The lookup in flight is shared. It
+ * starts where it is awaited, never in session_start: a session that ends with
+ * no turn leaves no git process behind (on Windows one holds the directory).
  */
 function resolveEmail(cwd: string): Promise<string | null> {
 	const known = processState("instructions:email-lookup", () => new Map<string, Promise<string | null>>());
@@ -64,7 +66,7 @@ function resolveEmail(cwd: string): Promise<string | null> {
 	if (cached) return cached;
 	const lookup = gitUserEmail(cwd);
 	known.set(cwd, lookup);
-	// Only a found email is kept: one configured later is read at the next session start or compaction.
+	// Only a found email is kept: one configured later is read at the next session's first turn or compaction.
 	void lookup.then((email) => {
 		if (!email && known.get(cwd) === lookup) known.delete(cwd);
 	});
@@ -84,8 +86,6 @@ const NESTED_SHOWN_ENTRY = brandedId("nested-instructions-shown");
 
 function instructionsExtension(pi: ExtensionAPI) {
 	const resetConsentDialogs = installConsentDialogs(pi.events);
-	/** The account email stand-in, looked up from session start and awaited in turn_start, which builds the context block. */
-	let email: Promise<string | null> = Promise.resolve(null);
 	/** Claude Code's git snapshot, taken once at the conversation's first turn; undefined until then. */
 	let gitStatus: string | null | undefined;
 	/**
@@ -407,8 +407,6 @@ function instructionsExtension(pi: ExtensionAPI) {
 		refreshInstructions(ctx.cwd);
 		toldPaths = new Set();
 		announceFit(ctx);
-		// Started, not awaited: git answers while the prompt opens, and turn_start waits for it.
-		email = resolveEmail(ctx.cwd);
 		attachedNested = new Set();
 		if (files) adoptShown(files);
 		restoreAttachments(ctx);
@@ -442,7 +440,7 @@ function instructionsExtension(pi: ExtensionAPI) {
 		const workCwd = sessionWorkCwd(entered, ctx.cwd);
 		// An entered worktree's snapshot is taken now too: the resumed-session
 		// check reads it inside a render, which cannot wait for git.
-		const [snapshot, worktreeSnapshot, userEmail] = await Promise.all([snapshotGit(ctx.cwd), workCwd === ctx.cwd || !files ? null : snapshotGit(workCwd), email]);
+		const [snapshot, worktreeSnapshot, userEmail] = await Promise.all([snapshotGit(ctx.cwd), workCwd === ctx.cwd || !files ? null : snapshotGit(workCwd), resolveEmail(ctx.cwd)]);
 		// A session that ended while git ran: the next one takes its own snapshot.
 		if (gen !== sessionGeneration) return;
 		gitStatus = snapshot;

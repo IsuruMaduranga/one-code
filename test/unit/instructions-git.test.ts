@@ -119,7 +119,7 @@ describe("the instructions extension's git snapshot", () => {
 		expect(carries("start")).toBe(false);
 	});
 
-	it.skipIf(process.platform === "win32")("looks the email up without blocking session start, and once per directory in a process", async () => {
+	it.skipIf(process.platform === "win32")("looks the email up at the first turn, never in session start, and once per directory in a process", async () => {
 		vi.unstubAllEnvs();
 		stubHome(dir);
 		vi.stubEnv("CLAUDE_CONFIG_DIR", join(dir, ".claude"));
@@ -130,10 +130,15 @@ describe("the instructions extension's git snapshot", () => {
 		instructionsExtension(fake.pi as never);
 		const ctx = createFakeCtx({ cwd: dir, sessionManager: { getBranch: () => [] } });
 		await fake.fireOne("session_start", {}, ctx);
-		// session_start returned while git still holds the lookup it started.
+		// A session that ends with no turn leaves no git process behind: give a
+		// lookup that session_start started time to reach the fake git.
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		expect(lookups.lines()).toEqual([]);
+		// The first turn starts the lookup and waits for it.
+		const turn = fake.fireOne("turn_start", {}, ctx);
 		await vi.waitFor(() => expect(lookups.lines()).toEqual(["start"]), { timeout: 4_000 });
 		lookups.release();
-		await fake.fireOne("turn_start", {}, ctx);
+		await turn;
 		expect(lookups.lines()).toEqual(["start", "end"]);
 		execFileSync("git", ["config", "user.email", "second@example.invalid"], { cwd: dir });
 		await fake.fireOne("session_start", { reason: "new" }, ctx);
@@ -143,7 +148,7 @@ describe("the instructions extension's git snapshot", () => {
 		expect(lookups.lines()).toEqual(["start", "end"]);
 	});
 
-	it("does not keep a missing email: one configured later is read at the next session start", async () => {
+	it("does not keep a missing email: one configured later is read at the next session's first turn", async () => {
 		vi.unstubAllEnvs();
 		stubHome(dir);
 		vi.stubEnv("CLAUDE_CONFIG_DIR", join(dir, ".claude"));
