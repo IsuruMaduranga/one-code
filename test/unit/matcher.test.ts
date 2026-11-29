@@ -1560,6 +1560,21 @@ describe("an allow rule never covers a redirect outside the working space (PR #1
 		rmSync(shared, { recursive: true, force: true });
 	});
 
+	it("never lets a PowerShell rule cover a redirection into a file, judged from the parse", { timeout: POWERSHELL_TEST_TIMEOUT }, async () => {
+		const psAllow = parseRules(["PowerShell(git status:*)"]);
+		const ps = async (command: string, mode: "default" | "auto" = "default", parsed = HAVE_POWERSHELL) =>
+			decide({ toolName: "powershell", subject: command, cwd, resolvedCwd: cwd, mode, deny: [], ask: [], allow: psAllow, ...(parsed ? { powershellParse: await psParse(command) } : {}) });
+		// Unparsed, any `>` counts as a redirection.
+		expect((await ps("git status > $PROFILE", "default", false)).decision).toBe("ask");
+		expect((await ps("git status > $PROFILE", "auto", false)).decision).toBe("classify");
+		expect(await ps("git status --short", "default", false)).toMatchObject({ decision: "allow", cause: "rule" });
+		if (!HAVE_POWERSHELL) return;
+		expect((await ps("git status > $PROFILE")).decision).toBe("ask");
+		expect((await ps("git status 2> C:/Windows/x.log")).decision).toBe("ask");
+		// A stream merge or `$null` writes no file.
+		for (const command of ["git status 2>&1", "git status > $null"]) expect(await ps(command), command).toMatchObject({ decision: "allow", cause: "rule" });
+	});
+
 	it("still allows redirects inside the working space and to devices", () => {
 		for (const command of ["echo x > out.txt", "npm test > logs/test.log 2>&1", "npm test 2>/dev/null", "echo x >&2", "cat < README.md", "npm test > out.log && cd dist", `echo x > ${forwardSlashes(join(cwd, "a.txt"))}`]) {
 			expect(at(command).decision, command).toBe("allow");
