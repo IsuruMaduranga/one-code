@@ -181,7 +181,7 @@ the system prompt to match:
 
 | Tier | Models | Prompt |
 |---|---|---|
-| Frontier | Opus 4.8 and later, Sonnet 5.5 and later, every Fable, Haiku 5 and later, OpenAI's GPT-6 Astra and Sol and later, and Google's Gemini 4 Carbon and Hydrogen and later. | A short, terse prompt. |
+| Frontier | Opus 4.8 and later, Sonnet 5.5 and later, every Fable, Haiku 5 and later, OpenAI's GPT-6 Astra and Sol and later, and Google's Gemini 4 Neon, Carbon and Hydrogen and later. | A short, terse prompt. |
 | Workhorse | A vendor's large current models. | A full, detailed prompt. |
 | Cheap | A vendor's smaller models, and large ones a year or more behind its newest. | The full prompt, with longer, more explicit tool descriptions. |
 | Tiny | Small models: under 40 billion parameters, or, when the size isn't published, a name with `nano`, `micro`, `lite` or `tiny` in it. | The cheap tier's prompt plus extra scaffolding. |
