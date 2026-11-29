@@ -7,11 +7,10 @@
  * everywhere else. The tool's registration and renderers stay in index.ts.
  */
 
-import os from "node:os";
 import type { AgentToolResult, ExtensionAPI, ExtensionContext, AgentToolUpdateCallback } from "@earendil-works/pi-coding-agent";
 import { SUBAGENT_ACTIONS_CHANNEL, type SubagentActionsPayload } from "../../lib/rules/auto-mode-actions.ts";
 import { modelSpec, supportsImageInput } from "../../lib/models/model-policy.ts";
-import { applicableSubagentDefault, loadSubagentDefault } from "../../lib/models/subagent-default.ts";
+import { configuredSubagentDefault } from "../../lib/models/subagent-default.ts";
 import {
 	expensiveModelGate,
 	resolveSubagentModel,
@@ -172,7 +171,7 @@ export function createAgentCall(
 			 * is said out loud rather than happening silently.
 			 */
 			const available = usableModels(ctx);
-			const configuredDefault = applicableSubagentDefault(loadSubagentDefault(os.homedir()), ctx.model);
+			const configuredDefault = configuredSubagentDefault(ctx.model);
 			for (const p of prepared) {
 				// A fork inherits the parent transcript, so it must continue on THIS
 				// conversation's exact model — never a configured default or the

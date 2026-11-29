@@ -1,8 +1,9 @@
 /**
  * The agents a session can run: the definitions read from the project, the
  * user, plugins and the bundled catalog, the code-defined guide with the
- * setup its prompt lists, and the rows every catalog the model reads is made
- * of. Also answers `/context`'s question of which agents are custom.
+ * setup its prompt lists, the built-in web-fetch agent while the session
+ * offers it, and the rows every catalog the model reads is made of. Also
+ * answers `/context`'s question of which agents are custom.
  */
 
 import { VERSION_VAR } from "../../lib/app/app-launch.mjs";
@@ -34,7 +35,12 @@ const MCP_STATUS_LABELS: Record<McpStatusKind, string | undefined> = {
 	disabled: "disabled",
 };
 
-export function createAgentCatalog(pi: ExtensionAPI) {
+/**
+ * `webFetchAgent` gives the built-in web-fetch agent's definition, or
+ * undefined when the profile has none; `webFetchOffered` says whether the
+ * session lists it now (lib/agents/web-fetch-agent.ts).
+ */
+export function createAgentCatalog(pi: ExtensionAPI, deps: { webFetchAgent: () => AgentDefinition | undefined; webFetchOffered: () => boolean }) {
 	// The mcp extension answers a status request synchronously on the bus.
 	let mcpStatus: McpServerStatus[] | undefined;
 	pi.events.on(MCP_STATUS_CHANNEL, (data) => {
@@ -98,15 +104,20 @@ export function createAgentCatalog(pi: ExtensionAPI) {
 	};
 	type AgentSources = ReturnType<typeof agentSources>;
 
-	/** `sources` when the caller already resolved them (the catalog stamp). */
-	const loadAgents = (cwd: string, sources: AgentSources = agentSources(cwd)) => {
-		// The code-defined guide ranks below every agent file, so one of the same
-		// name replaces it.
+	/**
+	 * `sources` when the caller already resolved them (the catalog stamp). The
+	 * web-fetch agent is in the catalog only while it is offered, unless
+	 * `resuming` (a finished run of it is resumed, whatever the session offers now).
+	 */
+	const loadAgents = (cwd: string, sources: AgentSources = agentSources(cwd), resuming = false) => {
+		// The code-defined agents rank below every agent file, so one of the same
+		// name replaces them.
 		const { plugins, fileSources } = sources;
 		// The prompt is built from the catalog it sits in, when a spawn reads it.
 		let catalog: AgentDefinition[] = [];
 		const guide = guideAgentDefinition(() => guideInput(cwd, catalog, plugins));
-		catalog = discoverAgents([...(guide ? [{ agents: [guide] }] : []), ...fileSources]);
+		const webFetch = resuming || deps.webFetchOffered() ? deps.webFetchAgent() : undefined;
+		catalog = discoverAgents([...(guide ? [{ agents: [guide] }] : []), ...(webFetch ? [{ agents: [webFetch] }] : []), ...fileSources]);
 		return catalog;
 	};
 
@@ -149,10 +160,12 @@ export function createAgentCatalog(pi: ExtensionAPI) {
 	 */
 	const childCatalogCache = new Map<string, string[]>();
 	const childCatalog = (cwd: string): string[] => {
-		let rows = childCatalogCache.get(cwd);
+		// The web-fetch agent's row follows the session model's tier.
+		const key = `${cwd}\0${deps.webFetchOffered()}`;
+		let rows = childCatalogCache.get(key);
 		if (rows === undefined) {
 			rows = catalogLines(loadAgents(cwd));
-			childCatalogCache.set(cwd, rows);
+			childCatalogCache.set(key, rows);
 		}
 		return rows;
 	};

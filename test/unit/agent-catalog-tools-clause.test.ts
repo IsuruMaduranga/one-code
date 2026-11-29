@@ -23,7 +23,7 @@ beforeEach(() => {
 	// Nothing from the real home: its agents and plugins would join the catalog.
 	vi.stubEnv("HOME", dir);
 	vi.stubEnv("PI_CODING_AGENT_DIR", join(dir, "agent"));
-	vi.spyOn(defaults, "loadSubagentDefault").mockReturnValue(undefined);
+	vi.spyOn(defaults, "configuredSubagentDefault").mockReturnValue(undefined);
 });
 afterEach(() => {
 	vi.restoreAllMocks();

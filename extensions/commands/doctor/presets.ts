@@ -19,7 +19,7 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { classifierCandidates } from "../../lib/models/classifier-model.ts";
 import { autoSelectable, catalogModelFor, isDatedDuplicate } from "../../lib/models/model-catalog.ts";
-import { isExperimentalBuild, modelsContainedToSession, modelSpec, pricedInput, supportsImageInput } from "../../lib/models/model-policy.ts";
+import { isDomainBuild, isExperimentalBuild, modelsContainedToSession, modelSpec, pricedInput, supportsImageInput } from "../../lib/models/model-policy.ts";
 import { intrinsicTier, type PromptTier, servedCatalogIds } from "../../lib/models/model-tier.ts";
 import { newerModelSuggestion } from "../../lib/models/newer-model.ts";
 import { resolveSubagentModel } from "../../lib/models/subagent-model.ts";
@@ -78,8 +78,8 @@ export function presetPool(available: Model<Api>[], sessionModel: Model<Api>): M
 		// to call tools, not a text model: model-catalog.ts), whatever its tier.
 		// A model no catalog knows stays, judged by its tier alone.
 		(m) => {
-			// An experimental build is out whether or not a catalog knows it.
-			if (pricedInput(m) === undefined || outdated.has(identity(m)) || isExperimentalBuild(m.id)) return false;
+			// An experimental build, or a build for one field, is out whether or not a catalog knows it.
+			if (pricedInput(m) === undefined || outdated.has(identity(m)) || isExperimentalBuild(m.id) || isDomainBuild(m.id)) return false;
 			const entry = catalogModelFor(m);
 			return !entry || autoSelectable(entry, served);
 		},

@@ -143,7 +143,7 @@ describe("an isolated resident's exit", () => {
 		git("add", "a.txt");
 		git("commit", "-qm", "init");
 		try {
-			vi.spyOn(defaults, "loadSubagentDefault").mockReturnValue(undefined);
+			vi.spyOn(defaults, "configuredSubagentDefault").mockReturnValue(undefined);
 			let options: { cwd: string; onExit?: () => unknown } | undefined;
 			vi.spyOn(SubagentRuntime, "create").mockResolvedValue({
 				runResident: async (opts: typeof options) => {

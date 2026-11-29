@@ -352,6 +352,16 @@ export function isExperimentalBuild(id: string): boolean {
 	return /-exp(?:$|[-:])|experimental/i.test(id);
 }
 
+/**
+ * A build of a model tuned for one field (`gpt-6.2-astra-healthcare`): the
+ * same line at the same price, sold for that field. It is never picked
+ * automatically, never suggested as an upgrade, and it does not replace the
+ * general model it is built from.
+ */
+export function isDomainBuild(id: string): boolean {
+	return /-healthcare(?:$|[-:])/i.test(id);
+}
+
 /** A positive finite catalog context window, the only value safe to compare windows by. */
 export function hasCatalogContextWindow(model: { contextWindow?: number }): model is { contextWindow: number } {
 	return Number.isFinite(model.contextWindow) && (model.contextWindow as number) > 0;

@@ -59,6 +59,10 @@ echo "workdir: $WORK"
 status=0
 (
 	cd "$PROJECT"
+	# On frontier and workhorse models the web-fetch agent replaces the main
+	# session's web_fetch; turn it off so the probe still drives the reader that
+	# subagents, forks and cheap models use.
+	ONECODE_FEATURES_OFF="${ONECODE_FEATURES_OFF:+$ONECODE_FEATURES_OFF,}web-fetch-agent" \
 	ONECODE_SIDE_CALL_LOG="$WORK/reader.jsonl" node "$PI_BIN" --no-session --no-approve --no-extensions \
 		-e "$REPO" \
 		-e "$REPO/test/e2e/reader-cache-fetch-fixture.ts" \

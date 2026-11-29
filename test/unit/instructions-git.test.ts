@@ -1,8 +1,8 @@
 /** Only the main session takes the git snapshot; a child session's context block has none. */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import instructionsExtension from "../../extensions/context/instructions/index.ts";
 import { GIT_SNAPSHOT_OWNER_CHANNEL } from "../../extensions/lib/context/git-status.ts";
@@ -11,6 +11,30 @@ import { REMINDER_CHANNEL } from "../../extensions/lib/request/reminders.ts";
 import { createFakeCtx, createFakePi } from "./helpers/fake-pi.ts";
 import { stubHome } from "./helpers/home.ts";
 import { contextWords } from "../../extensions/lib/context/context-words.ts";
+
+/**
+ * A `git` first on PATH that logs each harness `user.email` lookup as it starts and
+ * ends, holding it until `release()`, then runs the real git. A blocking
+ * lookup could not return before it ended.
+ */
+function holdEmailLookups(dir: string) {
+	const bin = join(dir, "bin");
+	const log = join(dir, "email-lookups.log");
+	const release = join(dir, "release");
+	mkdirSync(bin);
+	writeFileSync(join(bin, "git"), [
+		"#!/bin/sh",
+		// Only the harness's own lookups (its config flags mark them), not this test's `git config user.email <value>`.
+		`case " $* " in *" core.fsmonitor=false "*" user.email "*) echo start >> '${log}'; i=0; while [ ! -e '${release}' ] && [ $i -lt 100 ]; do sleep 0.05; i=$((i+1)); done; echo end >> '${log}';; esac`,
+		`PATH='${process.env.PATH}' exec git "$@"`,
+	].join("\n"));
+	chmodSync(join(bin, "git"), 0o755);
+	vi.stubEnv("PATH", `${bin}${delimiter}${process.env.PATH}`);
+	return {
+		lines: () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : []),
+		release: () => writeFileSync(release, ""),
+	};
+}
 
 describe("the instructions extension's git snapshot", () => {
 	let dir: string;
@@ -76,9 +100,12 @@ describe("the instructions extension's git snapshot", () => {
 			{ type: "message", id: "a1", parentId: "r1", message: { role: "assistant" } },
 			{ type: "compaction", id: "c1", parentId: "a1" },
 		];
-		const { carries } = await snapshotIn(true, branch);
+		const { block, email, carries } = await snapshotIn(true, branch);
 		expect(carries("compaction")).toBe(true);
 		expect(carries("start")).toBe(false);
+		// The compaction's block awaits the email as well.
+		expect(email).toHaveBeenCalledWith({ email: "a@b.com" });
+		expect(block).toContain(email.mock.results.at(-1)!.value);
 	});
 
 	it("is the compaction's after a reload when no request settled before the compaction", async () => {
@@ -92,24 +119,36 @@ describe("the instructions extension's git snapshot", () => {
 		expect(carries("start")).toBe(false);
 	});
 
-	it("asks git for the email once per directory in a process: a later session start reads the first answer", async () => {
+	it.skipIf(process.platform === "win32")("looks the email up at the first turn, never in session start, and once per directory in a process", async () => {
 		vi.unstubAllEnvs();
 		stubHome(dir);
 		vi.stubEnv("CLAUDE_CONFIG_DIR", join(dir, ".claude"));
 		execFileSync("git", ["config", "user.email", "first@example.invalid"], { cwd: dir });
+		const lookups = holdEmailLookups(dir);
 		const email = vi.spyOn(contextWords(), "email");
 		const fake = createFakePi();
 		instructionsExtension(fake.pi as never);
 		const ctx = createFakeCtx({ cwd: dir, sessionManager: { getBranch: () => [] } });
 		await fake.fireOne("session_start", {}, ctx);
-		await fake.fireOne("turn_start", {}, ctx);
+		// A session that ends with no turn leaves no git process behind: give a
+		// lookup that session_start started time to reach the fake git.
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		expect(lookups.lines()).toEqual([]);
+		// The first turn starts the lookup and waits for it.
+		const turn = fake.fireOne("turn_start", {}, ctx);
+		await vi.waitFor(() => expect(lookups.lines()).toEqual(["start"]), { timeout: 4_000 });
+		lookups.release();
+		await turn;
+		expect(lookups.lines()).toEqual(["start", "end"]);
 		execFileSync("git", ["config", "user.email", "second@example.invalid"], { cwd: dir });
 		await fake.fireOne("session_start", { reason: "new" }, ctx);
 		await fake.fireOne("turn_start", {}, ctx);
+		// The block carries the first answer each time, and git was asked once.
 		expect(email.mock.calls.map((call) => call[0].email)).toEqual(["first@example.invalid", "first@example.invalid"]);
+		expect(lookups.lines()).toEqual(["start", "end"]);
 	});
 
-	it("does not keep a missing email: one configured later is read at the next session start", async () => {
+	it("does not keep a missing email: one configured later is read at the next session's first turn", async () => {
 		vi.unstubAllEnvs();
 		stubHome(dir);
 		vi.stubEnv("CLAUDE_CONFIG_DIR", join(dir, ".claude"));

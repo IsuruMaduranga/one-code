@@ -12,7 +12,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { agentSourcesStamp } from "../../lib/agents/agent-catalog.ts";
 import { modelSpec, supportsImageInput } from "../../lib/models/model-policy.ts";
-import { applicableSubagentDefault, loadSubagentDefault, type SubagentDefault } from "../../lib/models/subagent-default.ts";
+import { configuredSubagentDefault, type SubagentDefault } from "../../lib/models/subagent-default.ts";
 import {
 	resolveSubagentModel,
 	type SubagentModelResolution,
@@ -48,10 +48,12 @@ export function createCapabilityBlocks(
 		words: SubagentsText;
 		requestTier: ReturnType<typeof sessionModelTier>;
 		unusableModels: ReadonlySet<string>;
+		/** Whether the catalog lists the web-fetch agent now (it follows the model's tier). */
+		webFetchOffered: () => boolean;
 	} & Pick<SubagentHost, "usableModels"> &
 		Pick<ReturnType<typeof createAgentCatalog>, "agentSources" | "describeAgents">,
 ) {
-	const { pi, shared, words, requestTier, usableModels, unusableModels, agentSources, describeAgents } = deps;
+	const { pi, shared, words, requestTier, usableModels, unusableModels, agentSources, describeAgents, webFetchOffered } = deps;
 	/** Notices about model fallbacks/crossings, shown once per distinct message. */
 	const noticedModels = new Set<string>();
 	const notifyModelOnce = (ctx: ExtensionContext, message: string) => {
@@ -131,7 +133,7 @@ export function createCapabilityBlocks(
 	 */
 	const modelMenu = (ctx: ExtensionContext, sessionModel = ctx.model) => {
 		const available = usableModels(ctx);
-		const configured = applicableSubagentDefault(loadSubagentDefault(os.homedir()), sessionModel);
+		const configured = configuredSubagentDefault(sessionModel);
 		const resolution = resolveAutoDefault(sessionModel, available, configured);
 		const text = subagentModelsReminder({
 			available, sessionModel, defaultModel: resolution.model, defaultSource: resolution.source, configured,
@@ -163,14 +165,15 @@ export function createCapabilityBlocks(
 	 * The agent catalog as an every-turn reminder, as Claude Code does ("Available
 	 * agent types are listed in <system-reminder> messages") — without it the
 	 * model has to guess names or make a discovery call first. Rebuilt only when
-	 * the agent files changed: every run start asks, and stating the files is
+	 * the agent files changed or the web-fetch agent came or went with the
+	 * model's tier: every run start asks, and stating the files is
 	 * cheaper than reading and parsing each one. The sources are resolved once
 	 * per check (the plugin discovery behind them is a process-wide memo), and a
 	 * rebuild reads the same ones the stamp stated.
 	 */
 	const agentCatalog = (ctx: ExtensionContext) => {
 		const sources = agentSources(ctx.cwd);
-		const stamp = `${ctx.cwd}\n${agentSourcesStamp(sources.fileSources)}`;
+		const stamp = `${ctx.cwd}\n${webFetchOffered()}\n${agentSourcesStamp(sources.fileSources)}`;
 		if (catalogMemo?.stamp !== stamp) {
 			catalogMemo = {
 				stamp,

@@ -12,9 +12,9 @@
  *
  * 1. Isolates all state under the brand's state dir (`~/.onecode`;
  *    PI_CODING_AGENT_DIR, set unconditionally; `<envPrefix>_AGENT_DIR`
- *    relocates it), so an existing `pi` install on the same machine is never
- *    touched, and spawned commands get the user's own environment back
- *    (app-launch.mjs).
+ *    relocates it, pi's `--agent-dir` is dropped), so an existing `pi` install
+ *    on the same machine is never touched, and spawned commands get the
+ *    user's own environment back (app-launch.mjs).
  * 2. Registers this extension package (from the app's node_modules) in the
  *    isolated settings, so pi's package manager loads the extensions, themes,
  *    and bundled agents exactly as a `pi install` would, and turns off pi's
@@ -41,7 +41,7 @@ import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { applyLauncherEnv, firstRunSettings, installMethodFor } from "./app-launch.mjs";
+import { applyLauncherEnv, firstRunSettings, installMethodFor, withoutAgentDir } from "./app-launch.mjs";
 import { brand, envName, productBrand, withoutProfileFlags } from "../profile/brand.mjs";
 import { withCompactionKeepBackfilled } from "./compaction-keep.mjs";
 import { withReplacedBuiltinsOff } from "./replaced-builtins.mjs";
@@ -50,13 +50,16 @@ import { createUpdateCheck, minReleaseAgeFor, UPGRADE_COMMANDS } from "./update-
 /**
  * pi's exit hint with the app's command name. pi prints the label (dim, so
  * ANSI codes may follow it), then `pi [--session-dir <dir>] --session <id>`
- * after a space (before pi 1.6.0) or on its own line (pi 1.6.0 on). Only the
- * command word right after the label changes: a session directory whose path
- * holds " pi --session " stays as written.
+ * after a space (before pi 1.6.0) or on its own line (pi 1.6.0 on). From pi
+ * 1.7.0 the command also names the agent directory first (`--agent-dir
+ * <dir>`, quoted when it needs it) whenever that is not pi's own, which is
+ * always under the app: the app sets the directory itself, so the pair is
+ * dropped. Only the command word right after the label changes otherwise: a
+ * session directory whose path holds " pi --session " stays as written.
  */
 export function rebrandResumeHint(chunk, bin) {
 	if (!chunk.includes("To resume this session:")) return chunk;
-	return chunk.replace(/(To resume this session:(?:\x1b\[[0-9;]*m)*\s+)pi (--session(?:-dir)? )/, `$1${bin} $2`);
+	return chunk.replace(/(To resume this session:(?:\x1b\[[0-9;]*m)*\s+)pi (?:--agent-dir (?:'(?:[^']|'\\'')*'|\S+) )?(--session(?:-dir)? )/, `$1${bin} $2`);
 }
 
 /**
@@ -100,7 +103,10 @@ export async function createApp({ appVersion, corePath, argv: processArgv, resol
 
 	// --- fast path: --version reports the app, not the harness ----------------
 	// The choice of profile is already read (lib/profile/brand.mjs); pi never sees its flags.
-	const argv = withoutProfileFlags(processArgv.slice(2), productBrand);
+	// Nor `--agent-dir <dir>`: the app sets the agent directory itself (above), and
+	// from pi 1.7.0 the flag would move it to settings that do not load the app's
+	// extensions. Every path below, pi's subcommands included, reads this argv.
+	const argv = withoutAgentDir(withoutProfileFlags(processArgv.slice(2), productBrand));
 	if (argv[0] === "--version" || argv[0] === "-v") {
 		process.stdout.write(`${appVersion} (pi ${piVersion ?? "unknown"})\n`);
 		process.exit(0);
@@ -222,7 +228,11 @@ export async function createApp({ appVersion, corePath, argv: processArgv, resol
 
 	if (runDoctor) {
 		process.exitCode = await runDoctorCli();
-		process.exit();
+		// Exit once the report is flushed: process.exit() right after a write can
+		// cut piped output past 64 KB on macOS, and without an exit the update
+		// lookup's socket keeps the process open for about a second.
+		process.stdout.write("", () => process.exit());
+		return;
 	}
 
 	/**

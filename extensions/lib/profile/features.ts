@@ -82,6 +82,9 @@ export const FEATURES = {
 	artifacts: { entries: ["tools/artifacts/index.ts"] },
 	web: { entries: ["tools/web/index.ts"] },
 	"web-fetch": { entries: ["tools/web-fetch/index.ts"] },
+	// A switch with no entry of its own: the subagents feature lists the agent
+	// and the web-fetch feature withdraws web_fetch for it (lib/agents/web-fetch-agent.ts).
+	"web-fetch-agent": { entries: [] },
 	lsp: { entries: ["tools/lsp/index.ts"] },
 	mcp: { entries: ["tools/mcp/index.ts"] },
 	doctor: { entries: ["commands/doctor/index.ts"] },

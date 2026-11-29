@@ -20,6 +20,8 @@
  * deferral changes nothing.
  */
 
+import { withoutAgentDir } from "../app/app-launch.mjs";
+
 /**
  * pi's flags that take the next argument whatever it is. Every other flag
  * takes a value only when it does not start with "-" (or takes none), and
@@ -32,10 +34,14 @@ export const VALUE_FLAGS: ReadonlySet<string> = new Set([
 	"--prompt-template", "--theme",
 ]);
 
+/** `args` without `--agent-dir <dir>`, as pi takes the pair out before its parser runs; plain JS, so the bundled app drops the pair with the same code. */
+export { withoutAgentDir };
+
 const toolList = (value: string) => value.split(",").map((s) => s.trim()).filter((name) => name.length > 0);
 
 /** The tool flags in `args` (the arguments after the command), as pi's `parseArgs` reads them: the last of each wins, nothing after `--` counts. */
-export function parseToolFlags(args: readonly string[]): ParsedToolFlags {
+export function parseToolFlags(launchArgs: readonly string[]): ParsedToolFlags {
+	const args = withoutAgentDir(launchArgs);
 	const flags: ParsedToolFlags = {};
 	for (let i = 0; i < args.length; i++) {
 		const arg = args[i];

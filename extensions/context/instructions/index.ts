@@ -24,14 +24,13 @@
 import { brand, brandedId } from "../../lib/profile/brand.mjs";
 import { feature } from "../../lib/profile/feature.ts";
 import { processState } from "../../lib/profile/process-state.ts";
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import os from "node:os";
 import { dirname } from "node:path";
 import { type ExtensionAPI, type ExtensionContext, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { buildClaudeMdBlock, buildContextBlock, buildProductBlock, dateBlock, dateChangeReminder, localDate, nestedInstructionText } from "./instructions.ts";
 import { collectImportedPaths, type ExternalInclude, instructionTargets, openInstructions } from "../../lib/context/instructions.ts";
-import { collectGitStatus, GIT_SNAPSHOT_OWNER_CHANNEL } from "../../lib/context/git-status.ts";
+import { collectGitStatus, GIT_SNAPSHOT_OWNER_CHANNEL, sharedUserEmail } from "../../lib/context/git-status.ts";
 import { readMemoryIndex } from "./memory-index.ts";
 import { tildify, tryRealpath } from "../../lib/profile/paths.ts";
 import { fitToWindow, restoredInstructionNotice, type SkippedInstruction, skippedInstructionWarning } from "../../lib/context/instruction-budget.ts";
@@ -42,7 +41,6 @@ import { compactionGitStatus, contextBlockFacts, contextFingerprints, dateFinger
 import { resolveToolPath } from "../../lib/rules/tool-path.ts";
 import { sessionWorkCwd, WORKTREE_CHANNEL, type WorktreeLocation } from "../../lib/agents/worktree-channel.ts";
 import { pathArgument } from "../../lib/shell/paths.ts";
-import { HARNESS_GIT_CONFIG } from "../../lib/context/git.ts";
 import { EXTERNAL_INCLUDES_NO, EXTERNAL_INCLUDES_YES, externalIncludesDialog, externalIncludesNotSaved, externalIncludesRowDescription, externalIncludesSetting, persistExternalIncludesApproval, readExternalIncludesApproval } from "../../lib/context/external-includes.ts";
 import { CONFIG_ROWS_CHANNEL, type ConfigRowsQuery, type ContributedConfigRow } from "../../lib/ui/config-rows.ts";
 import { consentDialog, installConsentDialogs, startupConsentReady } from "../../lib/consent/consent-dialogs.ts";
@@ -56,26 +54,14 @@ const CONTEXT_REMINDER_KEY = "instructions-context";
 const DATE_REMINDER_KEY = "instructions-date";
 
 /**
- * The account email Claude Code stamps as `# userEmail`. git config is our
- * proxy. Asked once per directory for the life of the process: every session
- * start, compaction and child session wants it, and the lookup blocks.
+ * The `# userEmail` lookup for `cwd` (lib/context/git-status.ts sharedUserEmail),
+ * asked once per directory for the life of the process: every first turn,
+ * compaction and child session wants it. It starts where it is awaited, never
+ * in session_start: a session that ends with no turn leaves no git process
+ * behind (on Windows one holds the directory).
  */
-function resolveEmail(cwd: string): string | null {
-	const known = processState("instructions:email", () => new Map<string, string>());
-	const found = known.get(cwd) ?? lookUpEmail(cwd);
-	// Only a found email is kept: one configured later is read at the next session start or compaction.
-	if (found) known.set(cwd, found);
-	return found;
-}
-
-function lookUpEmail(cwd: string): string | null {
-	try {
-		const email = execFileSync("git", [...HARNESS_GIT_CONFIG, "config", "user.email"], { cwd, encoding: "utf8" }).trim();
-		if (email) return email;
-	} catch {
-		// no git / no config — fall through
-	}
-	return process.env.GIT_AUTHOR_EMAIL?.trim() || process.env.EMAIL?.trim() || null;
+function resolveEmail(cwd: string): Promise<string | null> {
+	return sharedUserEmail(processState("instructions:email-lookup", () => new Map<string, Promise<string | null>>()), cwd);
 }
 
 function readOrEmpty(path: string): string {
@@ -91,8 +77,6 @@ const NESTED_SHOWN_ENTRY = brandedId("nested-instructions-shown");
 
 function instructionsExtension(pi: ExtensionAPI) {
 	const resetConsentDialogs = installConsentDialogs(pi.events);
-	/** The account email stand-in, resolved at session start. */
-	let email: string | null = null;
 	/** Claude Code's git snapshot, taken once at the conversation's first turn; undefined until then. */
 	let gitStatus: string | null | undefined;
 	/**
@@ -307,8 +291,8 @@ function instructionsExtension(pi: ExtensionAPI) {
 			});
 		} else pi.events.emit(REMINDER_CHANNEL, { remove: true, key: PRODUCT_REMINDER_KEY });
 	};
-	const emitContextBlock = (gitText: string | null, atCompaction: boolean) => {
-		const context = buildContextBlock({ email, gitStatus: gitText });
+	const emitContextBlock = (userEmail: string | null, gitText: string | null, atCompaction: boolean) => {
+		const context = buildContextBlock({ email: userEmail, gitStatus: gitText });
 		if (!context) {
 			pi.events.emit(REMINDER_CHANNEL, { remove: true, key: CONTEXT_REMINDER_KEY });
 			return;
@@ -414,7 +398,6 @@ function instructionsExtension(pi: ExtensionAPI) {
 		refreshInstructions(ctx.cwd);
 		toldPaths = new Set();
 		announceFit(ctx);
-		email = resolveEmail(ctx.cwd);
 		attachedNested = new Set();
 		if (files) adoptShown(files);
 		restoreAttachments(ctx);
@@ -448,7 +431,7 @@ function instructionsExtension(pi: ExtensionAPI) {
 		const workCwd = sessionWorkCwd(entered, ctx.cwd);
 		// An entered worktree's snapshot is taken now too: the resumed-session
 		// check reads it inside a render, which cannot wait for git.
-		const [snapshot, worktreeSnapshot] = await Promise.all([snapshotGit(ctx.cwd), workCwd === ctx.cwd || !files ? null : snapshotGit(workCwd)]);
+		const [snapshot, worktreeSnapshot, userEmail] = await Promise.all([snapshotGit(ctx.cwd), workCwd === ctx.cwd || !files ? null : snapshotGit(workCwd), resolveEmail(ctx.cwd)]);
 		// A session that ended while git ran: the next one takes its own snapshot.
 		if (gen !== sessionGeneration) return;
 		gitStatus = snapshot;
@@ -459,7 +442,7 @@ function instructionsExtension(pi: ExtensionAPI) {
 			const atCompaction = () => (inWorktree ??= liveFingerprints(readFiles(workCwd), worktreeSnapshot, takesGitSnapshot));
 			livePrints = { atStart, atCompaction: workCwd === ctx.cwd ? () => atStart : atCompaction };
 		}
-		emitContextBlock(gitStatus, false);
+		emitContextBlock(userEmail, gitStatus, false);
 	});
 
 	// Inside an epoch, two facts can have moved since its message 1: the date (a
@@ -502,15 +485,14 @@ function instructionsExtension(pi: ExtensionAPI) {
 	async function refreshForCompaction(ctx: ExtensionContext) {
 		const gen = sessionGeneration;
 		const cwd = sessionWorkCwd(entered, ctx.cwd);
-		const snapshot = await snapshotGit(cwd);
+		const [snapshot, userEmail] = await Promise.all([snapshotGit(cwd), resolveEmail(cwd)]);
 		// A session that ended while git ran has no blocks to refresh.
 		if (gen !== sessionGeneration) return;
 		refreshInstructions(cwd);
 		// Only discarded carriers need reattachment; pi can retain the recent read/tool-result tail.
 		keepRetainedAttachments(ctx);
-		email = resolveEmail(cwd);
 		gitStatus = snapshot;
-		emitContextBlock(compactionGitStatus(gitStatus), true);
+		emitContextBlock(userEmail, compactionGitStatus(gitStatus), true);
 		emitDate(localDate());
 	}
 

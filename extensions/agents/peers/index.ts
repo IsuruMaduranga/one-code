@@ -17,31 +17,30 @@
  *
  * Main session only, and only one that outlives its turn: a child session
  * never loads this entry (lib/agents/child-extensions.ts), and a one-shot
- * run neither registers nor receives. The logic is peer-session.ts (pure);
- * this file is the wiring.
+ * run neither registers nor receives. The logic is peer-session.ts and
+ * reply.ts (pure); this file is the wiring.
  */
 
-import { homedir } from "node:os";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { feature } from "../../lib/profile/feature.ts";
 import { productStateDir } from "../../lib/profile/paths.ts";
 import { processState } from "../../lib/profile/process-state.ts";
 import { unrefEvery } from "../../lib/core/timer-ops.ts";
-import { createTaskNotifier, NOTIFICATION_BATCH_KEY, sessionOutlivesTurn } from "../../lib/notify/notifications.ts";
-import { runOutcome } from "../../lib/notify/interrupt.ts";
+import { createTaskNotifier, sessionOutlivesTurn } from "../../lib/notify/notifications.ts";
+import { completedRunText } from "../../lib/notify/run-text.ts";
 import { peerMessage } from "../../lib/notify/peer-message.ts";
 import { persistIfLarge, sessionResultsDir } from "../../lib/request/persisted-output.ts";
 import { isUserRun } from "../../lib/ui/prompt-options.ts";
 import { ClickToggles, clickToExpand, customMessageText, expandHintFor, liveUiCtx } from "../../lib/ui/tui-render.ts";
 import { PEER_LIST_CHANNEL, PEER_SEND_CHANNEL, type PeerListQuery, type PeerSendRequest } from "../../lib/peers/channel.ts";
-import { isPeerSend, peerAddress, peerNameOf } from "../../lib/peers/address.ts";
+import { isPeerSend, peerNameOf } from "../../lib/peers/address.ts";
 import { peersDir, removeRecord } from "../../lib/peers/registry.ts";
-import { decide, extractSubject, normalizeToolName, parseRules, type PermissionMode } from "../../lib/rules/matcher.ts";
+import { normalizeToolName, type PermissionMode } from "../../lib/rules/matcher.ts";
 import { PERMISSION_STATUS_CHANNEL, type PermissionStatus } from "../../lib/rules/modes.ts";
-import { loadPermissionSettings } from "../../lib/rules/settings.ts";
 import { heldMailNotice, peerRow } from "../../lib/peers/text.ts";
 import { PeerSession, RUNAWAY_LIMIT } from "./peer-session.ts";
 import { peerMessageComponent } from "./render.ts";
+import { deliveredReplyIds, mayReply } from "./reply.ts";
 
 /** The custom message type of a delivered peer message. */
 export const PEER_MESSAGE_TYPE = "peer-message";
@@ -65,22 +64,6 @@ interface ProcessPeer {
 	id?: string;
 	name?: string;
 	exitHook: boolean;
-}
-
-/** The text of the last assistant message of a run, when the run completed. */
-function finalText(messages: ReadonlyArray<{ role: string; stopReason?: string; content?: unknown }> | undefined, aborted: boolean): string | undefined {
-	if (!messages || runOutcome(messages, aborted) !== "ok") return undefined;
-	for (let i = messages.length - 1; i >= 0; i--) {
-		if (messages[i].role === "assistant") return customMessageText(messages[i].content).trim() || undefined;
-	}
-	return undefined;
-}
-
-/** The `replyId`s a delivered notification carried: its own, or those of every message merged into it. */
-export function deliveredReplyIds(details: Record<string, unknown>): string[] {
-	const batch = details[NOTIFICATION_BATCH_KEY];
-	const all = Array.isArray(batch) ? batch.map((item) => (item as { details?: Record<string, unknown> }).details ?? {}) : [details];
-	return all.map((item) => item.replyId).filter((replyId): replyId is string => typeof replyId === "string");
 }
 
 function peersExtension(pi: ExtensionAPI) {
@@ -160,23 +143,8 @@ function peersExtension(pi: ExtensionAPI) {
 		const next = (data as Partial<PermissionStatus> | undefined)?.mode;
 		if (typeof next === "string") mode = next as PermissionMode;
 	});
-	/**
-	 * Whether the automatic answer to a blocked sender may go out. It passes no
-	 * prompt and no classifier, so it must not go where the gate would refuse a
-	 * peer send outright: the gate's own decision (lib/rules/matcher.ts decide)
-	 * on the deny rules and the mode in force, which asks nobody. Where the gate
-	 * would ask or classify, the answer goes.
-	 */
-	const mayReply = (to: string, text: string): boolean => {
-		if (!lastCtx) return false;
-		try {
-			const input = { to: peerAddress(to), message: text };
-			const deny = parseRules(loadPermissionSettings(lastCtx.cwd, homedir()).deny);
-			return decide({ toolName: "SendMessage", subject: extractSubject("SendMessage", input), cwd: lastCtx.cwd, mode, deny, ask: [], allow: [], peerSend: true }).decision !== "deny";
-		} catch {
-			return false;
-		}
-	};
+	/** Whether the automatic answer may go out (reply.ts): never without a session. */
+	const replyAllowed = (to: string, text: string): boolean => lastCtx !== undefined && mayReply(to, text, lastCtx.cwd, mode);
 	/** The peer each running `SendMessage` addresses, by call id: a refused call's end event carries no arguments. */
 	const peerSends = new Map<string, string>();
 	pi.on("tool_execution_start", (event) => {
@@ -197,11 +165,11 @@ function peersExtension(pi: ExtensionAPI) {
 		session?.setBusy(true);
 	});
 	pi.on("agent_end", (event, ctx) => {
-		lastReply = finalText(event.messages as never, ctx.signal?.aborted === true);
+		lastReply = completedRunText(event.messages as never, ctx.signal?.aborted === true);
 	});
 	pi.on("agent_settled", () => {
 		// The answers go out before the record says idle: a blocked sender reads the two in that order.
-		session?.turnEnded(lastReply, mayReply);
+		session?.turnEnded(lastReply, replyAllowed);
 		lastReply = undefined;
 		session?.setBusy(false);
 	});

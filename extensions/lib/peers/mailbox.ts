@@ -226,8 +226,10 @@ function removeClaim(claimed: string): boolean {
 		rmSync(claimed);
 		return true;
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
-		throw error;
+		// Any other failure (a locked file) leaves a stray claim file that no scan reads,
+		// and the message is still this reader's: throwing here lost the messages already
+		// taken in the same scan.
+		return (error as NodeJS.ErrnoException).code !== "ENOENT";
 	}
 }
 

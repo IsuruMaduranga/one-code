@@ -5,6 +5,7 @@ import { pinCatalog } from "./catalog-fixture.ts";
 import { tempHome } from "./helpers/temp-home.ts";
 import {
 	applicableSubagentDefault,
+	configuredSubagentDefault,
 	loadSubagentDefault,
 	persistSubagentModel,
 	type SubagentDefault,
@@ -857,6 +858,22 @@ describe("applicableSubagentDefault", () => {
 	it("passes through when nothing is configured or there is no session model", () => {
 		expect(applicableSubagentDefault(undefined, openai[0])).toBeUndefined();
 		expect(applicableSubagentDefault(envVar, undefined)).toBe(envVar);
+	});
+});
+
+describe("configuredSubagentDefault", () => {
+	it("loads from the user's home and filters for the session model", () => {
+		const { home } = tempHome("cc-subagent-configured-");
+		writeProductSettings(home, { subagentModel: "openai/gpt-5-mini" });
+		const expected = { spec: "openai/gpt-5-mini", source: "subagentModel setting", setForContainment: undefined };
+		expect(configuredSubagentDefault(openai[0])).toEqual(expected);
+		expect(configuredSubagentDefault(undefined)).toEqual(expected);
+		expect(configuredSubagentDefault(anthropic[0])).toEqual(loadSubagentDefault(home));
+	});
+
+	it("is undefined when nothing is configured", () => {
+		tempHome("cc-subagent-configured-");
+		expect(configuredSubagentDefault(openai[0])).toBeUndefined();
 	});
 });
 

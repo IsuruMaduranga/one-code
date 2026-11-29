@@ -10,14 +10,14 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import peersExtension, { deliveredReplyIds, PEER_MESSAGE_TYPE } from "../../extensions/agents/peers/index.ts";
+import peersExtension, { PEER_MESSAGE_TYPE } from "../../extensions/agents/peers/index.ts";
 import { PeerSession, RUNAWAY_LIMIT } from "../../extensions/agents/peers/peer-session.ts";
 import { peerMessageLines } from "../../extensions/agents/peers/render.ts";
 import subagentsExtension from "../../extensions/agents/subagents/index.ts";
 import { peerRunNameRefusal } from "../../extensions/agents/subagents/runs.ts";
 import { childExtensionPaths } from "../../extensions/lib/agents/child-extensions.ts";
 import { subagentResultText } from "../../extensions/lib/agents/subagent-text.ts";
-import { DEFAULT_COALESCE_MS, NOTIFICATION_BATCH_KEY, NOTIFICATION_ID_KEY } from "../../extensions/lib/notify/notifications.ts";
+import { DEFAULT_COALESCE_MS } from "../../extensions/lib/notify/notifications.ts";
 import { inertPeerBody, parsePeerMessages, peerMessage } from "../../extensions/lib/notify/peer-message.ts";
 import { claimMessages, type PeerMessage, sendPeerMessage } from "../../extensions/lib/peers/mailbox.ts";
 import { registerCli } from "../../extensions/lib/peers/register.ts";
@@ -386,12 +386,6 @@ describe("a sender that blocks for the answer", () => {
 		await h.fake.fire("agent_settled", {}, h.ctx);
 		expect(answers()).toEqual([]);
 		expect(livePeers(dir).find((r) => r.name === "alpha-a1")?.answering).toEqual(["r1"]);
-	});
-
-	it("reads the questions of a merged notification too", () => {
-		expect(deliveredReplyIds({ replyId: "r1", [NOTIFICATION_ID_KEY]: "n1" })).toEqual(["r1"]);
-		expect(deliveredReplyIds({ [NOTIFICATION_BATCH_KEY]: [{ customType: PEER_MESSAGE_TYPE, details: { replyId: "r1" } }, { customType: PEER_MESSAGE_TYPE, details: { peer: "x" } }, { customType: PEER_MESSAGE_TYPE, details: { replyId: "r2" } }] })).toEqual(["r1", "r2"]);
-		expect(deliveredReplyIds({})).toEqual([]);
 	});
 });
 

@@ -49,7 +49,7 @@ import { PERMISSION_STATUS_CHANNEL } from "../../lib/rules/modes.ts";
 import { watchPermissionBridge } from "../../lib/agents/subagent-gate.ts";
 import { watchHookBridge } from "../../lib/agents/hook-bridge.ts";
 import { watchMcpTools } from "../../lib/plugins/mcp-share.ts";
-import { applicableSubagentDefault, loadSubagentDefault } from "../../lib/models/subagent-default.ts";
+import { configuredSubagentDefault } from "../../lib/models/subagent-default.ts";
 import { discoverSavedWorkflows, findSavedWorkflow, workflowDirs } from "./saved-workflows.ts";
 import { buildRunReport, type RunHandle, WorkflowRunManager } from "./run-manager.ts";
 import { SESSION_WORK_CHANNEL, sessionBackgroundTask, type SessionWorkQuery } from "../../lib/notify/session-work.ts";
@@ -239,7 +239,7 @@ function workflowExtension(pi: ExtensionAPI) {
 					throw new WorkflowScriptError(workflowResultText.refused({ kind: "nothingToRun" }));
 				}
 
-				const configuredDefault = applicableSubagentDefault(loadSubagentDefault(os.homedir()), ctx.model);
+				const configuredDefault = configuredSubagentDefault(ctx.model);
 				const handle = manager.start({
 					script,
 					args: params.args,

@@ -1,0 +1,132 @@
+/**
+ * web_fetch in the web-fetch agent's own session (tools/web-fetch/index.ts):
+ * loaded up front, and answering with the page in its frame, a long page's
+ * rest summarized by the reader's side call. In any other session the tool
+ * keeps its deferral and its reader.
+ */
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AssistantMessage, Context } from "@earendil-works/pi-ai";
+import type { completeSimple as CompleteSimple } from "@earendil-works/pi-ai/compat";
+import { registryStream } from "./helpers/side-call-registry.ts";
+import webFetchExtension from "../../extensions/tools/web-fetch/index.ts";
+import { markChildBus } from "../../extensions/lib/agents/child-extensions.ts";
+import { DEFER_CHANNEL } from "../../extensions/lib/request/deferred.ts";
+import { WEB_FETCH_AGENT } from "../../extensions/lib/agents/web-fetch-agent.ts";
+import { FRAME_BUDGET, SUMMARY_CHARS } from "../../extensions/tools/web-fetch/frame.ts";
+import { requireText } from "../../extensions/lib/profile/profile.ts";
+import { createFakeCtx, createFakePi } from "./helpers/fake-pi.ts";
+import { builtInAgentName } from "../../extensions/agents/subagents/runner.ts";
+import { webFetchAgentDefinition } from "../../extensions/agents/subagents/web-fetch-agent.ts";
+
+const completeSimple = vi.fn<typeof CompleteSimple>();
+vi.mock("../../extensions/lib/side-calls/side-call-usage.ts", () => ({ logSideCallUsage: vi.fn(), SIDE_CALL_KINDS: ["reader", "btw", "recap"] }));
+
+type Result = { content: Array<{ type: string; text: string }>; isError?: boolean; details: Record<string, unknown> };
+let work: string;
+const reply = (text: string) => ({ content: [{ type: "text", text }], stopReason: "stop", usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0 } }) as AssistantMessage;
+
+/** The extension in a session running `agent` (none and not `child`: the main session), and the tools it deferred. */
+function harness(agent: string | undefined, child = agent !== undefined) {
+	const model = { provider: "test-provider", id: "reader-model", api: "openai-completions", input: ["text"], cost: { input: 1, output: 2 } };
+	const ctx = createFakeCtx({
+		model,
+		sessionManager: { getSessionId: () => "fetch-agent", getSessionDir: () => work },
+		modelRegistry: { getAvailable: () => [model], streamSimple: registryStream(completeSimple) },
+	});
+	const fake = createFakePi();
+	if (child) markChildBus(fake.events as never, agent);
+	const deferred: string[] = [];
+	fake.events.on(DEFER_CHANNEL, (data) => deferred.push((data as { name: string }).name));
+	webFetchExtension(fake.pi as never);
+	const call = (params: Record<string, unknown>) => fake.tools.get("web_fetch")!.execute("fetch-agent", params, undefined, undefined, ctx) as Promise<Result>;
+	return { call, deferred };
+}
+
+const page = (body: string, init: ResponseInit = {}) => new Response(body, { headers: { "content-type": "text/plain; charset=utf-8" }, ...init });
+
+beforeEach(() => {
+	work = mkdtempSync(join(tmpdir(), "fetch-agent-"));
+	completeSimple.mockReset().mockResolvedValue(reply("A summary of the rest."));
+});
+afterEach(() => {
+	vi.unstubAllGlobals();
+	rmSync(work, { recursive: true, force: true });
+});
+
+describe("web_fetch in the web-fetch agent", () => {
+	it("is loaded up front there, and deferred in every other session", () => {
+		expect(harness(WEB_FETCH_AGENT).deferred).toEqual([]);
+		expect(harness("explore").deferred).toEqual(["web_fetch"]);
+		expect(harness(undefined).deferred).toEqual(["web_fetch"]);
+	});
+
+	it("returns the page itself in its frame, with no model call", async () => {
+		vi.stubGlobal("fetch", vi.fn(async () => page("Release 3.2 is out.")));
+		const result = await harness(WEB_FETCH_AGENT).call({ url: "https://example.test/notes", prompt: "Which release?" });
+		expect(result.isError).toBeUndefined();
+		expect(result.content[0].text).toBe(
+			"Fetched https://example.test/notes from a non-preapproved source (HTTP 200 OK, text/plain, 19 characters).\n<fetched-web-content>\nRelease 3.2 is out.\n</fetched-web-content>",
+		);
+		expect(completeSimple).not.toHaveBeenCalled();
+	});
+
+	it("is the built-in agent's alone: a user's own web-fetch agent keeps the reader", async () => {
+		const builtIn = webFetchAgentDefinition({ webFetchAgent: { description: "Reads web pages.", systemPrompt: "You read web pages." } });
+		expect(builtInAgentName(builtIn)).toBe(WEB_FETCH_AGENT);
+		const own = builtInAgentName({ name: WEB_FETCH_AGENT, source: join(work, ".claude", "agents", "web-fetch.md") });
+		expect(own).toBeUndefined();
+		expect(harness(own, true).deferred).toEqual(["web_fetch"]);
+		vi.stubGlobal("fetch", vi.fn(async () => page("Release 3.2 is out.")));
+		const result = await harness(own, true).call({ url: "https://example.test/notes", prompt: "Which release?" });
+		expect(result.content[0].text).toContain("A summary of the rest.");
+		expect(result.content[0].text).not.toContain("<fetched-web-content>");
+	});
+
+	it("answers with the reader's answer in any other agent's session", async () => {
+		vi.stubGlobal("fetch", vi.fn(async () => page("Release 3.2 is out.")));
+		const result = await harness("explore").call({ url: "https://example.test/notes", prompt: "Which release?" });
+		expect(result.content[0].text).toContain("A summary of the rest.");
+		expect(result.content[0].text).not.toContain("<fetched-web-content>");
+	});
+
+	it("summarizes a long page's rest through the reader's side call, with the summary prompt", async () => {
+		const url = "https://example.test/long";
+		const body = "w".repeat(70_000);
+		vi.stubGlobal("fetch", vi.fn(async () => page(body)));
+		const result = await harness(WEB_FETCH_AGENT).call({ url, prompt: "What is it?" });
+		const head = FRAME_BUDGET - url.length - "text/plain".length - SUMMARY_CHARS;
+		expect(completeSimple).toHaveBeenCalledTimes(1);
+		const [, context, options] = completeSimple.mock.calls[0] as unknown as [unknown, Context, { sessionId?: string }];
+		const words = requireText("webFetch").overflow;
+		expect(context.systemPrompt).toBe(words.system);
+		expect(context.messages[0].content).toBe(words.user({ page: body.slice(head), truncated: false, prompt: "What is it?", preapproved: false }));
+		expect(options.sessionId).toBe("fetch-agent:reader");
+		expect(result.content[0].text).toContain(`70000 characters, truncated to the first ${head}, then a model-extracted summary of the rest).`);
+		expect(result.content[0].text.endsWith("]\nA summary of the rest.\n</fetched-web-content>")).toBe(true);
+	});
+
+	it("answers an HTTP error status as a page fact, not a failed call", async () => {
+		vi.stubGlobal("fetch", vi.fn(async () => new Response("Not here", { status: 404, statusText: "Not Found" })));
+		const result = await harness(WEB_FETCH_AGENT).call({ url: "https://example.test/missing", prompt: "Anything?" });
+		expect(result.isError).toBeUndefined();
+		expect(result.content[0].text.startsWith("The server returned HTTP 404 Not Found.\n\nThe response body was not retrieved.")).toBe(true);
+	});
+
+	it("reports a redirect to another host in the agent's words", async () => {
+		vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 302, headers: { location: "https://elsewhere.test/page" } })));
+		const result = await harness(WEB_FETCH_AGENT).call({ url: "https://example.test/away", prompt: "Anything?" });
+		expect(result.isError).toBeUndefined();
+		expect(result.content[0].text).toBe(
+			"REDIRECT DETECTED: The URL redirects to a location that was not fetched automatically.\n\n    Original URL: https://example.test/away\n    Redirect URL (from the server's Location header — server-supplied, not verified): https://elsewhere.test/page\n    Status: 302 Found",
+		);
+	});
+
+	it("refuses localhost as the main session's tool does", async () => {
+		const result = await harness(WEB_FETCH_AGENT).call({ url: "http://localhost:3000/", prompt: "Anything?" });
+		expect(result.isError).toBe(true);
+		expect(result.content[0].text).toBe("web_fetch cannot fetch localhost or other hostnames without a dot. To reach a local server, use bash with curl instead.");
+	});
+});

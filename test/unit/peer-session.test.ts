@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PeerSession, type PeerSessionHost, RUNAWAY_LIMIT } from "../../extensions/agents/peers/peer-session.ts";
+import { isAnswerTo, noAnswerComing } from "../../extensions/lib/peers/ask.ts";
 import { claimMessages, type PeerMessage, sendPeerMessage, waitingCount } from "../../extensions/lib/peers/mailbox.ts";
 import { registerCli } from "../../extensions/lib/peers/register.ts";
 import { type Clock, type PeerRecord, readRecord, SESSION_REFRESH_MS, SESSION_TTL_MS } from "../../extensions/lib/peers/registry.ts";
@@ -272,6 +273,43 @@ describe("a sender that blocks for the answer", () => {
 		expect(answers(claude)).toEqual([]);
 		expect(answers(script)).toEqual([["final words", "r2"]]);
 		expect(a.record().answering).toBeUndefined();
+	});
+
+	// The two halves of the protocol together: what this session writes, as the blocked sender reads it (lib/peers/ask.ts).
+	it("lets the sender read the answer as its answer, and a listed question as one still owed", () => {
+		const a = mount();
+		const claude = caller();
+		ask(a, claude, "r1");
+		const takenAt = now;
+		a.session.tick();
+		now += 1;
+		a.session.setBusy(true);
+		expect(noAnswerComing(a.record(), "r1", takenAt)).toBe(false);
+		a.session.delivered(["r1"]);
+		now += 1;
+		a.session.turnEnded("4");
+		const [reply] = claimMessages(dir, claude.id);
+		expect(isAnswerTo(reply, "r1")).toBe(true);
+		expect(isAnswerTo(reply, "r2")).toBe(false);
+		expect(noAnswerComing(a.record(), "r1", takenAt)).toBe(true);
+	});
+
+	it("lets the sender read a question closed without an answer as such, and only from a record written after it was taken", () => {
+		const a = mount();
+		const claude = caller();
+		ask(a, claude, "r1");
+		a.session.tick();
+		a.session.delivered(["r1"]);
+		const takenAt = now;
+		a.session.turnEnded(undefined);
+		// Written in the same millisecond the sender saw the question taken: not yet proof.
+		expect(noAnswerComing(a.record(), "r1", takenAt)).toBe(false);
+		now += 1;
+		a.session.setBusy(true);
+		expect(noAnswerComing(a.record(), "r1", takenAt)).toBe(true);
+		expect(claimMessages(dir, claude.id)).toEqual([]);
+		// A command-line label keeps no list: its record never says no answer is coming.
+		expect(noAnswerComing({ ...a.record(), kind: "cli" }, "r1", takenAt)).toBe(false);
 	});
 
 	it("answers each of two senders its own question", () => {

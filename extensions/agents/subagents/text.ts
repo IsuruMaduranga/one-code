@@ -59,6 +59,13 @@ export interface SubagentsText {
 	 * install and the user's setup (repository-supplied names filtered).
 	 */
 	guideAgent?: { name: string; description: string; tools: readonly string[]; systemPrompt(input: GuideInput): string };
+	/**
+	 * The built-in web-fetch agent's listing row and prompt. The base names it
+	 * `web-fetch`, gives it web_fetch alone on the `haiku` model class, and
+	 * lists it only where it stands in for the main session's web_fetch
+	 * (lib/agents/web-fetch-agent.ts); absent, there is none.
+	 */
+	webFetchAgent?: { description: string; systemPrompt: string };
 }
 
 /** The group's results, refusals and notes, which the base words (`subagentToMainResultText`). */

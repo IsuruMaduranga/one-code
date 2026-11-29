@@ -27,6 +27,7 @@ const FEATURE_ROWS: ReadonlyArray<{ id: FeatureId; label: string; description: s
 	{ id: "desktop-notify", label: "Desktop notifications", description: "Notify you when a prompt waits for you or a turn finishes while you are away." },
 	{ id: "idle-compact", label: "Compact idle sessions", description: "Compact a session left idle before its prompt cache expires, so the next prompt costs less." },
 	{ id: "peers", label: "Peer messaging", description: "Let the other sessions running on this machine message this one, and this one message them." },
+	{ id: "web-fetch-agent", label: "Web fetch agent", description: "On frontier and workhorse models, read web pages through the web-fetch agent instead of the web_fetch tool." },
 ];
 
 const FEATURE_PREFIX = "feature:";

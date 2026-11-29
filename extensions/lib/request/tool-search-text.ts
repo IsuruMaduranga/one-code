@@ -20,13 +20,16 @@ interface SearchOutcome {
 	missing: string[];
 	/** Asked for by name but withdrawn for the current model. */
 	withdrawn: string[];
+	/** The withdrawn tools' own notes on where their work goes instead (`WithholdRequest.missText`), each once. */
+	withdrawnNotes?: string[];
 }
 
 /** The notes about names that were not loadable, each starting with a space. */
-function notFoundNote({ missing, withdrawn }: Pick<SearchOutcome, "missing" | "withdrawn">): string {
+function notFoundNote({ missing, withdrawn, withdrawnNotes = [] }: Pick<SearchOutcome, "missing" | "withdrawn" | "withdrawnNotes">): string {
 	return (
 		(missing.length > 0 ? ` Not found (not deferred tool names — check spelling, or search by keyword instead of \`select:\`): ${missing.join(", ")}.` : "") +
-		(withdrawn.length > 0 ? ` Withdrawn for the current model (do not retry): ${withdrawn.join(", ")}.` : "")
+		(withdrawn.length > 0 ? ` Withdrawn for the current model (do not retry): ${withdrawn.join(", ")}.` : "") +
+		withdrawnNotes.map((note) => ` ${note}`).join("")
 	);
 }
 
@@ -46,8 +49,8 @@ export const toolSearchResultText = {
 			notFoundNote(outcome)
 		).trim(),
 	/** Nothing matched; `loadable` lists every deferred tool. */
-	noMatch: ({ query, missing, withdrawn, loadable }: { query: string; missing: string[]; withdrawn: string[]; loadable: string[] }): string =>
-		`No tools matched "${query}".${notFoundNote({ missing, withdrawn })} Tools that can be loaded: ${loadable.join(", ") || "(none)"}`,
+	noMatch: ({ query, missing, withdrawn, withdrawnNotes, loadable }: Pick<SearchOutcome, "missing" | "withdrawn" | "withdrawnNotes"> & { query: string; loadable: string[] }): string =>
+		`No tools matched "${query}".${notFoundNote({ missing, withdrawn, withdrawnNotes })} Tools that can be loaded: ${loadable.join(", ") || "(none)"}`,
 	/** In place of the plain success sentence once the loaded tools ride as references. */
 	toolLoaded: "Tool loaded.",
 	/** The head lines of the listing on the first message, of a later addition, and of a removal. */

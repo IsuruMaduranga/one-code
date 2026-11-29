@@ -7,6 +7,7 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { createAgentSession, DefaultResourceLoader, ModelRuntime, parseArgs, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -67,6 +68,24 @@ describe("pi's tool flags, as the arguments carry them", () => {
 				const args = [flag, ...rest];
 				expect(parseToolFlags(args), args.join(" ")).toEqual(piParsed(args));
 			}
+		}
+	});
+
+	it("are read after --agent-dir and its argument are taken out, as pi 1.7.0 does before parsing", async () => {
+		const { applyAgentDirArg } = (await import(pathToFileURL(join(import.meta.dirname, "..", "..", "node_modules", "@earendil-works", "pi-coding-agent", "dist", "cli", "agent-dir-arg.js")).href)) as {
+			applyAgentDirArg: (args: string[]) => { kind: string; args: string[] };
+		};
+		// pi's function also sets the variable: put it back.
+		const saved = process.env.PI_CODING_AGENT_DIR;
+		try {
+			for (const args of [["--agent-dir", "/x", "-t", "read"], ["--agent-dir", "-t", "read"], ["-t", "--agent-dir", "/x"], ["--agent-dir", "-nt"], ["--session-dir", "--agent-dir", "/x", "-t", "read"], ["--", "--agent-dir", "/x", "-t", "read"]]) {
+				const taken = applyAgentDirArg([...args]);
+				expect(taken.kind, args.join(" ")).toBe("ok");
+				expect(parseToolFlags(args), args.join(" ")).toEqual(piParsed(taken.args));
+			}
+		} finally {
+			if (saved === undefined) delete process.env.PI_CODING_AGENT_DIR;
+			else process.env.PI_CODING_AGENT_DIR = saved;
 		}
 	});
 

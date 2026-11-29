@@ -31,6 +31,7 @@ If you've never run One Code, read these in order:
 | [The command sandbox](sandbox.md) | Turning on the operating-system sandbox for shell commands, what it limits, how each mode treats it, and its settings. |
 | [Hooks](hooks.md) | Supported events, the input and output contract, approval, and debugging. |
 | [Subagents and workflows](subagents-and-workflows.md) | Delegating to subagents, forks, worktrees, the live panel, `ultracode` workflows, and reasoning effort. |
+| [Peer messaging](peer-messaging.md) | Sessions on one machine messaging each other, the permission gate, the runaway guard, and the `onecode peers` command. |
 | [Skills, plugins, and MCP](skills-plugins-and-mcp.md) | Skills and their states, custom commands, plugins and marketplaces, and MCP servers. |
 | [Tools](tools.md) | Every tool the model can call, what you see when it runs, and Claude Code's names for them. |
 | [Sessions and context](sessions-and-context.md) | What the model sees, memory, compaction, the cache, recaps, and resuming sessions. |

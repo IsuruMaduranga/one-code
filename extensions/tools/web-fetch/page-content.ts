@@ -8,6 +8,17 @@ export function pageText(words: PageWords, text: string, title?: string): string
 	return [title ? words.title(title) : undefined, text].filter((part) => part !== undefined).join("\n\n");
 }
 
+/** The tag the web-fetch agent's page frame puts around a page's text (text.ts `frame`). */
+export const FETCHED_TAG = "fetched-web-content";
+
+/** An opening or closing `FETCHED_TAG`, any case. */
+const FETCHED_TAG_PATTERN = new RegExp(`</?${FETCHED_TAG}\\b`, "gi");
+
+/** Page text that cannot open or close the agent frame's tag: a tag in the page loses its `<`. Idempotent. */
+export function escapeFetchedContent(text: string): string {
+	return text.replace(FETCHED_TAG_PATTERN, (tag) => tag.replace("<", "&lt;"));
+}
+
 /** Stable framing for fetched text, shared by the reader prompt and model-facing results. */
 export function pageContent(words: PageWords, text: string, title?: string): string {
 	const content = pageText(words, text, title);

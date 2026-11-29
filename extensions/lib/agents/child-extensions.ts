@@ -97,12 +97,17 @@ const childView = memoOn((profile: ResolvedProfile): { live: LiveTools; features
 const CHILD_PROBE_CHANNEL = brandedId("child-session-probe");
 
 /**
- * Make `bus` a child session's: it answers the probe. The loader of every
- * in-process child session passes such a bus (lib/agents/agent-loader.ts).
+ * Make `bus` a child session's: it answers the probe, with the name of the
+ * built-in agent the child runs (`agent`, none for a fork, a workflow agent
+ * or an agent file; agents/subagents/runner.ts `builtInAgentName`). The
+ * loader of every in-process child session passes such a bus
+ * (lib/agents/agent-loader.ts).
  */
-export function markChildBus<B extends { on(channel: string, handler: (data: unknown) => void): unknown }>(bus: B): B {
+export function markChildBus<B extends { on(channel: string, handler: (data: unknown) => void): unknown }>(bus: B, agent?: string): B {
 	bus.on(CHILD_PROBE_CHANNEL, (data) => {
-		(data as { child: boolean }).child = true;
+		const probe = data as { child: boolean; agent?: string };
+		probe.child = true;
+		probe.agent = agent;
 	});
 	return bus;
 }
@@ -118,6 +123,8 @@ export function markChildBus<B extends { on(channel: string, handler: (data: unk
  */
 export interface SessionView {
 	child: boolean;
+	/** The built-in agent a child session runs (`web-fetch`); undefined in the main session, a fork, a workflow agent and an agent from a file (a user's own `web-fetch` included). */
+	agent?: string;
 	live: LiveTools;
 	/** The features that run in this session: the profile's, or for a child those it loads an entry of. */
 	features: LiveFeatures;
@@ -126,11 +133,11 @@ export interface SessionView {
 }
 
 export function sessionView(pi: { events: { emit(channel: string, data: unknown): void } }): SessionView {
-	const probe = { child: false };
+	const probe: { child: boolean; agent?: string } = { child: false };
 	pi.events.emit(CHILD_PROBE_CHANNEL, probe);
 	if (!probe.child) return { child: false, live: activeProfile().live, features: activeProfile().features, text: requireText };
 	const view = childView(activeProfile());
-	return { child: true, live: view.live, features: view.features, text: (group) => view.text[group] ?? requireText(group) };
+	return { child: true, agent: probe.agent, live: view.live, features: view.features, text: (group) => view.text[group] ?? requireText(group) };
 }
 
 /** Per profile, the main session's text for its tools less a withheld set, by the set's names. */

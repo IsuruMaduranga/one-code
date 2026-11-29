@@ -4,8 +4,8 @@
  * The block's words: git-status-wording.test.ts.
  */
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
-import { collectGitStatus, formatGitStatus, GIT_STATUS_MAX_CHARS, type GitSnapshot } from "../../extensions/lib/context/git-status.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { collectGitStatus, formatGitStatus, GIT_STATUS_MAX_CHARS, gitUserEmail, sharedUserEmail, type GitSnapshot } from "../../extensions/lib/context/git-status.ts";
 import { fakeRunner, IN_WORK_TREE } from "./helpers/git-runner.ts";
 import { contextWords } from "../../extensions/lib/context/context-words.ts";
 
@@ -101,5 +101,48 @@ describe("collectGitStatus", () => {
 	it("is null, not a rejection, when git cannot even start in the directory", async () => {
 		// A working directory that is a file: Node throws from the spawn itself.
 		expect(await collectGitStatus(fileURLToPath(import.meta.url))).toBeNull();
+	});
+});
+
+describe("gitUserEmail", () => {
+	afterEach(() => vi.unstubAllEnvs());
+
+	it("is git's user.email, else the author environment, else null", async () => {
+		vi.stubEnv("GIT_AUTHOR_EMAIL", " author@example.invalid ");
+		vi.stubEnv("EMAIL", "env@example.invalid");
+		expect(await gitUserEmail("/x", fakeRunner({ "config user.email": "git@example.invalid" }))).toBe("git@example.invalid");
+		expect(await gitUserEmail("/x", fakeRunner({ "config user.email": "" }))).toBe("author@example.invalid");
+		vi.stubEnv("GIT_AUTHOR_EMAIL", "");
+		expect(await gitUserEmail("/x", fakeRunner({}))).toBe("env@example.invalid");
+		vi.stubEnv("EMAIL", "");
+		expect(await gitUserEmail("/x", fakeRunner({}))).toBeNull();
+	});
+
+	it("is null, not a rejection, when git cannot even start in the directory", async () => {
+		vi.stubEnv("GIT_AUTHOR_EMAIL", "");
+		vi.stubEnv("EMAIL", "");
+		expect(await gitUserEmail(fileURLToPath(import.meta.url))).toBeNull();
+	});
+});
+
+describe("sharedUserEmail", () => {
+	it("shares one lookup per directory and keeps a found email", async () => {
+		const known = new Map<string, Promise<string | null>>();
+		const lookUp = vi.fn(async (cwd: string) => `${cwd}@example.invalid`);
+		const [a, b] = [sharedUserEmail(known, "/a", lookUp), sharedUserEmail(known, "/a", lookUp)];
+		expect(a).toBe(b);
+		expect(await a).toBe("/a@example.invalid");
+		expect(await sharedUserEmail(known, "/a", lookUp)).toBe("/a@example.invalid");
+		await sharedUserEmail(known, "/b", lookUp);
+		expect(lookUp.mock.calls.map(([cwd]) => cwd)).toEqual(["/a", "/b"]);
+	});
+
+	it("drops a lookup that found nothing, so the next one asks again", async () => {
+		const known = new Map<string, Promise<string | null>>();
+		const answers: (string | null)[] = [null, "later@example.invalid"];
+		const lookUp = vi.fn(async () => answers.shift() ?? null);
+		expect(await sharedUserEmail(known, "/a", lookUp)).toBeNull();
+		expect(await sharedUserEmail(known, "/a", lookUp)).toBe("later@example.invalid");
+		expect(lookUp).toHaveBeenCalledTimes(2);
 	});
 });

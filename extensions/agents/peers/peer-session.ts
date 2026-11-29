@@ -26,9 +26,10 @@
  * turn that received the question has ended. The sender reads "claimed, and
  * no longer listed, and no answer" as "finished its turn without replying",
  * which is only sound in that order: the answer is written first, the id is
- * dropped from the record after. The first `SendMessage` to the sender
- * carries the answer; when the turn ends without one, the turn's final text
- * goes out as the answer. That automatic answer passes no permission prompt,
+ * dropped from the record after (the sender's reading: lib/peers/ask.ts).
+ * The first `SendMessage` to the sender carries the answer; when the turn
+ * ends without one, the turn's final text goes out as the answer. That
+ * automatic answer passes no permission prompt,
  * so it never overrides a decision already made: it is not sent when the
  * model's own send to that peer was refused or failed in the turn, nor when
  * the host says the session's gate would refuse such a send outright. The

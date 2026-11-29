@@ -6,7 +6,7 @@
  * view-host.ts; this file owns layout only, mirroring agents/workflow/viewer.ts.
  */
 
-import { cutPlainText as cut, formatDuration, hintLines, splitCell, splitRow, visibleWidth, wrapProse } from "../../lib/ui/tui-render.ts";
+import { cutPlainText as cut, formatDuration, hintLines, splitCell, splitRow, wrapProse } from "../../lib/ui/tui-render.ts";
 import { formatTokenCount } from "../../lib/agents/usage.ts";
 import { sanitizeDisplayText } from "../../lib/ui/terminal-text.ts";
 import { type LiveRun, type LiveStatus, longReplyNote, streamingText, type TranscriptBlock } from "./live-runs.ts";

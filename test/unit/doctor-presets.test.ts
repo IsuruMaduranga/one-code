@@ -126,6 +126,16 @@ describe("computePresets", () => {
 		expect(presetPool(catalog, catalog[0]).map((m) => m.id)).toEqual(["gpt-6-astra", "gpt-6-luna"]);
 	});
 
+	it("never recommends a build for one field as a preset's main, even one no catalog knows", () => {
+		pinCatalog([
+			{ id: "openai/gpt-6-astra", released: "2026-09-04", price: [5, 40] },
+			{ id: "openai/gpt-6-luna", released: "2026-09-22", price: [0.1, 0.5] },
+		]);
+		const oa = (id: string, input: number) => model("openai", id, input, "openai-responses");
+		const catalog = [oa("gpt-6-astra", 5), oa("gpt-6-luna", 0.1), oa("gpt-6.2-astra-healthcare", 5)];
+		expect(presetPool(catalog, catalog[0]).map((m) => m.id)).toEqual(["gpt-6-astra", "gpt-6-luna"]);
+	});
+
 	it("previews a below-frontier main's classifier as the cheaper model in its tier", () => {
 		pinCatalog([
 			{ id: "openai/gpt-5.6-sol", released: "2026-07-09", price: [5, 20] },

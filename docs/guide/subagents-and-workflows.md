@@ -14,9 +14,10 @@ main conversation.
 
 ### Where subagents come from
 
-- Four ship with One Code: `general-purpose` (any task), `explore`
-  (read-only search), `plan` (design an implementation plan), and
-  `one-code-guide` (questions about One Code itself; see below).
+- Five ship with One Code: `general-purpose` (any task), `explore`
+  (read-only search), `plan` (design an implementation plan),
+  `one-code-guide` (questions about One Code itself; see below), and
+  `web-fetch` (reads web pages; see below).
 - Markdown definitions in `.claude/agents/` (project) and
   `~/.claude/agents/` (user), each setting an agent's model, tools, and
   system prompt. A project definition wins over a user definition of the
@@ -51,6 +52,27 @@ never edits anything, and reads its docs without asking. It runs on your
 subagent model. A `one-code-guide.md` in `.claude/agents/` or
 `~/.claude/agents/` replaces it.
 
+### Read web pages
+
+On a frontier or workhorse model, your main conversation has no `web_fetch`
+tool. When a page holds the answer, the model hands the URL and the question
+to the `web-fetch` agent, the way Claude Code does. The agent fetches the
+page, reads it, and sends back only its report, so the page itself never
+fills your main context.
+
+Inside the agent, `web_fetch` returns the page text itself rather than a
+small model's answer. A long page keeps its first part word for word, and a
+smaller model summarizes the rest for the agent's question. The agent has
+`web_fetch` and nothing else, and it runs on the `haiku` class of model:
+the cheapest capable model on your provider, or your session model where
+there is none.
+
+On cheap and tiny models nothing changes: they keep `web_fetch` and get no
+`web-fetch` agent, because weaker models delegate less reliably. To keep
+`web_fetch` on every model, switch **Web fetch agent** off in `/config`. A
+`web-fetch.md` in `.claude/agents/` or `~/.claude/agents/` replaces the
+agent.
+
 ### Run a subagent
 
 The model delegates through the `Agent` tool. You steer it in plain
@@ -71,7 +93,8 @@ the `explore` agent". What happens next:
   reaches a running agent live, or resumes a finished one from its saved
   session. In a `-p` or `--mode json` run, a resumed agent's turn runs to
   completion and the reply is returned inline. `list_agents` lists the
-  session's agents and their status.
+  session's agents and their status. It also lists other sessions on your
+  machine; see [Peer messaging](peer-messaging.md).
 
 Two options change how a subagent runs:
 

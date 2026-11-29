@@ -85,9 +85,31 @@ export function applyLauncherEnv(env, { home = homedir(), appVersion, installMet
 	env.PI_CODING_AGENT_DIR = agentDir;
 	if (OWN_SESSIONS) env[SESSION_DIR_VAR] = profileSessionDir(env, home);
 	env.PI_SKIP_VERSION_CHECK = "1"; // the app ships its own update check
+	// pi 1.7.0 reports a resume command to a terminal that sets this token, and it
+	// names plain `pi` on the app's state, not the app: no report until the app has one.
+	delete env.OSC7577_TOKEN;
 	env[VERSION_VAR] = appVersion; // the banner shows the app version
 	env[INSTALL_METHOD_VAR] = installMethod;
 	return agentDir;
+}
+
+/**
+ * `args` without `--agent-dir <dir>`. pi takes the pair out before its parser
+ * runs (pi 1.7.0, cli/agent-dir-arg.ts), whatever the next argument is, and
+ * leaves everything after `--` alone; this does the same. The app drops the
+ * pair before pi sees it: pi would set the agent directory again after the
+ * app did (`applyLauncherEnv`), to one whose settings do not load the app's
+ * extensions. The extension's own flag readers use it too
+ * (lib/profile/pi-tool-flags.ts).
+ */
+export function withoutAgentDir(args) {
+	const rest = [];
+	for (let i = 0; i < args.length; i++) {
+		if (args[i] === "--") return [...rest, ...args.slice(i)];
+		if (args[i] === "--agent-dir") i++;
+		else rest.push(args[i]);
+	}
+	return rest;
 }
 
 /**

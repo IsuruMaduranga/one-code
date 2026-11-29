@@ -29,6 +29,7 @@ import { fileURLToPath } from "node:url";
 import { whenAborted } from "../../lib/core/abort.ts";
 import { brand, productStateDir } from "../../lib/profile/brand.mjs";
 import { isPeerAddress, peerNameOf } from "../../lib/peers/address.ts";
+import { isAnswerTo, noAnswerComing } from "../../lib/peers/ask.ts";
 import { cliText, listRows, registerFailure, sendFailure, usage } from "../../lib/peers/cli-text.ts";
 import { claimMessages, isWaiting, type PeerMessage, PeerSendError, type SentMessage, sendPeerMessage, withdrawMessage } from "../../lib/peers/mailbox.ts";
 import { CliRegisterError, registerCli } from "../../lib/peers/register.ts";
@@ -115,6 +116,21 @@ export async function runPeersCli(args: readonly string[], options: PeersCliOpti
 	}
 }
 
+/** What each command reads: the parsed arguments, and the helpers `runCommand` builds for them. */
+interface Run {
+	options: PeersCliOptions;
+	flags: Map<string, string>;
+	/** `--timeout`, checked. */
+	seconds: number;
+	clock: Clock;
+	fail(text: string, code?: number): number;
+	register(caller: { label?: string; stem?: string }): PeerRecord | number;
+	pause(): Promise<boolean>;
+	keepFresh(own: PeerRecord): PeerRecord;
+	text(): string | number;
+	send(own: PeerRecord, body: string, replyId?: string): SentMessage | number;
+}
+
 async function runCommand(args: readonly string[], options: PeersCliOptions): Promise<number> {
 	const { dir, command, write, writeError } = options;
 	const clock = options.clock ?? systemClock;
@@ -175,97 +191,112 @@ async function runCommand(args: readonly string[], options: PeersCliOptions): Pr
 		}
 	};
 
-	if (verb === "list") {
-		write(`${listRows(livePeers(dir, clock).sort((a, b) => a.name.localeCompare(b.name)))}\n`);
-		return EXIT.ok;
+	const run: Run = { options, flags, seconds, clock, fail, register, pause, keepFresh, text, send };
+	switch (verb) {
+		case "list":
+			return list(run);
+		case "send":
+			return sendCommand(run);
+		case "wait":
+			return wait(run);
+		case "ask":
+			return ask(run);
 	}
+	return fail(`Unknown command "${verb}".\n\n${usage(command)}`);
+}
 
-	if (verb === "send") {
-		const body = text();
-		if (typeof body === "number") return body;
-		const own = register({ label: flags.get("--from") ?? "cli" });
-		if (typeof own === "number") return own;
-		const sent = send(own, body);
+/** `list`: the live peers, by name. */
+function list({ options, clock }: Run): number {
+	options.write(`${listRows(livePeers(options.dir, clock).sort((a, b) => a.name.localeCompare(b.name)))}\n`);
+	return EXIT.ok;
+}
+
+/** `send`: leave the message under the label and return. */
+function sendCommand({ options, flags, register, text, send }: Run): number {
+	const body = text();
+	if (typeof body === "number") return body;
+	const own = register({ label: flags.get("--from") ?? "cli" });
+	if (typeof own === "number") return own;
+	const sent = send(own, body);
+	if (typeof sent === "number") return sent;
+	options.write(`${cliText.sent(sent.recipient, own.name, options.command)}\n`);
+	return EXIT.ok;
+}
+
+/** `wait`: print the label's mail, or block until some arrives. */
+async function wait({ options, flags, seconds, clock, fail, register, pause, keepFresh }: Run): Promise<number> {
+	const { dir, command, write } = options;
+	const label = flags.get("--as");
+	if (label === undefined) return fail(`wait needs --as <label>.\n\n${usage(command)}`);
+	let own = register({ label });
+	if (typeof own === "number") return own;
+	const deadline = clock.now() + seconds * 1000;
+	for (;;) {
+		const mail = claimMessages(dir, own.id);
+		if (mail.length > 0) {
+			write(`${mail.map((message) => cliText.mail(message.from, message.text)).join("\n\n")}\n`);
+			return EXIT.ok;
+		}
+		if (clock.now() >= deadline) return fail(cliText.noMail(own.name, seconds), EXIT.timedOut);
+		if (!(await pause())) return fail(cliText.stopped(false), EXIT.stopped);
+		own = keepFresh(own);
+	}
+}
+
+/** `ask`: send a question and block for its answer (see the header). */
+async function ask({ options, flags, seconds, clock, fail, register, pause, keepFresh, text, send }: Run): Promise<number> {
+	const { dir, command, write, writeError } = options;
+	const body = text();
+	if (typeof body === "number") return body;
+	// A record of its own for this one exchange: only the answer lands in its inbox, and it goes when the command ends.
+	let own = register({ stem: flags.get("--from") ?? "cli" });
+	if (typeof own === "number") return own;
+	const mine = own;
+	try {
+		const replyId = randomBytes(8).toString("hex");
+		const sent = send(mine, body, replyId);
 		if (typeof sent === "number") return sent;
-		write(`${cliText.sent(sent.recipient, own.name, command)}\n`);
-		return EXIT.ok;
-	}
-
-	if (verb === "wait") {
-		const label = flags.get("--as");
-		if (label === undefined) return fail(`wait needs --as <label>.\n\n${usage(command)}`);
-		let own = register({ label });
-		if (typeof own === "number") return own;
+		const { message, recipient } = sent;
+		/** Take the mail that has arrived. Anything that is not the answer is shown at once: this command's inbox goes when it ends, so mail left there would be dropped unseen. */
+		const answer = (): PeerMessage | undefined => {
+			let reply: PeerMessage | undefined;
+			for (const mail of claimMessages(dir, mine.id)) {
+				if (reply === undefined && isAnswerTo(mail, replyId)) reply = mail;
+				else writeError(`${cliText.otherMail(mail.from, mail.text)}\n`);
+			}
+			return reply;
+		};
 		const deadline = clock.now() + seconds * 1000;
+		/** When this command first saw the question gone from the session's inbox. */
+		let takenAt: number | undefined;
 		for (;;) {
-			const mail = claimMessages(dir, own.id);
-			if (mail.length > 0) {
-				write(`${mail.map((message) => cliText.mail(message.from, message.text)).join("\n\n")}\n`);
+			const reply = answer();
+			if (reply) {
+				write(`${reply.text}\n`);
 				return EXIT.ok;
 			}
-			if (clock.now() >= deadline) return fail(cliText.noMail(own.name, seconds), EXIT.timedOut);
-			if (!(await pause())) return fail(cliText.stopped(false), EXIT.stopped);
+			const waiting = isWaiting(dir, recipient.id, message.id);
+			const target = readRecord(dir, recipient.id);
+			if (!target || !isLive(target, clock)) return fail(cliText.gone(recipient.name, waiting && withdrawMessage(dir, recipient.id, message.id)), EXIT.gone);
+			if (waiting && target.holding && withdrawMessage(dir, recipient.id, message.id)) return fail(cliText.holding(recipient.name), EXIT.holding);
+			if (!waiting) {
+				takenAt ??= clock.now();
+				if (noAnswerComing(target, replyId, takenAt)) {
+					const late = answer();
+					if (late) {
+						write(`${late.text}\n`);
+						return EXIT.ok;
+					}
+					return fail(cliText.noAnswer(recipient.name), EXIT.noAnswer);
+				}
+			}
+			if (clock.now() >= deadline) return fail(cliText.timedOut(recipient.name, seconds, !waiting || !withdrawMessage(dir, recipient.id, message.id), command), EXIT.timedOut);
+			if (!(await pause())) return fail(cliText.stopped(withdrawMessage(dir, recipient.id, message.id)), EXIT.stopped);
 			own = keepFresh(own);
 		}
+	} finally {
+		removeRecord(dir, mine.id);
 	}
-
-	if (verb === "ask") {
-		const body = text();
-		if (typeof body === "number") return body;
-		// A record of its own for this one exchange: only the answer lands in its inbox, and it goes when the command ends.
-		let own = register({ stem: flags.get("--from") ?? "cli" });
-		if (typeof own === "number") return own;
-		const mine = own;
-		try {
-			const replyId = randomBytes(8).toString("hex");
-			const sent = send(mine, body, replyId);
-			if (typeof sent === "number") return sent;
-			const { message, recipient } = sent;
-			/** Take the mail that has arrived. Anything that is not the answer is shown at once: this command's inbox goes when it ends, so mail left there would be dropped unseen. */
-			const answer = (): PeerMessage | undefined => {
-				let reply: PeerMessage | undefined;
-				for (const mail of claimMessages(dir, mine.id)) {
-					if (reply === undefined && mail.inReplyTo === replyId) reply = mail;
-					else writeError(`${cliText.otherMail(mail.from, mail.text)}\n`);
-				}
-				return reply;
-			};
-			const deadline = clock.now() + seconds * 1000;
-			/** When this command first saw the question gone from the session's inbox. */
-			let takenAt: number | undefined;
-			for (;;) {
-				const reply = answer();
-				if (reply) {
-					write(`${reply.text}\n`);
-					return EXIT.ok;
-				}
-				const waiting = isWaiting(dir, recipient.id, message.id);
-				const target = readRecord(dir, recipient.id);
-				if (!target || !isLive(target, clock)) return fail(cliText.gone(recipient.name, waiting && withdrawMessage(dir, recipient.id, message.id)), EXIT.gone);
-				if (waiting && target.holding && withdrawMessage(dir, recipient.id, message.id)) return fail(cliText.holding(recipient.name), EXIT.holding);
-				if (!waiting) {
-					takenAt ??= clock.now();
-					// A record written after the question was taken lists it until the answer is out (peer-session.ts): not listed means no answer is coming.
-					// Only a session keeps that list; a command-line label that read the question answers when its caller does.
-					if (target.kind === "session" && target.updatedAt > takenAt && !target.answering?.includes(replyId)) {
-						const late = answer();
-						if (late) {
-							write(`${late.text}\n`);
-							return EXIT.ok;
-						}
-						return fail(cliText.noAnswer(recipient.name), EXIT.noAnswer);
-					}
-				}
-				if (clock.now() >= deadline) return fail(cliText.timedOut(recipient.name, seconds, !waiting || !withdrawMessage(dir, recipient.id, message.id), command), EXIT.timedOut);
-				if (!(await pause())) return fail(cliText.stopped(withdrawMessage(dir, recipient.id, message.id)), EXIT.stopped);
-				own = keepFresh(own);
-			}
-		} finally {
-			removeRecord(dir, mine.id);
-		}
-	}
-
-	return fail(`Unknown command "${verb}".\n\n${usage(command)}`);
 }
 
 /** The options of a real run: the product's state folder, the process's streams, and a stop on SIGINT or SIGTERM. */
