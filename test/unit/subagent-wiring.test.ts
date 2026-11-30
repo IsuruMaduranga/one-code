@@ -182,6 +182,12 @@ describe("subagent RPC commands", () => {
 });
 
 describe("subagent shutdown during launch", () => {
+	it("leaves no shutdown timer when there are no agents to stop", async () => {
+		const h = await mount();
+		await h.fake.fire("session_shutdown", {}, h.ctx);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
 	it.each(["Agent", "SendMessage"])("does not start %s after its runtime finishes building in a dead session", async (tool) => {
 		const runtime = fakeResident();
 		runtime.runner.run.mockReturnValue({
