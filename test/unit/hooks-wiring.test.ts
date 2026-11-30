@@ -139,6 +139,45 @@ describe("hooks wiring", () => {
 		expect(result).toBeUndefined();
 	});
 
+	it("runs overlapping hooks once on each write and appends their context once", async () => {
+		const marker = join(root, "writes");
+		const command = script("record-write.sh", `echo checked >> "${marker}"\necho '{"hookSpecificOutput":{"additionalContext":"checked"}}'\n`);
+		const hook = { type: "command", command };
+		writeUserHooks({ PostToolUse: [{ matcher: "Edit|Write", hooks: [hook] }, { matcher: "Write", hooks: [hook] }] });
+		mount();
+
+		for (const count of [1, 2]) {
+			const result = await fake.fireOne<{ content: Array<{ type: string; text: string }> }>(
+				"tool_result", { toolName: "write", toolCallId: `write-${count}`, input: {}, content: [], isError: false }, ctx(),
+			);
+			expect(readFileSync(marker, "utf-8")).toBe("checked\n".repeat(count));
+			expect(result?.content).toEqual([{ type: "text", text: wrapReminder(hookContextText("PostToolUse", "checked")) }]);
+		}
+	});
+
+	it("keeps the last options per command and shell in each source", async () => {
+		const executor = await import("../../extensions/safety/hooks/executor.ts");
+		const plugins = await import("../../extensions/safety/hooks/plugin-hooks.ts");
+		const defaultShell = vi.spyOn(executor, "defaultHookShell").mockReturnValue("powershell");
+		const run = vi.spyOn(executor, "runHookCommand").mockResolvedValue({ exitCode: 0, stdout: "", stderr: "", timedOut: false, durationMs: 0 });
+		const hook = { type: "command" as const, command: "echo checked" };
+		const sources = vi.spyOn(plugins, "loadPluginHooks").mockReturnValue(["one", "two"].map((pluginName) => ({
+			scope: "plugin", path: join(root, pluginName, "hooks.json"), pluginName,
+			config: { PreToolUse: [{ hooks: [{ ...hook, shell: "bash", timeout: 4 }] }] },
+		})));
+		onTestFinished(() => { sources.mockRestore(); run.mockRestore(); defaultShell.mockRestore(); });
+		writeUserHooks({ PreToolUse: [
+			{ matcher: "Write", hooks: [{ ...hook, timeout: 1 }, { ...hook, shell: "bash", timeout: 2 }] },
+			{ matcher: "Edit|Write", hooks: [{ ...hook, shell: "powershell", timeout: 3 }] },
+		] });
+		mount();
+
+		await fake.fireOne("tool_call", { toolName: "write", toolCallId: "write", input: {} }, ctx());
+		expect(run.mock.calls.map(([, , options]) => [options.shell, options.timeoutSeconds])).toEqual([
+			["powershell", 3], ["bash", 2], ["bash", 4], ["bash", 4],
+		]);
+	});
+
 	it("merges several non-blocking PreToolUse hooks: one rewrites input, another adds context", async () => {
 		const hookA = script("hook-a.sh", `#!/bin/sh\ncat >/dev/null\necho '{"hookSpecificOutput":{"additionalContext":"extra context from hook A"}}'\n`);
 		const hookB = script("hook-b.sh", `#!/bin/sh\ncat >/dev/null\necho '{"hookSpecificOutput":{"updatedInput":{"command":"echo replaced"}}}'\n`);
