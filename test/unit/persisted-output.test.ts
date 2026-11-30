@@ -73,4 +73,11 @@ describe("persistIfLarge", () => {
 		expect(out).toBe(block(words.persisted({ size: "9 bytes", file }), preview, 0));
 		expect(readFileSync(file, "utf8")).toBe(text);
 	});
+
+	it.each([-1, NaN])("still saves the full result with an invalid preview budget of %s", (previewBytes) => {
+		const file = join(dir, "tool-results", "invalid.txt");
+		const out = persistIfLarge("result", { dir, id: "invalid", maxBytes: 1, previewBytes });
+		expect(out).toBe(block(words.persisted({ size: "6 bytes", file }), "", 0));
+		expect(readFileSync(file, "utf8")).toBe("result");
+	});
 });
