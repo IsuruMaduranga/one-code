@@ -73,14 +73,14 @@ describe("checkDependencies and the lsp feature", () => {
 		expect(report().findings.find((issue) => issue.text.includes(command))?.text).toContain("after editing .mjs files here");
 	});
 
-	it("checks the executable and compiler the profile actually selects", () => {
+	it.each([".js", ".vue", ".py"])("checks the executable and compiler the profile selects for %s", (suffix) => {
 		const bin = join(home, "profile-bin");
 		mkdirSync(bin);
-		useProfile({ languageServers: { custom: { command, extensions: { ".js": "javascript" }, rootMarkers: ["package.json"], env: { PATH: bin } } } });
+		useProfile({ languageServers: { custom: { command, extensions: { [suffix]: "javascript" }, rootMarkers: ["package.json"], env: { PATH: bin } } } });
 		const pkg = join(cwd, "nested");
 		mkdirSync(pkg);
 		writeFileSync(join(pkg, "package.json"), "{}");
-		writeFileSync(join(pkg, "main.js"), "");
+		writeFileSync(join(pkg, "main" + suffix), "");
 		const issues = () => report().findings.filter((finding) => finding.text.includes(command) || finding.text.includes("typescript@5"));
 		expect(issues()).toHaveLength(1);
 		expect(issues()[0].text).toContain("is not installed");

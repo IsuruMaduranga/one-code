@@ -17,7 +17,7 @@ const SCAN_MAX_DEPTH = 4;
 const SCAN_MAX_ENTRIES = 5000;
 
 /** Keep one source per directory and suffix. Files with the same route in a directory have the same root. */
-function scanSources(cwd: string) {
+function scanSources(cwd: string, extensions: ReadonlySet<string>) {
 	const sources = new Map<string, Map<string, string>>();
 	let remaining = SCAN_MAX_ENTRIES;
 	let partial = false;
@@ -53,7 +53,7 @@ function scanSources(cwd: string) {
 			}
 			if (!target.isFile()) continue;
 			const extension = extname(entry.name).toLowerCase();
-			if (!LANGUAGE_BY_EXTENSION[extension]) continue;
+			if (!extensions.has(extension)) continue;
 			let files = sources.get(extension);
 			if (!files) {
 				files = new Map();
@@ -78,8 +78,10 @@ interface ServerUse {
 }
 
 function serverUses(cwd: string, plugins: ReadonlyMap<string, ResolvedPluginServer>) {
-	const { sources, partial } = scanSources(cwd);
 	const profiles = activeProfile().languageServers;
+	const extensions = new Set([...Object.keys(LANGUAGE_BY_EXTENSION), ...plugins.keys(), ...profiles.flatMap((server) => Object.keys(server.languageByExtension))]);
+	const { sources, partial } = scanSources(cwd, extensions);
+	const routes = Array.from(extensions, (ext) => ({ ext, route: routeForExtension(ext, plugins, profiles)! }));
 	const uses: ServerUse[] = [];
 	for (const command of new Set(Object.values(SERVERS).map((server) => server.command))) {
 		const family = Object.keys(SERVERS).filter((id) => SERVERS[id].command === command).join("/");
@@ -90,11 +92,11 @@ function serverUses(cwd: string, plugins: ReadonlyMap<string, ResolvedPluginServ
 		const overriddenLanguages = new Set<string>();
 		const builtinExtensions: string[] = [];
 		let overriddenSource = false;
-		for (const [ext, language] of Object.entries(LANGUAGE_BY_EXTENSION)) {
-			if (SERVERS[language].command !== command) continue;
-			const route = routeForExtension(ext, plugins, profiles)!;
+		for (const { ext, route } of routes) {
+			const language = LANGUAGE_BY_EXTENSION[ext];
 			const files = sources.get(ext);
 			if (route.kind === "builtin") {
+				if (route.config.command !== command) continue;
 				builtin.canServe = true;
 				builtinExtensions.push(ext);
 				if (!marker && route.config.rootMarkers.some((name) => existsSync(join(cwd, name)))) marker = language;
@@ -110,18 +112,19 @@ function serverUses(cwd: string, plugins: ReadonlyMap<string, ResolvedPluginServ
 				}
 				continue;
 			}
-			overriddenLanguages.add(language);
-			if (!files) continue;
-			overriddenSource = true;
-			// A configured server can explicitly ask for this same executable, with its own PATH and project root.
-			if (route.server.command !== command) continue;
+			if (SERVERS[language]?.command === command) {
+				overriddenLanguages.add(language);
+				if (files) overriddenSource = true;
+			}
+			// A configured server can use a shipped executable for any suffix, with its own PATH and root.
+			if (!files || route.server.command !== command) continue;
 			const name = route.kind === "plugin" ? route.server.key : `profile:${route.server.name}`;
 			for (const file of files.values()) {
 				const root = rootForRoute(route, file, cwd);
 				const key = JSON.stringify([name, root]);
 				let use = configured.get(key);
 				if (!use) {
-					use = { command, family, language, extensions: [], roots: new Set([root]), canServe: true, configured: { name, root, env: route.server.env } };
+					use = { command, family, language: route.server.languageByExtension[ext], extensions: [], roots: new Set([root]), canServe: true, configured: { name, root, env: route.server.env } };
 					configured.set(key, use);
 				}
 				if (!use.extensions.includes(ext)) use.extensions.push(ext);
