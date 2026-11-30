@@ -153,8 +153,11 @@ or `headers` value runs a command (`"!…"`) is skipped with a note, and pi's
 
 Definitions may reference environment variables as `$VAR` or `${VAR}` in
 the command, arguments, environment, URL, and headers; an unset variable
-produces a warning. Stdio servers (`command`) and HTTP servers (`url`) are
-verified; servers using server-sent events are untested.
+produces a warning.
+
+Local fixtures verify connections to stdio servers (`command`) and HTTP
+servers (`url`), including servers that use server-sent events
+(`type: "sse"`). Testing with hosted OAuth services is limited.
 
 ### Approve a project's servers
 
