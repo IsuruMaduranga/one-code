@@ -15,10 +15,12 @@ import { SubagentRuntime } from "../../extensions/agents/subagents/runner.ts";
 import { emptyUsage } from "../../extensions/lib/agents/usage.ts";
 import { createFakeCtx, createFakePi } from "./helpers/fake-pi.ts";
 import { initTestRepo } from "./helpers/git-repo.ts";
+import { stubHome } from "./helpers/home.ts";
 
 let agentDir: string;
 beforeEach(() => {
 	agentDir = mkdtempSync(join(tmpdir(), "resident-teardown-agent-"));
+	stubHome(agentDir);
 	vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
 });
 afterEach(() => {

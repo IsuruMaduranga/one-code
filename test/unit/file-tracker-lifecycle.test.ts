@@ -6,14 +6,14 @@
  * a `one-code:pending` entry, and `load()` again on the same entries is a
  * reload (pi re-runs every extension factory).
  */
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import fileTrackerExtension from "../../extensions/safety/file-tracker/index.ts";
 import { REMINDER_CHANNEL } from "../../extensions/lib/request/reminders.ts";
 import systemReminderExtension from "../../extensions/request/system-reminder/index.ts";
 import { createFakeCtx, createFakePi, type FakePi } from "./helpers/fake-pi.ts";
+import { tempHome } from "./helpers/temp-home.ts";
 import { fileTrackerText } from "../../extensions/safety/file-tracker/text.ts";
 
 type Entry = FakePi["branch"][number];
@@ -62,11 +62,12 @@ describe("file-tracker read state follows the branch", () => {
 	};
 
 	beforeEach(async () => {
-		dir = mkdtempSync(join(tmpdir(), "file-tracker-lifecycle-"));
+		const { home, cwd } = tempHome("file-tracker-lifecycle-");
+		dir = cwd;
+		vi.stubEnv("PI_CODING_AGENT_DIR", join(home, "agent"));
 		entries = [];
 		await load("startup");
 	});
-	afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 	it.skipIf(process.platform === "win32")("forgets a tracked file replaced by a device on scan, resume and compaction", async () => {
 		const target = join(dir, "notes.txt");

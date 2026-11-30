@@ -6,10 +6,9 @@
  * plan mode is entered, without waiting for the next prompt
  * (STEERING-REVIEW-2026-09-05 M3).
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { requestGatePrompt } from "../../extensions/lib/consent/gate-prompt.ts";
 import { MODE_CHANNEL, PLAN_FILE_CHANNEL } from "../../extensions/lib/rules/plan-mode-channels.ts";
 import { LiveReminders, REMINDER_CHANNEL, type ReminderPayload } from "../../extensions/lib/request/reminders.ts";
@@ -17,6 +16,7 @@ import permissionsExtension from "../../extensions/safety/permissions/index.ts";
 import { CYCLE_KEY } from "../../extensions/lib/rules/modes.ts";
 import planModeExtension from "../../extensions/safety/plan-mode/index.ts";
 import { createFakeCtx, createFakePi, type FakePi } from "./helpers/fake-pi.ts";
+import { tempHome } from "./helpers/temp-home.ts";
 import { brandedId, envName } from "../../extensions/lib/profile/brand.mjs";
 import { requireText } from "../../extensions/lib/profile/profile.ts";
 import { permissionText } from "../../extensions/lib/rules/permission-text.ts";
@@ -25,9 +25,16 @@ import { planModeResultText } from "../../extensions/safety/plan-mode/text.ts";
 const permissionWords = permissionText();
 const planMode = requireText("planMode");
 
+let stateDir: string;
+beforeEach(() => {
+	const { home, cwd } = tempHome("plan-mode-");
+	stateDir = cwd;
+	vi.stubEnv(envName("STATE_DIR"), stateDir);
+	vi.stubEnv("PI_CODING_AGENT_DIR", join(home, "agent"));
+});
+
 describe("permission mode cycle with plan-mode mounted", () => {
 	let fake: FakePi;
-	let stateDir: string;
 	let live: LiveReminders;
 	/** One-shots in emission order, as system-reminder persists them. */
 	let pending: ReminderPayload[];
@@ -40,8 +47,6 @@ describe("permission mode cycle with plan-mode mounted", () => {
 	const outbox = () => pending.filter((payload, i) => payload.key === undefined || !pending.slice(i + 1).some((later) => later.key === payload.key));
 
 	beforeEach(() => {
-		stateDir = mkdtempSync(join(tmpdir(), "mode-cycle-"));
-		vi.stubEnv(envName("STATE_DIR"), stateDir);
 		fake = createFakePi();
 		fake.flags.set("dangerously-skip-permissions", true);
 		traffic.length = 0;
@@ -57,10 +62,6 @@ describe("permission mode cycle with plan-mode mounted", () => {
 		});
 		permissionsExtension(fake.pi as never);
 		planModeExtension(fake.pi as never);
-	});
-	afterEach(() => {
-		vi.unstubAllEnvs();
-		rmSync(stateDir, { recursive: true, force: true });
 	});
 
 	it("binds entering plan mode and its switch announcement to the entering tool result", async () => {
@@ -208,7 +209,6 @@ describe("permission mode cycle with plan-mode mounted", () => {
 describe("plan mode follows the branch across /tree (permissions' session_tree runs first)", () => {
 	type Entry = { type: string; id: string; parentId: string | null; customType?: string; data?: unknown };
 	let fake: FakePi;
-	let stateDir: string;
 	let branch: Entry[];
 	const reminders: ReminderPayload[] = [];
 	const modeRequests: Array<{ mode?: string }> = [];
@@ -216,8 +216,6 @@ describe("plan mode follows the branch across /tree (permissions' session_tree r
 	const planFiles: string[] = [];
 
 	beforeEach(() => {
-		stateDir = mkdtempSync(join(tmpdir(), "plan-tree-"));
-		vi.stubEnv(envName("STATE_DIR"), stateDir);
 		fake = createFakePi();
 		branch = [];
 		reminders.length = 0;
@@ -232,10 +230,6 @@ describe("plan mode follows the branch across /tree (permissions' session_tree r
 		permissionsExtension(fake.pi as never);
 		planModeExtension(fake.pi as never);
 		fake.events.on(MODE_CHANNEL, (data) => modeRequests.push(data as { mode?: string }));
-	});
-	afterEach(() => {
-		vi.unstubAllEnvs();
-		rmSync(stateDir, { recursive: true, force: true });
 	});
 
 	it("keeps the selected branch's plan file, its entry-time wording and the mode it entered plan mode from", async () => {

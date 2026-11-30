@@ -1,7 +1,7 @@
 import { mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { tempHome } from "./helpers/temp-home.ts";
 import { SUBAGENT_ACTIONS_CHANNEL, type SubagentActionsPayload } from "../../extensions/lib/rules/auto-mode-actions.ts";
 import backgroundExtension from "../../extensions/tools/background/index.ts";
 import { type BackgroundTask, TASK_REGISTER_CHANNEL } from "../../extensions/lib/agents/task-registry.ts";
@@ -44,7 +44,9 @@ const outcome = (failed = false): ChildOutcome => ({ output: "Agent output", too
 
 let dir: string;
 beforeEach(() => {
-	dir = mkdtempSync(join(tmpdir(), "subagent-wiring-"));
+	const { home, cwd } = tempHome("subagent-wiring-");
+	dir = cwd;
+	vi.stubEnv("PI_CODING_AGENT_DIR", join(home, "agent"));
 	vi.useFakeTimers();
 	vi.spyOn(defaults, "loadSubagentDefault").mockReturnValue(undefined);
 	vi.spyOn(defaults, "configuredSubagentDefault").mockReturnValue(undefined);
@@ -54,7 +56,6 @@ afterEach(() => {
 	vi.clearAllTimers();
 	vi.useRealTimers();
 	vi.restoreAllMocks();
-	rmSync(dir, { recursive: true, force: true });
 });
 
 async function mount(records: AgentRunRecord[] = [], sessionModel = session, mode = "tui", sessionFile?: string, { answerReviews = true, hasUI = false } = {}) {
