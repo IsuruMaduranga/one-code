@@ -228,9 +228,8 @@ export async function createApp({ appVersion, corePath, argv: processArgv, resol
 
 	if (runDoctor) {
 		// The doctor runs before pi translates --offline into PI_OFFLINE.
-		const endOfOptions = argv.indexOf("--");
-		const doctorOptions = argv.slice(1, endOfOptions === -1 ? argv.length : endOfOptions);
-		if (doctorOptions.includes("--offline")) process.env.PI_OFFLINE = "1";
+		const offlineOption = argv.find((arg) => arg === "--offline" || arg === "--");
+		if (offlineOption === "--offline") process.env.PI_OFFLINE = "1";
 		process.exitCode = await runDoctorCli();
 		// Exit once the report is flushed: process.exit() right after a write can
 		// cut piped output past 64 KB on macOS, and without an exit the update
