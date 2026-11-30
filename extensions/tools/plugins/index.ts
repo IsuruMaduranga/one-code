@@ -175,7 +175,8 @@ function pluginsExtension(pi: ExtensionAPI) {
 
 				const state = initialPanelState();
 				const snapshots = new Map<string, MarketplaceSnapshot>();
-				const loading = new Set<string>();
+				// Concurrent refreshes of one marketplace share a label but finish independently.
+				const loading = new Set<{ label: string; marketplace?: string }>();
 				const actionErrors: string[] = [];
 				const busy = new Set<string>();
 				let counts = readCachedCounts(productRoot);
@@ -210,8 +211,9 @@ function pluginsExtension(pi: ExtensionAPI) {
 					viewCache = undefined;
 				};
 
-				const track = async <T>(label: string, work: Promise<T>): Promise<T | undefined> => {
-					loading.add(label);
+				const track = async <T>(label: string, work: Promise<T>, marketplace?: string): Promise<T | undefined> => {
+					const task = { label, marketplace };
+					loading.add(task);
 					repaint();
 					try {
 						return await work;
@@ -219,7 +221,7 @@ function pluginsExtension(pi: ExtensionAPI) {
 						actionErrors.push(`${label} failed: ${(error as Error).message}`);
 						return undefined;
 					} finally {
-						loading.delete(label);
+						loading.delete(task);
 						refresh();
 					}
 				};
@@ -228,6 +230,7 @@ function pluginsExtension(pi: ExtensionAPI) {
 					const snapshot = await track(
 						`${refreshContent ? "updating" : "loading"} ${name}…`,
 						syncMarketplace(productRoot, name, entry, { refresh: refreshContent }),
+						name,
 					);
 					if (snapshot) {
 						snapshots.set(name, snapshot);
@@ -419,6 +422,10 @@ function pluginsExtension(pi: ExtensionAPI) {
 							return syncOne(name, entry, false);
 						}
 						case "removeMarketplace": {
+							if ([...loading].some((task) => task.marketplace === effect.name)) {
+								state.notice = `${effect.name} is updating. Try removing it when the update finishes.`;
+								return;
+							}
 							if (effect.name === OFFICIAL_MARKETPLACE_NAME) {
 								state.notice = "The official marketplace re-registers on next open; remove individual plugins instead.";
 							}
@@ -454,7 +461,7 @@ function pluginsExtension(pi: ExtensionAPI) {
 								view: currentView(),
 								width,
 								height,
-								loading: [...loading],
+								loading: [...new Set(Array.from(loading, (task) => task.label))],
 								discoverDetails: discoverDetails(),
 								restartNeeded: state.restartNeeded,
 							},

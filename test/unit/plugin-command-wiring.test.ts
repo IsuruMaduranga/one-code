@@ -12,6 +12,10 @@ import { SUBAGENT_GATE_CHANNEL } from "../../extensions/lib/agents/subagent-gate
 import { shellQuote } from "../../extensions/lib/shell/shell-quote.ts";
 import { WORKTREE_CHANNEL } from "../../extensions/lib/agents/worktree-channel.ts";
 import { promptCommandText } from "../../extensions/lib/plugins/skill-invoke.ts";
+import { readJsonFile, writeJsonAtomic } from "../../extensions/lib/core/atomic-write.ts";
+import { INSTALL_COUNTS_URL } from "../../extensions/tools/plugins/counts.ts";
+import { OFFICIAL_MARKETPLACE_NAME } from "../../extensions/tools/plugins/marketplace/official.ts";
+import { readKnownMarketplaces, writeKnownMarketplace } from "../../extensions/tools/plugins/marketplace/registry.ts";
 
 let home: string;
 let exitCode: typeof process.exitCode;
@@ -144,4 +148,64 @@ describe("plugin command user turns", () => {
 		}
 		expect(returned).toBe(true);
 	});
+});
+
+it("keeps a marketplace until all its refreshes finish and permits removal of another marketplace", async () => {
+	const root = join(home, "agent", "plugins");
+	const url = "https://catalog.example/alpha.json";
+	const cache = join(root, "marketplaces", "alpha.json");
+	const manifest = { name: "alpha", plugins: [] };
+	writeJsonAtomic(cache, manifest);
+	writeKnownMarketplace(root, "alpha", { source: { source: "url", url }, installLocation: cache, lastUpdated: "" });
+	const local = join(home, "catalog.json");
+	writeJsonAtomic(local, { name: "local", plugins: [] });
+	for (const name of ["bravo", OFFICIAL_MARKETPLACE_NAME]) {
+		writeKnownMarketplace(root, name, { source: { source: "file", path: local }, installLocation: local, lastUpdated: "" });
+	}
+	const replies: Array<(response: Response) => void> = [];
+	vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+		if (input === INSTALL_COUNTS_URL) return Response.json([]);
+		expect(input).toBe(url);
+		return new Promise<Response>((resolve) => replies.push(resolve));
+	});
+	const fake = createFakePi();
+	pluginsExtension(fake.pi as never);
+	type Panel = { handleInput(key: string): void; render(width: number): string[] };
+	let panel!: Panel;
+	const ctx = createFakeCtx({ cwd: home, mode: "tui", hasUI: true, ui: {
+		custom: (make: (...args: unknown[]) => Panel) => new Promise<void>((done) => {
+			panel = make({ requestRender() {}, terminal: { rows: 45 } }, {}, {}, done);
+		}),
+	} });
+	const opened = fake.commands.get("plugins")!.handler("", ctx);
+	const rendered = () => panel.render(120).join("\n");
+	try {
+		await vi.waitFor(() => expect(rendered()).not.toContain("loading alpha"));
+		// Open Marketplaces, select alpha and start two refreshes.
+		for (const key of ["\t", "\t", "\x1b[B", "u", "u"]) panel.handleInput(key);
+		expect(replies).toHaveLength(2);
+		panel.handleInput("d");
+		expect(readKnownMarketplaces(root)).toHaveProperty("alpha");
+		expect(existsSync(cache)).toBe(true);
+		expect(rendered()).toContain("alpha is updating. Try removing it when the update finishes.");
+
+		replies[0](Response.json({ ...manifest, revision: 1 }));
+		await vi.waitFor(() => expect(readJsonFile(cache)).toMatchObject({ revision: 1 }));
+		panel.handleInput("d");
+		expect(readKnownMarketplaces(root)).toHaveProperty("alpha");
+		panel.handleInput("\x1b[B");
+		panel.handleInput("d");
+		expect(readKnownMarketplaces(root)).not.toHaveProperty("bravo");
+
+		replies[1](Response.json({ ...manifest, revision: 2 }));
+		await vi.waitFor(() => expect(readJsonFile(cache)).toMatchObject({ revision: 2 }));
+		panel.handleInput("\x1b[A");
+		panel.handleInput("d");
+		expect(readKnownMarketplaces(root)).not.toHaveProperty("alpha");
+		expect(existsSync(cache)).toBe(false);
+	} finally {
+		for (const reply of replies) reply(Response.json(manifest));
+		panel.handleInput("\x1b");
+		await opened;
+	}
 });
