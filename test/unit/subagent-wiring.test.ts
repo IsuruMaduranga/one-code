@@ -188,6 +188,15 @@ describe("subagent shutdown during launch", () => {
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
+	it("clears the shutdown deadline as soon as a resident has stopped", async () => {
+		const runtime = fakeResident();
+		const h = await mount();
+		await h.call("Agent", { subagent_type: "general-purpose", task: "Check" });
+		await h.fake.fire("session_shutdown", {}, h.ctx);
+		expect(runtime.handle.kill).toHaveBeenCalledOnce();
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
 	it.each(["Agent", "SendMessage"])("does not start %s after its runtime finishes building in a dead session", async (tool) => {
 		const runtime = fakeResident();
 		runtime.runner.run.mockReturnValue({
