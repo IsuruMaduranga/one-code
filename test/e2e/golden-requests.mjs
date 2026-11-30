@@ -52,7 +52,7 @@ import { parseArgs } from "node:util";
 import { FEATURE_IDS, FEATURES, isGuardFeature, TOOL_FEATURES } from "../../extensions/lib/profile/features.ts";
 import { projectSlug } from "../../extensions/lib/context/memory.ts";
 import { STAGE2_MAX_TOKENS } from "../../extensions/safety/permissions/auto-mode/prompt.ts";
-import { cleanEnv, repo, rpcClient, selectCases, writeFreshHome } from "./lib/harness.mjs";
+import { cleanEnv, firstJsonDifference, repo, rpcClient, selectCases, writeFreshHome } from "./lib/harness.mjs";
 
 const { values: opts } = parseArgs({
 	options: {
@@ -472,20 +472,6 @@ function makeNormalizer({ home, project, root }) {
 	return walk;
 }
 
-/** The first path where two JSON values differ, with both sides. */
-function firstDifference(a, b, path = "$") {
-	if (typeof a !== typeof b || Array.isArray(a) !== Array.isArray(b)) return { path, expected: b, actual: a };
-	if (a && typeof a === "object") {
-		const keys = new Set([...Object.keys(a), ...Object.keys(b ?? {})]);
-		for (const key of keys) {
-			const diff = firstDifference(a[key], b?.[key], `${path}.${key}`);
-			if (diff) return diff;
-		}
-		return undefined;
-	}
-	return a === b ? undefined : { path, expected: b, actual: a };
-}
-
 /**
  * What one recorded request is, read from the base's own bytes, never a
  * profile's words: a request with tools is the agent's own turn; one whose
@@ -703,7 +689,7 @@ outcomes.forEach((outcome, index) => {
 		return;
 	}
 	const expected = JSON.parse(readFileSync(file, "utf8"));
-	const diff = firstDifference(actual, expected);
+	const diff = firstJsonDifference(actual, expected);
 	if (diff) {
 		failed = true;
 		const { e, a } = showSides(diff.expected, diff.actual);

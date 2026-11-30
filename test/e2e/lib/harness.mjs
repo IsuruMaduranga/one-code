@@ -29,6 +29,22 @@ export function selectCases(cases, only, nameOf) {
 	return cases.filter((entry) => requested.has(nameOf(entry)));
 }
 
+/** The first differing field in two serialized JSON values, including a change in key order. */
+export function firstJsonDifference(actual, expected, path = "$") {
+	if (actual === expected) return undefined;
+	if (!actual || !expected || typeof actual !== "object" || typeof expected !== "object" || Array.isArray(actual) !== Array.isArray(expected)) {
+		return { path, expected, actual };
+	}
+	const keys = Object.keys(actual);
+	const expectedKeys = Object.keys(expected);
+	for (const key of new Set([...keys, ...expectedKeys])) {
+		const diff = firstJsonDifference(actual[key], expected[key], `${path}.${key}`);
+		if (diff) return diff;
+	}
+	const index = keys.findIndex((key, i) => key !== expectedKeys[i]);
+	return index < 0 ? undefined : { path: `${path} (key ${index + 1})`, expected: expectedKeys[index], actual: keys[index] };
+}
+
 const STEERING_PREFIXES = ["PI_", "CC_", "ONECODE_", "ONE_CODE_", "CLAUDE_", "ANTHROPIC_", "OPENAI_", "OPENROUTER_", "OPEN_ROUTER_", "BRAVE_", "TAVILY_", "EXA_"];
 
 /** The parent's environment without anything that steers pi or One Code, nor any variable starting with one of `extraPrefixes`. */
