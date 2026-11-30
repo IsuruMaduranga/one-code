@@ -6,7 +6,7 @@
  * reciprocal: adding one side always records the other.
  */
 
-import { sanitizeTitle } from "../../lib/ui/terminal-text.ts";
+import { sanitizeDisplayText } from "../../lib/ui/terminal-text.ts";
 import type { TaskView, UpdateProblem } from "./text.ts";
 
 export type TaskStatus = "pending" | "in_progress" | "completed";
@@ -224,7 +224,7 @@ const PLAIN_STYLE: WidgetStyle = { paint: (_color, text) => text, bold: (text) =
 // ANSI-captured Claude Code widget: green struck-through dim completed rows,
 // accent-glyph bold in-progress rows, plain pending rows.
 function taskRow(task: TaskItem, { paint, bold, strike }: WidgetStyle): string {
-	const subject = sanitizeTitle(task.subject);
+	const subject = sanitizeDisplayText(task.subject.replace(/[\r\n\u2028\u2029]+/g, " "));
 	switch (task.status) {
 		case "completed":
 			return `${paint("success", "✔")} ${strike(paint("dim", subject))}`;

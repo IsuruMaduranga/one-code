@@ -134,10 +134,10 @@ describe("TaskStore", () => {
 		["completed", "✔"],
 	] as const)("displays a multiline %s subject on a single row", (status, mark) => {
 		const store = new TaskStore();
-		const subject = "Review\n日本語 🧪";
+		const subject = 'Review "June  report.csv"\r\n\x1b[32m日本語 🧪\x1b[0m';
 		const task = store.create({ subject, description: "" });
 		store.update(task.id, { status });
-		expect(formatTaskWidget(store)[1]).toBe(`  ${mark} Review 日本語 🧪`);
+		expect(formatTaskWidget(store)[1]).toBe(`  ${mark} Review "June  report.csv" 日本語 🧪`);
 		expect(task.subject).toBe(subject);
 	});
 
