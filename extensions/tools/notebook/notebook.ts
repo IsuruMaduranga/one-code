@@ -54,8 +54,21 @@ export function notebookFailure(error: unknown): NotebookFailure {
 	return { kind: "other", osMessage: message };
 }
 
+// Node 22 supports JSON source tokens and raw JSON. The ES2023 types do not declare them yet.
+const sourceJson = JSON as typeof JSON & {
+	rawJSON(source: string): unknown;
+	isRawJSON(value: unknown): value is { rawJSON: string };
+};
+
 export function parseNotebook(content: string): Notebook {
-	const parsed = JSON.parse(content) as Notebook;
+	// Editing one cell serializes the whole notebook. Keep the source token whenever a
+	// number would print differently, including 64-bit identifiers in another cell's output.
+	const parsed = JSON.parse(content, (_key, value, context?: { source?: string }) => {
+		if (typeof value === "number" && context?.source !== undefined && context.source !== String(value)) {
+			return sourceJson.rawJSON(context.source);
+		}
+		return value;
+	}) as Notebook;
 	if (!Array.isArray(parsed.cells)) throw new NotebookError({ kind: "notANotebook" });
 	return parsed;
 }
@@ -116,8 +129,13 @@ function newCell(cellType: "code" | "markdown", source: string, id: string | und
  * and its cells stay addressable by position.
  */
 function supportsIds(notebook: Notebook): boolean {
-	const minor = typeof notebook.nbformat_minor === "number" ? notebook.nbformat_minor : 0;
-	const major = typeof notebook.nbformat === "number" ? notebook.nbformat : 4;
+	// A format version spelled 5.0 is still the number 5.
+	const version = (value: unknown, fallback: number) => {
+		if (sourceJson.isRawJSON(value)) return Number(value.rawJSON);
+		return typeof value === "number" ? value : fallback;
+	};
+	const minor = version(notebook.nbformat_minor, 0);
+	const major = version(notebook.nbformat, 4);
 	return major > 4 || (major === 4 && minor >= 5);
 }
 
