@@ -19,6 +19,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { sessionResultsDir } from "../../extensions/lib/request/persisted-output.ts";
 import { type Tool, validateToolArguments } from "@earendil-works/pi-ai";
 import * as mcpClient from "../../extensions/tools/mcp/client.ts";
+import * as oauthFlow from "../../extensions/tools/mcp/oauth/flow.ts";
 import mcpExtension from "../../extensions/tools/mcp/index.ts";
 import { noMcpServersMessage } from "../../extensions/tools/mcp/config.ts";
 import { MCP_TOOLS_CHANNEL } from "../../extensions/lib/plugins/mcp-share.ts";
@@ -743,8 +744,8 @@ describe("mcp wiring", () => {
 		await panelDone;
 	});
 
-	/** Open /mcp with a UI whose select answers `answer`, and run the first entry's primary action. */
-	const reconnectFirst = async (answer: string | undefined) => {
+	/** Open the first server's detail view, then select its primary action or a numbered action. */
+	const runPanelAction = async (answer?: string, key = "\r") => {
 		let component: { handleInput: (data: string) => void; render: (w: number) => string[] } | undefined;
 		const selects: string[] = [];
 		const ctx = createFakeCtx({
@@ -769,16 +770,50 @@ describe("mcp wiring", () => {
 		const panelDone = fake.commands.get("mcp")!.handler("", ctx);
 		await vi.waitFor(() => expect(component).toBeDefined());
 		component!.handleInput("\r"); // detail view of the only entry
-		component!.handleInput("\r"); // its primary action
+		component!.handleInput(key);
 		return { component: component!, selects, close: async () => { component!.handleInput("\x03"); await panelDone; } };
 	};
+
+	it("cancels an earlier panel's sign-in on Disable and discards a late connection", async () => {
+		let finish!: () => void;
+		const held = new Promise<void>((resolve) => { finish = resolve; });
+		const unauthorized = vi.spyOn(mcpClient, "isUnauthorized").mockReturnValue(true);
+		const login = vi.spyOn(oauthFlow, "authenticate").mockImplementation(async ({ server }) => {
+			await held;
+			return mcpClient.connect(server);
+		});
+		try {
+			writeUserServers({ demo: { type: "http", url: "https://fixture.example.test/mcp" } });
+			state.fixtures.set("demo", { connectError: new Error("sign-in required") });
+			await boot();
+			const first = await runPanelAction();
+			await first.close();
+			expect(login).toHaveBeenCalledOnce();
+			const signal = login.mock.calls[0][0].signal;
+			expect(signal?.aborted).toBe(false);
+
+			state.fixtures.set("demo", { tools: [{ name: "late" }] });
+			const second = await runPanelAction(undefined, "2"); // Disable
+			await second.close();
+			const cancelled = signal?.aborted;
+			finish();
+			expect(cancelled).toBe(true);
+			await vi.waitFor(() => expect(state.closeCalls).toEqual(["demo"]));
+			expect(fake.tools.has("mcp__demo__late")).toBe(false);
+		} finally {
+			finish();
+			await fake.fire("session_shutdown", {}, createFakeCtx({ cwd, hasUI: false }));
+			login.mockRestore();
+			unauthorized.mockRestore();
+		}
+	});
 
 	it("Reconnect never spawns a project server whose variable is unset, and names the variable", async () => {
 		writeProjectServers({ s: { command: "run-it", env: { TOKEN: "$B1_UNSET_TOKEN_VAR" } } });
 		delete process.env.B1_UNSET_TOKEN_VAR;
 		await boot();
 		expect(state.connectCalls).toEqual([]);
-		const panel = await reconnectFirst("Use this MCP server");
+		const panel = await runPanelAction("Use this MCP server");
 		await vi.waitFor(() => expect(panel.component.render(120).join("\n")).toContain("B1_UNSET_TOKEN_VAR set in the environment"));
 		expect(state.connectCalls).toEqual([]);
 		expect(panel.selects).toEqual([]);
@@ -795,7 +830,7 @@ describe("mcp wiring", () => {
 		expect(approvalStorePath().startsWith(home)).toBe(true); // never the real store
 		rmSync(approvalStorePath(), { force: true });
 		resetMcpTrustSessionState();
-		const panel = await reconnectFirst("No");
+		const panel = await runPanelAction("No");
 		await vi.waitFor(() => expect(panel.selects).toHaveLength(1));
 		expect(panel.selects[0]).toContain("New MCP server found in .borrowed-mcp.json: p");
 		await vi.waitFor(() => expect(panel.component.render(120).join("\n")).toContain("was not approved"));
