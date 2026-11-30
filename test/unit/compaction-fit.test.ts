@@ -73,6 +73,27 @@ describe("replayFits (H2)", () => {
 });
 
 describe("fitToBudget", () => {
+	it("retains full tool results once the model's lower output limit fits", () => {
+		const limited = model(128_000, 4096);
+		const result = toolResult(tokensOf(3400) + "\nFINAL=backup-complete");
+		const req = request([user("check the final status"), result]);
+		expect(clampMaxTokensToContext(limited, req, limited.maxTokens)).toBe(limited.maxTokens);
+		const { request: out, cleared } = fitToBudget(limited, req, limited.maxTokens, compactionResultText.clearedResult);
+		expect(cleared).toBe(0);
+		expect(out.messages[1]).toBe(result);
+	});
+
+	it("still makes room for a smaller model's full reply when the request crowds its window", () => {
+		const limited = model(16_384, 4096);
+		const small = toolResult("status");
+		const req = request([user("check both"), toolResult(tokensOf(9500)), small]);
+		expect(clampMaxTokensToContext(limited, req, limited.maxTokens)).toBeLessThan(limited.maxTokens);
+		const { request: out, cleared } = fitToBudget(limited, req, limited.maxTokens, compactionResultText.clearedResult);
+		expect(cleared).toBe(1);
+		expect(clampMaxTokensToContext(limited, out, limited.maxTokens)).toBe(limited.maxTokens);
+		expect(out.messages[2]).toBe(small);
+	});
+
 	it("returns the request untouched when the clamp already leaves room", () => {
 		const req = request([user("hi"), assistant(), toolResult("x".repeat(400))]);
 		const { request: out, cleared } = fitToBudget(model(200_000), req, 32_000, compactionResultText.clearedResult);

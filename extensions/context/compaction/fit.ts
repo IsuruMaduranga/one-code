@@ -68,7 +68,7 @@ export function replayFits(reason: "manual" | "threshold" | "overflow", model: M
 
 /**
  * Clears the largest tool results (oldest first on a tie) until pi's clamp
- * would leave `STANDALONE_SUMMARY_TOKENS` of output room, or none are left to
+ * would leave the requested output room (up to `STANDALONE_SUMMARY_TOKENS`), or none are left to
  * clear (then the provider's verdict decides, and pi's summary serves on
  * failure). Nothing but tool results is touched. Returns a new context with
  * new messages — the inputs are never mutated.
@@ -82,8 +82,9 @@ export function fitToBudget(model: Model<Api>, request: Context, maxTokens: numb
 		.sort((a, b) => b.tokens - a.tokens || a.index - b.index);
 
 	let cleared = 0;
+	const target = Math.min(STANDALONE_SUMMARY_TOKENS, maxTokens);
 	for (const { index } of candidates) {
-		if (clampMaxTokensToContext(model, normalizeContext(fitted), maxTokens) >= STANDALONE_SUMMARY_TOKENS) break;
+		if (clampMaxTokensToContext(model, normalizeContext(fitted), maxTokens) >= target) break;
 		messages[index] = clearToolResult(messages[index], note);
 		cleared++;
 	}
