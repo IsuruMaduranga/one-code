@@ -18,10 +18,14 @@
 
 import { brand } from "../../lib/profile/brand.mjs";
 import { basename, dirname, join, relative, resolve } from "node:path";
+import { readExternalIncludesApproval } from "../../lib/context/external-includes.ts";
 import {
 	AGENTS_DESCRIPTOR,
 	AGENTS_GLOBAL_DESCRIPTOR,
 	ancestorDirs,
+	collectImportedPaths,
+	GLOBAL_SOURCES,
+	importReaders,
 	instructionTargets,
 	LOCAL_DESCRIPTOR,
 	MEMORY_DESCRIPTOR,
@@ -31,7 +35,7 @@ import {
 	PROJECT_DESCRIPTOR,
 } from "../../lib/context/instructions.ts";
 import { forwardSlashes, isRelativeInside, tildify, tryRealpath } from "../../lib/profile/paths.ts";
-import { projectConfigDirName } from "../../lib/profile/sources.ts";
+import { allowedPath, projectConfigDirName } from "../../lib/profile/sources.ts";
 
 export interface MemoryEntry {
 	/** Left-hand label: a friendly role name for known files, else the path. */
@@ -80,10 +84,14 @@ export function buildMemoryEntries(opts: {
 		if (!imports) {
 			// Only read the sections when an existing AGENTS.md might be an import.
 			// A provider can inline an import or load it as an additional section.
-			const { contextFiles, productFiles } = instructions.sections({ cwd, homeProductDir });
-			const paths = [...contextFiles, ...productFiles].flatMap((file) =>
-				discoveredPaths.has(file.path) ? file.imported ?? [] : [file.path, ...(file.imported ?? [])],
-			);
+			const { approved } = readExternalIncludesApproval(cwd, home);
+			const { contextFiles, productFiles } = instructions.sections({ cwd, homeProductDir, includeExternal: approved });
+			const readers = importReaders(cwd, allowedPath(home));
+			const paths = [...contextFiles, ...productFiles].flatMap((file) => {
+				const read = approved || GLOBAL_SOURCES.has(file.descriptor) ? readers.anywhere : readers.inProject;
+				const imported = file.imported ?? [...collectImportedPaths(readers.anywhere(file.path) ?? "", dirname(file.path), { home, read })];
+				return discoveredPaths.has(file.path) ? imported : [file.path, ...imported];
+			});
 			imports = new Set(paths.map((path) => tryRealpath(path) ?? path));
 		}
 		return imports.has(key);
