@@ -109,15 +109,15 @@ function helpExtension(pi: ExtensionAPI) {
 				const paint = { fg: safeThemePaint(theme), bold: safeThemeBold(theme), inverse: safeThemeInverse(theme) };
 				const state = initialHelpState();
 				const rows = () => (tui as { terminal?: { rows?: number } }).terminal?.rows ?? 30;
-				let cache: { width: number; lines: string[] } | undefined;
+				let cache: { width: number; height: number; lines: string[] } | undefined;
 				let lastWidth = 80;
 				return {
 					render: (width: number) => {
 						lastWidth = width;
-						if (cache?.width === width) return cache.lines;
 						const height = boundedDockHeight(rows(), HELP_MAX_HEIGHT);
+						if (cache?.width === width && cache.height === height) return cache.lines;
 						const lines = helpPanelLines(state, data, width, height, paint).map((line) => truncateLine(line, width));
-						cache = { width, lines };
+						cache = { width, height, lines };
 						return lines;
 					},
 					handleInput: (input: string) => {

@@ -56,6 +56,29 @@ describe("/help", () => {
 		expect(none).not.toContain("to clear input");
 	});
 
+	it("resizes the open panel when only the terminal height changes", async () => {
+		const fake = setup();
+		const terminal = { rows: 28 };
+		const ctx = createFakeCtx({
+			mode: "tui",
+			hasUI: true,
+			ui: {
+				custom: (make: (...args: unknown[]) => { render(width: number): string[] }) => {
+					const panel = make({ terminal }, {}, {}, () => {});
+					const tall = panel.render(80);
+					terminal.rows = 12;
+					const short = panel.render(80);
+					expect(short.length).toBeLessThan(tall.length);
+					expect(short.length).toBeLessThanOrEqual(10);
+					expect(short.join("\n")).toContain("Esc to close");
+					terminal.rows = 28;
+					expect(panel.render(80)).toEqual(tall);
+				},
+			},
+		});
+		await fake.commands.get("help")?.handler("", ctx);
+	});
+
 	it("lists the slash menu's own rows in the TUI panel", async () => {
 		const fake = setup();
 		let wrapper: ((current: unknown) => unknown) | undefined;
