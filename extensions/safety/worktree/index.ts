@@ -119,6 +119,15 @@ function isWorktreeState(value: unknown): value is WorktreeState {
 	return typeof s?.path === "string" && typeof s.originalCwd === "string" && typeof s.sharedRoot === "string" && typeof s.createdByUs === "boolean";
 }
 
+function canonicalPath(path: string): string {
+	return comparablePath(tryRealpath(path) ?? path);
+}
+
+/** A fork into another directory does not inherit the original directory's worktree. */
+function worktreeEnteredFrom(state: WorktreeState | null | undefined, cwd: string): WorktreeState | undefined {
+	return typeof state?.originalCwd === "string" && canonicalPath(state.originalCwd) === canonicalPath(cwd) ? state : undefined;
+}
+
 function worktreeExtension(pi: ExtensionAPI) {
 	const text = requireText("worktree");
 	const block = (refusal: WorktreeGuardRefusal) => ({ block: true, reason: worktreeGuardText.refusal(refusal) });
@@ -148,21 +157,18 @@ function worktreeExtension(pi: ExtensionAPI) {
 	 * follows them instead (they come after the carry).
 	 */
 	const carriedState = (ctx: ExtensionContext, reason: string | undefined): WorktreeState | undefined => {
-		// A recorded carry holds only in the directory it was entered from, as
-		// the live one does: a branch forked into another project, or continued
-		// after its directory went away, starts outside the worktree.
-		const enteredHere = (s: WorktreeState) => comparablePath(tryRealpath(s.originalCwd) ?? s.originalCwd) === comparablePath(tryRealpath(ctx.cwd) ?? ctx.cwd);
 		const recorded = readState(ctx, CARRIED_STATE);
-		if (isWorktreeState(recorded)) return enteredHere(recorded) ? recorded : undefined;
-		const live = liveWorktree().state;
-		if (reason !== "new" || !live || !existsSync(live.path) || !enteredHere(live)) return undefined;
+		if (isWorktreeState(recorded)) return worktreeEnteredFrom(recorded, ctx.cwd);
+		if (reason !== "new") return undefined;
+		const live = worktreeEnteredFrom(liveWorktree().state, ctx.cwd);
+		if (!live || !existsSync(live.path)) return undefined;
 		recordState(pi, CARRIED_STATE, live);
 		return live;
 	};
 
 	const reconstructState = (ctx: ExtensionContext, reason?: string) => {
 		const details = restoreLatestDetails<WorktreeDetails>(ctx.sessionManager.getBranch(), WORKTREE_TOOLS, (d) => d?.worktreeState !== undefined);
-		let restored = details ? (details.worktreeState ?? undefined) : carriedState(ctx, reason);
+		let restored = details ? worktreeEnteredFrom(details.worktreeState, ctx.cwd) : carriedState(ctx, reason);
 		if (restored && !existsSync(restored.path)) {
 			// Nothing in the tool details records that the session left, so every
 			// later restore finds the same stale state; tell the branch once, and
@@ -259,8 +265,8 @@ function worktreeExtension(pi: ExtensionAPI) {
 				const known = await listWorktreePaths(ctx.cwd);
 				// git lists `C:/…` on Windows, while the model passes the `C:\…` we showed it.
 				const requested = absoluteFrom(ctx.cwd, params.path);
-				const wanted = comparablePath(tryRealpath(requested) ?? requested);
-				const listed = known.find((p) => comparablePath(tryRealpath(p) ?? p) === wanted);
+				const wanted = canonicalPath(requested);
+				const listed = known.find((p) => canonicalPath(p) === wanted);
 				const target = listed === undefined ? undefined : resolve(listed);
 				if (!target) return fail({ kind: "notListed", path: params.path, known });
 				if (!existsSync(target)) return fail({ kind: "listedMissing", path: target });

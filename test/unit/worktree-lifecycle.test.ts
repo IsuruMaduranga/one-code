@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { WORKTREE_CHANNEL, type WorktreeLocation } from "../../extensions/lib/agents/worktree-channel.ts";
 import { resetProcessStateForTest } from "../../extensions/lib/profile/process-state.ts";
 import { projectConfigDir } from "../../extensions/lib/profile/sources.ts";
+import { REMINDER_CHANNEL, type ReminderPayload } from "../../extensions/lib/request/reminders.ts";
 import worktreeExtension from "../../extensions/safety/worktree/index.ts";
 import { createFakeCtx, createFakePi, type FakePi } from "./helpers/fake-pi.ts";
 import { initTestRepo } from "./helpers/git-repo.ts";
@@ -212,15 +213,35 @@ describe("worktree lifecycle safety", () => {
 		expect(location?.path).toBe(path);
 	});
 
-	it("restores worktree rewriting from the persisted enter result on resume", async () => {
+	it.each([
+		{ reason: "resume", project: "original", worktree: "present" },
+		{ reason: "fork", project: "original", worktree: "present" },
+		{ reason: "fork", project: "other", worktree: "present" },
+		{ reason: "fork", project: "other", worktree: "missing" },
+	])("scopes a saved $worktree worktree to its original directory on $reason in the $project project", async ({ reason, project, worktree }) => {
 		const entered = await enter({ name: "feature" });
 		const path = location!.path;
+		if (worktree === "missing") rmSync(path, { recursive: true });
+		const sameProject = project === "original";
+		const cwd = sameProject ? repo : join(root, "other-project");
+		if (!sameProject) mkdirSync(cwd);
+		const branch = [{ type: "message", message: { role: "toolResult", toolName: "enter_worktree", toolCallId: "enter", details: entered.details } }];
+		const context = createFakeCtx({ cwd, sessionManager: { getBranch: () => branch } });
 		const resumed = createFakePi();
+		const reminders: ReminderPayload[] = [];
+		resumed.events.on(REMINDER_CHANNEL, (data) => reminders.push(data as ReminderPayload));
 		worktreeExtension(resumed.pi as never);
-		await resumed.fire("session_start", { reason: "resume" }, createFakeCtx({ cwd: repo, sessionManager: { getBranch: () => [{ type: "message", message: { role: "toolResult", toolName: "enter_worktree", toolCallId: "enter", details: entered.details } }] } }));
+		await resumed.fire("session_start", { reason }, context);
 		const input = { path: "a.txt" };
-		await resumed.fire("tool_call", { toolName: "read", toolCallId: "r", input }, ctx());
-		expect(input.path).toBe(join(path, "a.txt"));
+		await resumed.fire("tool_call", { toolName: "read", toolCallId: "r", input }, context);
+		const guard = await resumed.fireOne<{ block: boolean }>("tool_call", { toolName: "bash", toolCallId: "g", input: { command: "git stash" } }, context);
+		expect.soft(input.path).toBe(sameProject ? join(path, "a.txt") : "a.txt");
+		expect.soft(guard?.block).toBe(sameProject ? true : undefined);
+		const expectedReminder = sameProject
+			? { key: "cc-worktree-session", placement: "sticky-append", text: worktreeResultText.reminder({ path, branch: "feature", originalCwd: repo }) }
+			: { key: "cc-worktree-session", remove: true };
+		expect(reminders).toEqual([expect.objectContaining(expectedReminder)]);
+		expect(resumed.appendedEntries).toHaveLength(0);
 	});
 
 	describe("/clear and /new keep an entered worktree, as Claude Code does (R3-M23)", () => {
