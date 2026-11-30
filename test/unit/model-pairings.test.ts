@@ -3,9 +3,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { afterEach, describe, expect, it } from "vitest";
+import { classifierCandidates } from "../../extensions/lib/models/classifier-model.ts";
 import { bundledSources, setCatalogSourcesForTest } from "../../extensions/lib/models/model-catalog-data.ts";
 import { currentCatalog } from "../../extensions/lib/models/model-catalog.ts";
 import { PAIRING_BARS, PAIRING_TABLE, PAIRINGS_AS_OF, pairedModel } from "../../extensions/lib/models/model-pairings.ts";
+import { setModelTierOverridesForTest } from "../../extensions/lib/models/model-tier.ts";
+import { resolveSubagentModel } from "../../extensions/lib/models/subagent-model.ts";
 import { catalogSources, type FixtureModel, pinCatalog } from "./catalog-fixture.ts";
 
 const model = (provider: string, id: string, input: number, extra: Partial<Model<Api>> = {}) =>
@@ -42,6 +45,17 @@ describe("pairedModel", () => {
 		expect(pairedModel("classifier", [opus, sonnet, haiku], haiku)).toEqual({ kind: "session" });
 		const k31 = model("moonshotai", "kimi-k3.1-pro", 2);
 		expect(pairedModel("subagent", [k31, model("moonshotai", "kimi-k2.7-code", 0.95)], k31)).toEqual({ kind: "session" });
+	});
+
+	it("leaves both roles to the cost algorithm when the user assigns the alternate to the tiny tier", () => {
+		pinCatalog(ANTHROPIC);
+		setModelTierOverridesForTest({ "anthropic/claude-sonnet-5-5": "tiny" });
+		const pool = [opus, sonnet, haiku];
+		expect(pairedModel("subagent", pool, sonnet)).toEqual({ kind: "session" });
+		expect([pairedModel("subagent", pool, opus), pairedModel("classifier", pool, opus)]).toEqual([undefined, undefined]);
+		const input = { available: pool, sessionModel: opus };
+		expect(resolveSubagentModel(input)).toMatchObject({ source: "session", model: opus });
+		expect(classifierCandidates(input).candidates).toEqual([{ source: "session", model: opus }]);
 	});
 
 	it("leaves a session model the table does not name to the cost algorithm", () => {
