@@ -112,12 +112,15 @@ const sessionModel = dumped.find(hasTools)?.model;
 const isSession = (p) => hasTools(p) && p.model === sessionModel;
 const requests = dumped.filter(isSession);
 const skipped = dumped.length - requests.length;
-const responses = lines(positional[1])
-	.filter((e) => e.type === "message_end" && e.message?.role === "assistant" && e.message.usage)
+const events = lines(positional[1]);
+const assistantMessages = events
+	.filter((e) => e.type === "message_end" && e.message?.role === "assistant")
 	.map((e) => e.message);
+const responses = assistantMessages.filter((message) => message.usage);
 const usages = responses.map((m) => m.usage);
+const unanswered = (message) => message.stopReason === "error" || message.stopReason === "aborted";
 /** Whether request i's response errored; only knowable when every request has a response. */
-const isErrored = (i) => responses.length === requests.length && responses[i].stopReason === "error";
+const isErrored = (i) => responses.length === requests.length && unanswered(responses[i]);
 
 /**
  * A provider caches implicitly when no request of the run reports a write.
@@ -128,18 +131,8 @@ const implicitCache = usages.every((u) => (u.cacheWrite ?? 0) === 0);
 /** The serving host of each reply on OpenRouter (cache-hosts.mjs); undefined elsewhere. */
 const hosts = await lookupHosts(responses.map((m) => m.responseId));
 const hostOf = (i) => hosts.get(responses[i]?.responseId);
-/**
- * The last request before `i` that got an answer. An errored request reports
- * no usage and pi-ai retries it, so its retry is held to the request before it.
- */
-const answeredBefore = (i) => {
-	let j = i - 1;
-	while (j > 0 && isErrored(j)) j--;
-	return j;
-};
 /** The cached tokens request `i` must read, from what the last answered request before it sent, allowing the block of the host that served request `i`. */
-const readFloor = (i) => {
-	const prev = usages[answeredBefore(i)];
+const readFloor = (i, prev) => {
 	const block = allowance(hostOf(i), usages[i].cacheRead ?? 0);
 	return implicitCache ? (prev.input ?? 0) + (prev.cacheRead ?? 0) - block - slack : (prev.cacheRead ?? 0) + (prev.cacheWrite ?? 0) - slack;
 };
@@ -148,6 +141,8 @@ const failures = [];
 const warnings = [];
 
 if (requests.length < 2) failures.push(`only ${requests.length} request(s) dumped; a prefix check needs at least two`);
+const lastReply = assistantMessages.at(-1);
+if (lastReply && unanswered(lastReply)) failures.push(`last assistant reply ended with ${lastReply.stopReason}`);
 
 /** The value with every `cache_control` marker removed — breakpoints move, bytes must not. */
 const withoutCacheControl = (value) => {
@@ -242,7 +237,7 @@ const carriesResult = (p, callId) =>
 			item?.tool_call_id === callId ||
 			(Array.isArray(item?.content) && item.content.some((block) => block?.type === "tool_result" && block.tool_use_id === callId)),
 	);
-const toolLoads = lines(positional[1])
+const toolLoads = events
 	.filter((e) => e.type === "tool_execution_end" && e.toolName === "tool_search" && Array.isArray(e.result?.details?.added))
 	.map((e) => ({ callId: wireCallId(e.toolCallId), added: e.result.details.added }));
 for (const load of toolLoads) {
@@ -280,17 +275,28 @@ if (usages.length !== requests.length) {
 }
 
 console.log("request  input  cacheRead  cacheWrite  expected>=");
+let lastAnswered;
+let answeredCount = 0;
 for (let i = 0; i < usages.length; i++) {
 	const u = usages[i];
-	const need = i > 0 && !isErrored(i) ? readFloor(i) : undefined;
-	const expected = need !== undefined ? String(need) : isErrored(i) ? "errored" : "-";
+	const unfinished = unanswered(responses[i]);
+	const need = !unfinished && lastAnswered !== undefined ? readFloor(i, usages[lastAnswered]) : undefined;
+	const expected = need !== undefined ? String(need) : unfinished ? "errored" : "-";
 	console.log(
 		`${String(i + 1).padStart(7)}  ${String(u.input ?? 0).padStart(5)}  ${String(u.cacheRead ?? 0).padStart(9)}  ${String(u.cacheWrite ?? 0).padStart(10)}  ${expected.padStart(10)}${hostNote(hostOf(i))}`,
 	);
-	if (need !== undefined && (u.cacheRead ?? 0) < need) {
-		failures.push(`request ${i + 1} read ${u.cacheRead ?? 0} cached tokens; it should have read at least ${need} of what request ${answeredBefore(i) + 1} sent (miss of ${need - (u.cacheRead ?? 0)} tokens)${hostNote(hostOf(i))}`);
+	if (unfinished) continue;
+	const counts = [u.input, u.cacheRead, u.cacheWrite];
+	if (!counts.every((n) => Number.isFinite(n) && n >= 0) || counts.every((n) => n === 0)) {
+		failures.push(`assistant reply ${i + 1} has no usable prompt token counts`);
 	}
+	if (need !== undefined && (u.cacheRead ?? 0) < need) {
+		failures.push(`request ${i + 1} read ${u.cacheRead ?? 0} cached tokens; it should have read at least ${need} of what request ${lastAnswered + 1} sent (miss of ${need - (u.cacheRead ?? 0)} tokens)${hostNote(hostOf(i))}`);
+	}
+	lastAnswered = i;
+	answeredCount++;
 }
+if (answeredCount < 2) failures.push(`only ${answeredCount} answered assistant usage row(s); a cache-read comparison needs at least two`);
 
 if (lateTool !== undefined) {
 	const entryIn = (p) => (p.tools ?? []).find((t) => t?.name === lateTool);

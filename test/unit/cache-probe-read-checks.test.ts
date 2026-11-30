@@ -48,6 +48,38 @@ describe("cache-probe session read check with errored requests", () => {
 		expect(result.status).toBe(0);
 	});
 
+	it.each([
+		{ events: [], count: 0 },
+		{ events: [answered(18753, 0)], count: 1 },
+		{ events: [errored, answered(18753, 0)], count: 1 },
+	])("fails when the event stream has only $count answered usage rows", ({ events, count }) => {
+		const result = probe(events);
+		expect(result.status).toBe(1);
+		expect(result.out).toContain(`only ${count} answered assistant usage row(s)`);
+	});
+
+	it("rejects unusable token counts even when both replies have usage objects", () => {
+		const missingCounts = { type: "message_end", message: { role: "assistant", stopReason: "stop", usage: {} } };
+		const result = probe([missingCounts, answered(0, 0)]);
+		expect(result.status).toBe(1);
+		expect(result.out).toContain("assistant reply 1 has no usable prompt token counts");
+		expect(result.out).toContain("assistant reply 2 has no usable prompt token counts");
+	});
+
+	it("still measures two answered replies when an SDK retry adds a wire request", () => {
+		const result = probe([answered(18753, 0), answered(242, 18688)]);
+		expect(result.status).toBe(0);
+		expect(result.out).toContain("5 requests dumped but 2 assistant usages seen");
+	});
+
+	it.each(["aborted", "error"])("fails when the last reply is %s after a measured cache hit", (stopReason) => {
+		const usage = stopReason === "aborted" ? errored.message.usage : undefined;
+		const terminal = { type: "message_end", message: { role: "assistant", stopReason, usage } };
+		const result = probe([answered(18753, 0), answered(242, 18688), terminal]);
+		expect(result.status).toBe(1);
+		expect(result.out).toContain(`last assistant reply ended with ${stopReason}`);
+	});
+
 	it("fails a retry that misses, naming the answered request it should have read", () => {
 		const result = probe([answered(18753, 0), errored, answered(18930, 0), errored, answered(162, 18816)]);
 		expect(result.out).toContain("request 3 read 0 cached tokens");
