@@ -133,6 +133,14 @@ describe("checkDependencies and the lsp feature", () => {
 		});
 	});
 
+	it("recommends installing only the missing executable when the compiler is already available", () => {
+		writeFileSync(join(cwd, "main.ts"), "");
+		installTypeScript(cwd);
+		const result = report();
+		expect(result.findings.find((issue) => issue.text.includes(command))?.fix).toBe("Install it with: npm install -g typescript-language-server");
+		expect(tsRow(result).text).not.toContain("npm install -D");
+	});
+
 	it("marks the scan partial at its depth limit without inspecting excluded directories", () => {
 		for (const excluded of ["node_modules", ".git"]) {
 			mkdirSync(join(cwd, excluded));
