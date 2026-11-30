@@ -5,8 +5,11 @@
  * instructions their text gives the model. A report still shows as text.
  */
 import { describe, expect, it } from "vitest";
+import subagentsExtension from "../../extensions/agents/subagents/index.ts";
 import { agentResultDisplay, sendMessageResultDisplay } from "../../extensions/agents/subagents/result-display.ts";
-import { withResultDisplay } from "../../extensions/lib/ui/tui-render.ts";
+import { handBackFlagBlock, handBackWarning } from "../../extensions/lib/notify/notifications.ts";
+import { toolRenderers, withResultDisplay } from "../../extensions/lib/ui/tui-render.ts";
+import { createFakePi } from "./helpers/fake-pi.ts";
 import { plainTheme } from "./helpers/plain-theme.ts";
 
 const plain = plainTheme;
@@ -14,6 +17,29 @@ const lines = ["⏳ explore-1 (task b90a3848) running in background — output f
 const launch = { background: true, agentRuns: [{ name: "explore-1" }], lines };
 
 describe("agentResultDisplay", () => {
+	it.each([
+		{ tool: "Agent", isError: false },
+		{ tool: "Agent", isError: true },
+		{ tool: "SendMessage", isError: false },
+		{ tool: "SendMessage", isError: true },
+	])("shows the stored review warning only above the expanded $tool report (failed $isError)", ({ tool, isError }) => {
+		const fake = createFakePi();
+		subagentsExtension(fake.pi as never);
+		const render = fake.tools.get(tool)!.renderResult as ReturnType<typeof toolRenderers>["renderResult"];
+		const warning = handBackWarning({ kind: "unavailable", reason: "The provider declined the review." });
+		const result = { content: [
+			{ type: "text", text: handBackFlagBlock(warning) },
+			{ type: "text", text: "The child report." },
+			{ type: "text", text: "<system-reminder>Internal reminder.</system-reminder>" },
+		] };
+		const stored = JSON.stringify(result);
+		const row = (expanded: boolean) => render(result, { expanded, isPartial: false }, plain, { isError }).render(500);
+		const heading = tool === "SendMessage" ? ["● Send Message"] : [];
+		expect(row(false)).toEqual([...heading, "  ⎿  The child report."]);
+		expect(row(true)).toEqual([...heading, `  ⎿  ${warning}`, "     The child report."]);
+		expect(JSON.stringify(result)).toBe(stored);
+	});
+
 	it("shows a background launch as Claude Code's one line, with the launch lines and the prompt when expanded", () => {
 		expect(agentResultDisplay(launch, { expanded: false, prompt: "Trace the check", expandHint: "ctrl+o to expand" })).toBe("Backgrounded agent (↓ to manage · ctrl+o to expand)");
 		// The launch lines alone are worth expanding for; with nothing to expand there is no hint.
