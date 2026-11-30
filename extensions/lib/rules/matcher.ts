@@ -20,7 +20,7 @@ import { isSensitivePath } from "../shell/sensitive.ts";
 import { isPreapprovedUrl } from "./preapproved-hosts.ts";
 import { isProtectedPath, isWritingTool } from "./protected-paths.ts";
 import { normalizeToolPath } from "./tool-path.ts";
-import { powershellTreeContainedEdits, powershellTreeNamesWrite, powershellTreeUnlistedOnly } from "../shell/powershell-tree.ts";
+import { powershellTreeContainedEdits, powershellTreeNamesWrite, powershellTreeRedirectsToFile, powershellTreeUnlistedOnly } from "../shell/powershell-tree.ts";
 import type { PowerShellParse } from "../shell/powershell-parser.ts";
 import {
 	canonicalCommandName,
@@ -1921,7 +1921,13 @@ export function decide(params: DecideInput): Decision {
 				? findBashAllowRule(usableAllow, subject, tool, { readOnly: readOnlyShell, readsNoFile: readsNoFileShell })
 				: undefined
 			: usableAllow.find((r) => ruleMatches(r, toolName, subject, cwd));
-	if (allowRule) {
+	// A PowerShell allow rule never covers a redirection into a file: the line
+	// goes on to the checks below (the contained-edit check, the prompt, the
+	// classifier), which judge where it writes. Without PowerShell's parse any
+	// `>` counts as one.
+	const powershellRedirect =
+		subjectKind(tool) === "command" && subject !== undefined && normalizeToolName(tool) === "powershell" && (params.powershellParse ? powershellTreeRedirectsToFile(params.powershellParse) : subject.includes(">"));
+	if (allowRule && !powershellRedirect) {
 		// Claude Code's path constraints, checked before any allow rule: a rule
 		// for the command never covers a redirect outside the working space
 		// (`Bash(echo:*)` and `echo … >> ~/.zshrc`), or onto a protected path.

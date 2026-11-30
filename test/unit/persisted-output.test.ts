@@ -65,4 +65,19 @@ describe("persistIfLarge", () => {
 		expect(out).toBe(block(words.persisted({ size: "10 bytes", file: join(dir, "tool-results", "small.txt") }), "abc", 0));
 		expect(readFileSync(join(dir, "tool-results", "small.txt"), "utf-8")).toBe(text);
 	});
+
+	it.each([[2, "é"], [5, "é"], [6, "é😀"]] as const)("fits whole UTF-8 characters in a %i-byte preview", (previewBytes, preview) => {
+		const text = "é😀xyz";
+		const file = join(dir, "tool-results", "unicode.txt");
+		const out = persistIfLarge(text, { dir, id: "unicode", maxBytes: 5, previewBytes });
+		expect(out).toBe(block(words.persisted({ size: "9 bytes", file }), preview, 0));
+		expect(readFileSync(file, "utf8")).toBe(text);
+	});
+
+	it.each([-1, NaN])("still saves the full result with an invalid preview budget of %s", (previewBytes) => {
+		const file = join(dir, "tool-results", "invalid.txt");
+		const out = persistIfLarge("result", { dir, id: "invalid", maxBytes: 1, previewBytes });
+		expect(out).toBe(block(words.persisted({ size: "6 bytes", file }), "", 0));
+		expect(readFileSync(file, "utf8")).toBe("result");
+	});
 });

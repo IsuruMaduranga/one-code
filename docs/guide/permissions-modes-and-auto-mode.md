@@ -289,15 +289,18 @@ The scopes aren't equal:
   off approvals for whoever clones it.
 - A `defaultMode` in `~/.onecode/settings.json` has no effect.
 
-The `--permission-mode` flag takes precedence over every configured default.
+At startup, a mode flag overrides the branch's saved mode. If neither
+supplies a mode, One Code uses the configured default.
 
 To make bypass mode impossible from any source, set
 `permissions.disableBypassPermissionsMode` to `"disable"` in any scope. One
 Code then refuses bypass whether it was requested by flag or by settings.
 
-The mode you choose during a session persists across `/clear`. A session
-you resume later starts in the configured default, not in the mode it was
-in when it ended.
+`/clear` carries your current mode into the new session. In a running
+session, `/resume`, `/fork`, and `/reload` use the branch's saved mode
+before the original launch flags. Even if the branch records
+`bypassPermissions`, bypass requires a flag or a user or managed default
+that enables it.
 
 ## The approval prompt
 

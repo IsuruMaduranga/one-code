@@ -8,7 +8,7 @@ import {
 	truncateLine,
 	wrapPlainText,
 } from "../../extensions/lib/ui/tui-render.ts";
-import { graphemeWidth, sliceColumns, tailColumns, visibleWidth } from "../../extensions/lib/ui/text-width.ts";
+import { graphemeWidth, hardWrapColumns, sliceColumns, tailColumns, visibleWidth } from "../../extensions/lib/ui/text-width.ts";
 import { resolvePiTuiEntry } from "../../extensions/lib/ui/prose.ts";
 
 // pi-tui's own column measure — the authority a rendered line is validated
@@ -114,6 +114,18 @@ describe("sliceColumns keeps graphemes whole", () => {
 		const r = sliceColumns("a漢b", 2); // 'a'(1) + '漢'(2) = 3 > 2, so only 'a'
 		expect(r.text).toBe("a");
 		expect(r.width).toBe(1);
+	});
+});
+
+describe("hardWrapColumns at the end of an ASCII row", () => {
+	it("keeps combining marks and zero-width escapes with the last character", () => {
+		for (const suffix of ["\u0301", "\x1b[0m"]) {
+			expect(hardWrapColumns(`abc${suffix}def`, 3)).toEqual([`abc${suffix}`, "def"]);
+		}
+	});
+
+	it("moves a keycap emoji to the next row when its leading digit alone would fit", () => {
+		expect(hardWrapColumns("ab1️⃣z", 3)).toEqual(["ab", "1️⃣z"]);
 	});
 });
 

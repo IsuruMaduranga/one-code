@@ -19,6 +19,7 @@ export interface NotebookCell {
 	id?: string;
 	source: string | string[];
 	metadata?: Record<string, unknown>;
+	attachments?: Record<string, unknown>;
 	outputs?: unknown[];
 	execution_count?: number | null;
 }
@@ -181,6 +182,8 @@ export function applyEdit(notebook: Notebook, request: EditRequest, makeId: () =
 		source: toSourceLines(request.newSource),
 	};
 	if (cellType === "code") {
+		// Only Markdown and raw cells support attachments.
+		if (existing.cell_type !== "code") delete replacement.attachments;
 		replacement.outputs = [];
 		replacement.execution_count = null;
 	} else {

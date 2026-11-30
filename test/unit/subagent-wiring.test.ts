@@ -182,6 +182,25 @@ describe("subagent RPC commands", () => {
 });
 
 describe("subagent shutdown during launch", () => {
+	it("leaves no shutdown timer when there are no agents to stop", async () => {
+		const h = await mount();
+		await h.fake.fire("session_shutdown", {}, h.ctx);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it("clears the shutdown deadline as soon as an idle resident has stopped", async () => {
+		const runtime = fakeResident();
+		const h = await mount();
+		await h.call("Agent", { subagent_type: "general-purpose", task: "Check" });
+		// The task has finished, but the resident stays live for another message.
+		runtime.finish();
+		await vi.advanceTimersByTimeAsync(0);
+		expect([...h.tasks.values()].map((task) => task.status)).toEqual(["completed"]);
+		await h.fake.fire("session_shutdown", {}, h.ctx);
+		expect(runtime.handle.kill).toHaveBeenCalledOnce();
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
 	it.each(["Agent", "SendMessage"])("does not start %s after its runtime finishes building in a dead session", async (tool) => {
 		const runtime = fakeResident();
 		runtime.runner.run.mockReturnValue({

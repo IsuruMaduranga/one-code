@@ -166,11 +166,11 @@ describe("background wiring: monitor batching", () => {
 		expect(batchMessage!.options).toMatchObject({ deliverAs: "steer", triggerTurn: true });
 	});
 
-	it("a monitor's end is withheld when task_output already returned its finished output", async () => {
+	it.each([0, 3])("retains only the extra completion details after task_output reads a monitor with exit code %i", async (code) => {
 		const fake = mount();
 		const ctx = liveSessionCtx();
 		const monitor = fake.tools.get("monitor")!;
-		const start = (await monitor.execute("c1", { command: "echo one; echo two", description: "short" }, undefined, undefined, ctx)) as {
+		const start = (await monitor.execute("c1", { command: `echo one; echo two; exit ${code}`, description: "short" }, undefined, undefined, ctx)) as {
 			details: { taskId: string };
 		};
 		const taskOutput = fake.tools.get("task_output")!;
@@ -179,7 +179,14 @@ describe("background wiring: monitor batching", () => {
 		};
 		expect(result.content[0].text).toContain("two");
 		await new Promise((resolve) => setTimeout(resolve, DEFAULT_COALESCE_MS + 50));
-		expect(fake.sentMessages.filter((m) => m.message.customType === "task-notification")).toHaveLength(0);
+		const notifications = fake.sentMessages.filter((m) => m.message.customType === "task-notification");
+		if (code === 0) {
+			expect(notifications).toHaveLength(0);
+		} else {
+			expect(notifications).toHaveLength(1);
+			const text = (notifications[0].message.content as Array<{ text: string }>)[0].text;
+			expect(text).toContain(summaryTag(monitorEndedSummary("short", "failed", true, `exit code ${code}`)));
+		}
 	});
 
 	it("task_stop ends a still-running monitor; task_output then reports it stopped", async () => {
@@ -785,24 +792,26 @@ describe("background wiring: monitor lifecycle (LIFECYCLE-REVIEW-2026-09-06)", (
 		expect(silent).not.toContain(words.tasks.noOutputYet);
 	});
 
-	it("a monitor's deadline ends it with Claude Code 2.1.327's expiry line in its last batch, and no stopped notice", async () => {
+	it.each([0, MONITOR_BATCH_MAX_LINES + 10])("the monitor keeps its expiry notice with %i pending events, and sends no stopped notice", async (events) => {
 		const fake = mount();
 		const ctx = liveSessionCtx();
+		if (events > 0) await fake.fire("agent_start", {}, ctx);
 		const start = (await fake.tools.get("monitor")!.execute(
 			"c1",
-			{ command: "echo one; sleep 30", description: "slow", timeout_ms: 1000 },
+			{ command: `for ((i=0; i<${events}; i++)); do echo event; done; sleep 30`, description: "slow", timeout_ms: 1000 },
 			undefined,
 			undefined,
 			ctx,
 		)) as { details: { taskId: string } };
-		for (let waited = 0; fake.sentMessages.length === 0 && waited < 5000; waited += 50) {
-			await new Promise((resolve) => setTimeout(resolve, 50));
+		if (events > 0) {
+			// A profile can read the finished output while the expiry is still queued.
+			await fake.tools.get("task_output")!.execute("c2", { task_id: start.details.taskId, block: true, timeout: 5000 }, undefined, undefined, ctx);
 		}
-		await new Promise((resolve) => setTimeout(resolve, DEFAULT_COALESCE_MS + 300));
+		await vi.waitFor(() => expect(fake.sentMessages).not.toHaveLength(0), { timeout: 3000 });
 		const texts = fake.sentMessages.map((m) => (m.message.content as Array<{ text?: string }>)[0]?.text ?? "");
 		const all = texts.join("\n");
 		expect(all).toContain(`<task-id>${start.details.taskId}</task-id>`);
-		expect(all).toContain(escapeTaskText(words.monitor.expired({ duration: "1s", events: 1 })));
+		expect(all).toContain(escapeTaskText(words.monitor.expired({ duration: "1s", events })));
 		expect(all).not.toContain(summaryTag(monitorEndedSummary("slow", "killed", true)));
 		expect(all).not.toContain("<status>");
 	});

@@ -93,27 +93,35 @@ node "$WORKER_SMOKE"
 # needs no session and no credentials, so a throwaway HOME is enough.
 echo "smoke: running onecode doctor (exercises the CLI jiti loader path)"
 DOUT="$S/doctor.txt"
-set +e
-env -i HOME="$S/home" PATH="$PATH" TERM=xterm-256color "$BIN" doctor >"$DOUT" 2>&1
-set -e
-if grep -qE "could not run the diagnostics|Cannot find module" "$DOUT"; then
-	echo "--- onecode doctor output ---"; cat "$DOUT"; echo "-----------------------------"
-	echo "FAIL: onecode doctor crashed under the app's library loader (H1 regression)."
-	exit 1
-fi
-echo "PASS: onecode doctor ran under the bundled app."
+# Observe the registry lookup without contacting the registry.
+echo 'globalThis.fetch = async () => { throw new Error("smoke intercepted the lookup"); };' >"$S/doctor-fetch.mjs"
+check_doctor() {
+	local offline="$1" expected="$2" status=0
+	shift 2
+	env -i HOME="$S/home" PATH="$PATH" TERM=xterm-256color PI_OFFLINE="$offline" \
+		node --import "$S/doctor-fetch.mjs" "$BIN" doctor "$@" >"$DOUT" 2>&1 || status=$?
+	if [ "$status" -gt 1 ] || ! grep -Fq "$expected" "$DOUT"; then
+		cat "$DOUT"
+		echo "FAIL: expected '$expected' from doctor $* with PI_OFFLINE=$offline (exit $status)."
+		exit 1
+	fi
+}
+check_doctor 0 "check skipped (offline)" --offline
+check_doctor 1 "check skipped (offline)"
+check_doctor 0 "smoke intercepted the lookup" -- --offline
+echo "PASS: onecode doctor ran and honored the offline flag and environment."
 
 # Scratch git project as cwd, and a throwaway HOME so nothing touches real state.
 mkdir -p "$S/proj"
-(cd "$S/proj" && git init -q && printf '# Smoke project\n' > CLAUDE.md && git add . && git -c user.name=smoke -c user.email=smoke@example.invalid commit -qm init)
+(cd "$S/proj" && git init -q && printf '# Smoke project\n' > CLAUDE.md && git add . && git -c user.name=smoke -c user.email=smoke@example.invalid commit --no-gpg-sign -qm init)
 
 # stdin is /dev/null so the run never waits on input inherited from the caller's
 # shell (an agent shell keeps stdin open, and this step hung on it).
 echo "smoke: launching onecode -p (no credentials expected)"
 OUT="$S/out.txt"
 set +e
-env -i HOME="$S/home" PATH="$PATH" TERM=xterm-256color \
-  "$BIN" -p "Reply with the single word ok" </dev/null >"$OUT" 2>&1
+(cd "$S/proj" && env -i HOME="$S/home" PATH="$PATH" TERM=xterm-256color \
+  "$BIN" -p "Reply with the single word ok") </dev/null >"$OUT" 2>&1
 STATUS=$?
 set -e
 

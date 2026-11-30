@@ -270,25 +270,21 @@ async function ask({ options, flags, seconds, clock, fail, register, pause, keep
 		/** When this command first saw the question gone from the session's inbox. */
 		let takenAt: number | undefined;
 		for (;;) {
+			const waiting = isWaiting(dir, recipient.id, message.id);
+			const target = readRecord(dir, recipient.id);
+			const live = target && isLive(target, clock);
+			// The peer publishes its answer before it closes the question or quits.
+			// Read our inbox after observing its state so a final reply wins.
 			const reply = answer();
 			if (reply) {
 				write(`${reply.text}\n`);
 				return EXIT.ok;
 			}
-			const waiting = isWaiting(dir, recipient.id, message.id);
-			const target = readRecord(dir, recipient.id);
-			if (!target || !isLive(target, clock)) return fail(cliText.gone(recipient.name, waiting && withdrawMessage(dir, recipient.id, message.id)), EXIT.gone);
+			if (!live) return fail(cliText.gone(recipient.name, waiting && withdrawMessage(dir, recipient.id, message.id)), EXIT.gone);
 			if (waiting && target.holding && withdrawMessage(dir, recipient.id, message.id)) return fail(cliText.holding(recipient.name), EXIT.holding);
 			if (!waiting) {
 				takenAt ??= clock.now();
-				if (noAnswerComing(target, replyId, takenAt)) {
-					const late = answer();
-					if (late) {
-						write(`${late.text}\n`);
-						return EXIT.ok;
-					}
-					return fail(cliText.noAnswer(recipient.name), EXIT.noAnswer);
-				}
+				if (noAnswerComing(target, replyId, takenAt)) return fail(cliText.noAnswer(recipient.name), EXIT.noAnswer);
 			}
 			if (clock.now() >= deadline) return fail(cliText.timedOut(recipient.name, seconds, !waiting || !withdrawMessage(dir, recipient.id, message.id), command), EXIT.timedOut);
 			if (!(await pause())) return fail(cliText.stopped(withdrawMessage(dir, recipient.id, message.id)), EXIT.stopped);

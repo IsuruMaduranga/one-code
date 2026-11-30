@@ -211,9 +211,12 @@ A persistent default goes in a Claude Code settings file, not in
 
 ## Language-server diagnostics
 
-One Code runs a language server for each language it detects in the
-project and reports diagnostics to the model after edits. The server must
-be installed and on the `PATH` used to launch One Code.
+One Code reports language-server diagnostics to the model after edits. Install
+the server for your language on the `PATH` you use to launch One Code.
+
+TypeScript, JavaScript, TSX, and JSX share one built-in server per project
+root. Before checking an edit or write, that server refreshes other open
+files whose size or modification time changed on disk.
 
 | Language | Server | Install |
 |---|---|---|

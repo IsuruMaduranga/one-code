@@ -152,10 +152,12 @@ export function persistIfLargeOutcome(text: string, options: PersistOptions): { 
 	const size = Buffer.byteLength(text, "utf-8");
 	if (size <= maxBytes) return { text, saved: true };
 
-	const previewBytes = options.previewBytes ?? PREVIEW_BYTES;
-	// Character slice, not byte slice: close enough to the target size, and it
-	// cannot split a multibyte character.
-	const preview = text.slice(0, previewBytes);
+	const requestedBytes = options.previewBytes ?? PREVIEW_BYTES;
+	const previewBytes = requestedBytes > 0 ? requestedBytes : 0;
+	// Buffer.write stops before a UTF-8 character that would cross the byte limit.
+	const head = Buffer.alloc(Math.min(size, previewBytes));
+	const written = head.write(text);
+	const preview = head.toString("utf8", 0, written);
 
 	const folder = join(options.dir, TOOL_RESULTS);
 	const file = join(folder, `${options.id.replace(/[^A-Za-z0-9._-]/g, "_")}.txt`);

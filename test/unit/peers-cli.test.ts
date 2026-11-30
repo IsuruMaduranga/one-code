@@ -12,7 +12,7 @@ import { EXIT, runPeersCli } from "../../extensions/agents/peers/cli.ts";
 import { PeerSession, RUNAWAY_LIMIT } from "../../extensions/agents/peers/peer-session.ts";
 import { cliText, listRows } from "../../extensions/lib/peers/cli-text.ts";
 import { type PeerMessage, sendPeerMessage, waitingCount } from "../../extensions/lib/peers/mailbox.ts";
-import { livePeers, readRecords } from "../../extensions/lib/peers/registry.ts";
+import { type Clock, livePeers, readRecords } from "../../extensions/lib/peers/registry.ts";
 
 let root: string;
 let dir: string;
@@ -25,7 +25,7 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 const COMMAND = "onecode peers";
 
-async function cli(args: string[], extra: { input?: string; signal?: AbortSignal } = {}) {
+async function cli(args: string[], extra: { input?: string; signal?: AbortSignal; clock?: Clock } = {}) {
 	let out = "";
 	let err = "";
 	const code = await runPeersCli(args, {
@@ -37,6 +37,7 @@ async function cli(args: string[], extra: { input?: string; signal?: AbortSignal
 		writeError: (text) => (err += text),
 		readInput: () => extra.input ?? "",
 		pollMs: 5,
+		clock: extra.clock,
 		...(extra.signal ? { signal: extra.signal } : {}),
 	});
 	return { code, out, err };
@@ -210,6 +211,24 @@ describe("ask", () => {
 		setTimeout(() => a.s.close(true), 30);
 		const asked = await cli(["ask", "alpha-a1", "anyone?"]);
 		expect(asked).toEqual({ code: EXIT.gone, out: "", err: `${cliText.gone("alpha-a1", false)}\n` });
+	});
+
+	it("returns the published answer when the peer replies and quits during the liveness check", async () => {
+		const a = session((message, s) => {
+			s.delivered([message.replyId!]);
+			s.send(message.from, "done");
+			s.close(true);
+		});
+		a.stop();
+		const clock = {
+			now: Date.now,
+			pidAlive: () => {
+				if (!waitingCount(dir, a.s.id)) return true;
+				a.s.tick();
+				return false;
+			},
+		};
+		expect(await cli(["ask", "alpha-a1", "ready?"], { clock })).toEqual({ code: EXIT.ok, out: "done\n", err: "" });
 	});
 
 	it("takes the question back from a session that holds mail for its user", async () => {

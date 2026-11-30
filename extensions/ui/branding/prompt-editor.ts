@@ -188,7 +188,7 @@ export class PromptEditor extends CustomEditor {
 	#searchInput(data: string): boolean {
 		const entries = this.#history.entries;
 		const show = (text: string) => {
-			if (text !== this.getText()) this.setText(text);
+			if (text !== this.getExpandedText()) this.setText(text);
 			this.tui.requestRender();
 			return true;
 		};
@@ -196,7 +196,8 @@ export class PromptEditor extends CustomEditor {
 		if (this.#keys.matches(data, "app.clear")) return show(this.#search.cancel());
 		if (this.#keys.matches(data, "app.interrupt") || this.#keys.matches(data, "tui.input.tab")) {
 			this.#search.accept();
-			return show(this.getText());
+			this.tui.requestRender();
+			return true;
 		}
 		if (this.#keys.matches(data, "tui.editor.deleteCharBackward")) return show(this.#search.setQuery([...this.#search.query].slice(0, -1).join(""), entries));
 		const typed = data.startsWith("\x1b[200~") ? undefined : keyText(data);
@@ -211,7 +212,7 @@ export class PromptEditor extends CustomEditor {
 		const text = this.getText();
 		if (this.#shortcutsInput(data, text)) return;
 		if (this.#escapeInput(data, text)) return;
-		if (this.#ownKeyInput(data, text)) return;
+		if (this.#ownKeyInput(data)) return;
 		// ↑ on the first line restores queued messages, as in Claude Code (queued-edit.ts).
 		const dequeue = this.actionHandlers.get("app.message.dequeue");
 		if (dequeue && this.#keys.matches(data, "tui.editor.cursorUp") && upEditsQueue(this, this.#hooks.queued?.() ?? false, this.#layoutWidth)) {
@@ -266,15 +267,17 @@ export class PromptEditor extends CustomEditor {
 	}
 
 	/** The stash and history-search keys, unless a pi binding the user made or a ctrl+x chord has them. True when the key is used up. */
-	#ownKeyInput(data: string, text: string): boolean {
+	#ownKeyInput(data: string): boolean {
 		const id = keyId(data);
 		if ((id !== HISTORY_SEARCH_KEY && id !== STASH_KEY) || this.#hooks.chordKey?.() === id || this.#boundInEditor(data)) return false;
 		// An extension's own shortcut on the key keeps it.
 		if (this.onExtensionShortcut?.(data)) return true;
+		// Replacing the editor text discards pi's paste markers and their contents.
+		const draft = this.getExpandedText();
 		if (id === HISTORY_SEARCH_KEY) {
-			this.#search.start(text);
+			this.#search.start(draft);
 		} else {
-			const next = this.#stash.toggle(this.getExpandedText?.() ?? text);
+			const next = this.#stash.toggle(draft);
 			if (next !== undefined) this.setText(next);
 		}
 		this.tui.requestRender();

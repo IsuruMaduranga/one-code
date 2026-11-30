@@ -76,7 +76,8 @@ const GATEWAY_FRONTIER = new Set([
 	...["claude-fable-5", "claude-fable-5-1", "claude-fable-5-2", "claude-opus-4-8", "claude-opus-5", "claude-opus-5-5", "claude-sonnet-5-5", "gpt-6-astra", "gpt-6-sol", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.2-sol"].map(
 		(id) => `cloudflare-ai-gateway/${id}`,
 	),
-	...["openrouter", "vercel-ai-gateway"].flatMap((gateway) => ["gemini-4-carbon", "gemini-4-hydrogen"].map((id) => `${gateway}/google/${id}`)),
+	...["openrouter", "vercel-ai-gateway"].flatMap((gateway) => ["gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen"].map((id) => `${gateway}/google/${id}`)),
+	"vercel-ai-gateway/google/gemini-4-neon-fast",
 ]);
 
 const labRows = () => catalog.filter((model) => GATEWAYS.includes(model.provider) && LABS.has(modelIdentity(model).profile ?? ""));
@@ -176,10 +177,10 @@ describe("frontier on a known gateway", () => {
 const GATEWAY_FRONTIER_AFTER_TABLE = new Set<string>([]);
 
 describe("Google's frontier rule", () => {
-	// pi's catalog has only Gemini 4 Argon of the Gemini 4 line; Carbon and Hydrogen are built from its record.
-	it("admits Gemini 4 Carbon and Hydrogen and later majors on Google's own providers", () => {
+	// Neon, Carbon and Hydrogen are built from Gemini 4 Argon's record, whatever pi's catalog lists of the line.
+	it("admits Gemini 4 Neon, Carbon and Hydrogen and later majors on Google's own providers", () => {
 		for (const provider of ["google", "google-vertex"]) {
-			for (const id of ["gemini-4-carbon", "gemini-4-hydrogen", "gemini-4.1-carbon", "gemini-5-hydrogen", "gemini-4-carbon-preview"]) {
+			for (const id of ["gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4.1-carbon", "gemini-5-hydrogen", "gemini-4-carbon-preview"]) {
 				const model = built(provider, id, `${provider}/gemini-4-argon`);
 				expect(classifyModelTier(model, noEnv), `${provider}/${id}`).toEqual({ tier: "frontier", reason: "google frontier allowlist" });
 				expect(intrinsicTier(model)).toBe("frontier");

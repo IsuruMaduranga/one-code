@@ -21,7 +21,7 @@ import {
 	typescriptPreflight,
 	findTypescript,
 } from "../../extensions/tools/lsp/servers.ts";
-import { diag } from "./helpers/lsp-diagnostics.ts";
+import { diag, installTypeScript } from "./helpers/lsp-diagnostics.ts";
 import { lspResultText } from "../../extensions/tools/lsp/text.ts";
 
 describe("protocol framing", () => {
@@ -111,8 +111,7 @@ describe("project root and preflight", () => {
 	});
 
 	it("passes when tsserver.js is present", () => {
-		mkdirSync(join(dir, "node_modules", "typescript", "lib"), { recursive: true });
-		writeFileSync(join(dir, "node_modules", "typescript", "lib", "tsserver.js"), "");
+		installTypeScript(dir);
 		expect(typescriptPreflight(dir)).toBeUndefined();
 	});
 
@@ -122,8 +121,7 @@ describe("project root and preflight", () => {
 	});
 
 	it("accepts a monorepo root's TypeScript for a nested package", () => {
-		mkdirSync(join(dir, "node_modules", "typescript", "lib"), { recursive: true });
-		writeFileSync(join(dir, "node_modules", "typescript", "lib", "tsserver.js"), "");
+		installTypeScript(dir);
 		mkdirSync(join(dir, "packages", "web"), { recursive: true });
 		expect(findTypescript(join(dir, "packages", "web"))).toBe(join(dir, "node_modules", "typescript"));
 		expect(typescriptPreflight(join(dir, "packages", "web"))).toBeUndefined();

@@ -257,13 +257,15 @@ export function claimMessages(dir: string, id: string): PeerMessage[] {
 	return messages;
 }
 
-/** Read the waiting messages without taking them (the sender and first line of held mail). */
-export function peekMessages(dir: string, id: string): PeerMessage[] {
+/** Read the newest valid waiting message for the held-mail notice, leaving the inbox untouched. */
+export function peekLatestMessage(dir: string, id: string): PeerMessage | undefined {
 	const inbox = inboxDir(dir, id);
-	// A file claimed or removed meanwhile reads as undefined.
-	return waitingFiles(dir, id)
-		.map((name) => readMessageFile(join(inbox, name)))
-		.filter((message): message is PeerMessage => message !== undefined);
+	const names = waitingFiles(dir, id);
+	for (let i = names.length - 1; i >= 0; i--) {
+		const message = readMessageFile(join(inbox, names[i]));
+		if (message) return message;
+	}
+	return undefined;
 }
 
 /** Take back a message nobody has read yet. False when a reader already claimed it. */

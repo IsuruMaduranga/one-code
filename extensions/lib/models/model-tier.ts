@@ -178,9 +178,10 @@ function isOpenAIFrontier(id: string): boolean {
 }
 
 /**
- * Google frontier gate on a lab-spelled id: the Gemini 4 Carbon and Hydrogen
- * lines and later majors (decided 2026-11-17, from the Intelligence Index:
- * Carbon 60 and Hydrogen 54 against Opus 5.5's 59 and Sonnet 5.5's 55).
+ * Google frontier gate on a lab-spelled id: the Gemini 4 Neon, Carbon and
+ * Hydrogen lines and later majors (decided 2026-11-17, from the Intelligence
+ * Index: Carbon 60 and Hydrogen 54 against Opus 5.5's 59 and Sonnet 5.5's 55;
+ * Neon, released the day after, scored 61.4 on 2026-11-22).
  * Gemini 4 Argon (50, beside GPT-6.1 Terra's 51) and every Flash stay at
  * their catalog tier. pi's catalog lists only `gemini-4-argon` of the line
  * so far; `gemini-4-carbon` and `gemini-4-hydrogen` are the spellings the
@@ -188,7 +189,7 @@ function isOpenAIFrontier(id: string): boolean {
  * name and major the way the OpenAI one does.
  */
 function isGoogleFrontier(id: string): boolean {
-	const match = id.match(/^gemini-(\d+)(?:\.\d+)?-(?:carbon|hydrogen)(?:-|$)/);
+	const match = id.match(/^gemini-(\d+)(?:\.\d+)?-(?:neon|carbon|hydrogen)(?:-|$)/);
 	return match !== null && Number(match[1]) >= 4;
 }
 

@@ -226,6 +226,28 @@ describe("ctrl+r history search", () => {
 		expect(below()).toEqual([]);
 	});
 
+	it("keeps a paste collapsed until a match and submits its full contents after cancelling", () => {
+		const { prompt } = editor();
+		const paste = Array.from({ length: 12 }, (_, i) => `log line ${i + 1}`).join("\n");
+		let submitted: string | undefined;
+		prompt.onSubmit = (text) => {
+			submitted = text;
+		};
+		prompt.addToHistory("deploy it");
+		prompt.handleInput(`\x1b[200~${paste}\x1b[201~`);
+		const marker = prompt.getText();
+		expect(marker).not.toBe(paste);
+		prompt.handleInput("\x12");
+		prompt.handleInput("z");
+		expect(prompt.getText()).toBe(marker);
+		prompt.handleInput("\x7f");
+		prompt.handleInput("d");
+		expect(prompt.getText()).toBe("deploy it");
+		prompt.handleInput("\x03");
+		prompt.handleInput("\r");
+		expect(submitted).toBe(paste);
+	});
+
 	it("submits the match on Enter", () => {
 		const { prompt } = editor();
 		const submitted: string[] = [];

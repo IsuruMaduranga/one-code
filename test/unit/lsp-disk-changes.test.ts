@@ -5,11 +5,13 @@
  * edit tools. The server is a real child process (helpers/recording-lsp-server.ts),
  * so the bytes on the pipe are what is checked.
  */
-import { mkdtempSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LspClient, pathToUri } from "../../extensions/tools/lsp/client.ts";
+import type { LspDiagnostic } from "../../extensions/tools/lsp/format.ts";
+import { diag } from "./helpers/lsp-diagnostics.ts";
 import { RECORDING_SERVER } from "./helpers/recording-lsp-server.ts";
 
 interface Recorded {
@@ -21,6 +23,8 @@ describe("files changed on disk", () => {
 	let dir: string;
 	let client: LspClient;
 	const received = async () => (await client.request("test/received", null)) as Recorded;
+	const publish = (uri: string, diagnostics: LspDiagnostic[], version?: number) =>
+		client.request("test/publishDiagnostics", { uri, diagnostics, version });
 
 	beforeEach(async () => {
 		dir = mkdtempSync(join(tmpdir(), "lsp-disk-"));
@@ -92,16 +96,143 @@ describe("files changed on disk", () => {
 
 	const messages = (list: Array<{ message: string }>) => list.map((diagnostic) => diagnostic.message);
 
-	it("forgets a deleted open file's diagnostics when it closes it", async () => {
+	it.each([2, 3, undefined])("ignores an older publication while waiting for a refreshed file (reply version %s)", async (version) => {
+		const file = join(dir, "refreshed.src");
+		const uri = pathToUri(file);
+		write(file, "first revision");
+		await client.getDiagnostics(file, "src");
+		await client.request("test/holdDiagnostics", null);
+
+		write(file, "second revision", 5);
+		expect(client.refreshOpenFiles()).toEqual([uri]);
+		const read = client.getDiagnostics(file, "src");
+		await publish(uri, [diag("delayed first revision")], 1);
+		const visibleAfterOldReply = client.allDiagnostics().has(uri);
+		const fresh = [diag("second revision")];
+		await publish(uri, fresh, version);
+
+		expect(await read).toEqual(fresh);
+		expect(visibleAfterOldReply).toBe(false);
+	});
+
+	it("withholds the previous publication after a refresh and keeps it for an explicit timeout", async () => {
+		const file = join(dir, "refreshed.src");
+		const uri = pathToUri(file);
+		write(file, "old error");
+		const previous = await client.getDiagnostics(file, "src", 2000);
+		write(file, "new error", 5);
+		client.refreshOpenFiles();
+		expect(client.allDiagnostics().has(uri)).toBe(false);
+
+		// Expire the timeout before the recording server's reply reaches the event loop.
+		vi.useFakeTimers();
+		try {
+			const result = vi.fn();
+			const read = client.getDiagnostics(file, "src", 50).then(result);
+			vi.advanceTimersByTime(49);
+			await Promise.resolve();
+			expect(result).not.toHaveBeenCalled();
+			vi.advanceTimersByTime(1);
+			await read;
+			expect(result).toHaveBeenCalledWith(previous);
+		} finally {
+			vi.useRealTimers();
+		}
+
+		expect(client.allDiagnostics().has(uri)).toBe(false);
+		const fresh = await client.getDiagnostics(file, "src", 2000);
+		expect(messages(fresh)).toEqual(["new error"]);
+		expect(client.allDiagnostics().get(uri)).toEqual(fresh);
+	});
+
+	it("waits for both open importers after the first check refreshes their dependency", async () => {
+		const dependency = join(dir, "dep.ts");
+		const first = join(dir, "first.ts");
+		const second = join(dir, "second.ts");
+		await client.request("test/holdDiagnostics", null);
+		write(dependency, "export const value = 1;");
+		const dependencyUri = client.syncFile(dependency, "typescript");
+		for (const file of [first, second]) {
+			write(file, 'import { value } from "./dep";');
+			await publish(client.syncFile(file, "typescript"), [], 1);
+		}
+
+		write(dependency, "export const renamed = 1;", 5);
+		expect(client.refreshOpenFiles(first)).toEqual([dependencyUri]);
+		const firstRead = client.getDiagnostics(first, "typescript");
+		expect(client.refreshOpenFiles(second)).toEqual([]);
+		const secondRead = client.getDiagnostics(second, "typescript");
+
+		const missingExport = [diag("Module has no exported member 'value'.")];
+		for (const file of [first, second]) await publish(pathToUri(file), missingExport, 1);
+		expect(await Promise.all([firstRead, secondRead])).toEqual([missingExport, missingExport]);
+		// With no further change, the second importer can use this publication again.
+		expect(await client.getDiagnostics(second, "typescript")).toEqual(missingExport);
+	});
+
+	it("withholds workspace diagnostics for a requested importer that has not opened yet", async () => {
+		const dependency = join(dir, "dep.ts");
+		const importer = join(dir, "importer.ts");
+		write(dependency, "export const value = 1;");
+		const dependencyUri = client.syncFile(dependency, "typescript");
+		write(importer, 'import { value } from "./dep";');
+		const importerUri = pathToUri(importer);
+		await publish(importerUri, []);
+		expect(client.allDiagnostics().has(importerUri)).toBe(true);
+
+		write(dependency, "export const renamed = 1;", 5);
+		expect(client.refreshOpenFiles(importer)).toEqual([dependencyUri]);
+		expect(client.allDiagnostics().has(importerUri)).toBe(false);
+	});
+
+	it("rejects a diagnostic read after an unreported deletion and closes the open copy", async () => {
 		const file = join(dir, "dead.src");
 		write(file, "old error");
 		expect(messages(await client.getDiagnostics(file, "src", 2000))).toEqual(["old error"]);
 		unlinkSync(file);
 
-		expect(client.applyDiskChanges([{ path: file }])).toEqual([pathToUri(file)]);
-		// The server published nothing on close: a read of the dead path, or the watcher's look, must not show the old list.
+		await expect(client.getDiagnostics(file, "src", 50)).rejects.toMatchObject({ code: "ENOENT", path: file });
 		expect(client.allDiagnostics().has(pathToUri(file))).toBe(false);
-		await expect(client.getDiagnostics(file, "src", 50)).resolves.toEqual([]);
+		expect((await received()).received.map((message) => message.method)).toContain("textDocument/didClose");
+	});
+
+	it("rejects a diagnostic read for a missing file it never opened", async () => {
+		const file = join(dir, "misspelled.src");
+		await expect(client.getDiagnostics(file, "src", 50)).rejects.toMatchObject({ code: "ENOENT", path: file });
+		expect((await received()).received).toEqual([]);
+	});
+
+	it("keeps the open copy when a read fails for a reason other than a missing path", async () => {
+		const file = join(dir, "blocked.src");
+		write(file, "old error");
+		await client.getDiagnostics(file, "src", 2000);
+		await received();
+		unlinkSync(file);
+		mkdirSync(file);
+
+		expect(client.applyDiskChanges([{ path: file }])).toEqual([]);
+		await expect(client.getDiagnostics(file, "src", 50)).rejects.toMatchObject({ code: "EISDIR" });
+		expect((await received()).received).toEqual([]);
+	});
+
+	it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("keeps the open copy while its directory is inaccessible", async () => {
+		const file = join(dir, "open.src");
+		write(file, "one");
+		const uri = client.syncFile(file, "src");
+		await received();
+
+		chmodSync(dir, 0o600);
+		try {
+			await expect(client.getDiagnostics(file, "src")).rejects.toMatchObject({ code: "EACCES", path: file });
+			expect(client.refreshOpenFiles()).toEqual([]);
+			expect(client.applyDiskChanges([{ path: file }, { path: join(dir, "other.src") }])).toEqual([]);
+			expect((await received()).received).toEqual([]);
+		} finally {
+			chmodSync(dir, 0o700);
+		}
+
+		write(file, "two", 5);
+		expect(client.refreshOpenFiles()).toEqual([uri]);
 	});
 
 	it("waits for a new publish when a deleted file comes back with new text", async () => {
@@ -133,13 +264,16 @@ describe("files changed on disk", () => {
 		await received();
 
 		expect(client.refreshOpenFiles()).toEqual([]);
-		write(a, "v2", 5);
-		write(b, "v2", 5);
 		// A touch with the same text sends nothing, and the new stat is kept, so the next refresh reads nothing.
 		write(c, "v1", 5);
+		expect(client.refreshOpenFiles(b)).toEqual([]);
+		expect(client.allDiagnostics().has(pathToUri(b))).toBe(true);
+		write(a, "v2", 5);
+		write(b, "v2", 5);
 		unlinkSync(b);
 
 		expect(client.refreshOpenFiles(b)).toEqual([pathToUri(a)]);
+		expect(client.allDiagnostics().has(pathToUri(b))).toBe(false);
 		const { received: sent } = await received();
 		expect(sent.map((message) => [message.method, message.params.textDocument?.uri])).toEqual([["textDocument/didChange", pathToUri(a)]]);
 		expect(client.refreshOpenFiles(b)).toEqual([]);

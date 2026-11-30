@@ -29,10 +29,11 @@ import { createHostGate, type HostAnswer } from "../../extensions/safety/sandbox
 import { sandboxSectionText, sandboxStatusLines } from "../../extensions/safety/sandbox/section.ts";
 import { renderTranscript, toolCallEntry } from "../../extensions/safety/permissions/auto-mode/transcript.ts";
 import { createFakeCtx, createFakePi } from "./helpers/fake-pi.ts";
+import { useShippedProfileWithAllTools } from "./helpers/profile.ts";
 import backgroundExtension from "../../extensions/tools/background/index.ts";
 import { backgroundWords } from "../../extensions/tools/background/text.ts";
 import { requireText } from "../../extensions/lib/profile/profile.ts";
-import { DEFAULT_COALESCE_MS, escapeTaskText } from "../../extensions/lib/notify/notifications.ts";
+import { escapeTaskText } from "../../extensions/lib/notify/notifications.ts";
 
 const ON: SandboxSettings = { ...SANDBOX_OFF, enabled: true };
 /** The user also turned auto-allow on. */
@@ -930,6 +931,7 @@ describe.skipIf(!supported)("the shell tool under a sandbox", () => {
 });
 
 describe.skipIf(process.platform === "win32")("a monitor under the sandbox", () => {
+	useShippedProfileWithAllTools();
 	const DENIED = "<sandbox_violations>\ndeny network-outbound example.com:443\n</sandbox_violations>";
 	/** The fake sandbox, except that a wrapped command runs as written, so the monitor's command really runs. */
 	function passThrough(violations: string) {
@@ -958,14 +960,15 @@ describe.skipIf(process.platform === "win32")("a monitor under the sandbox", () 
 		expect(sandbox.open.count).toBe(0);
 	});
 
-	it("carries what the sandbox denied on a detached monitor's completion notification", async () => {
+	it("delivers sandbox diagnostics even after a caller reads the monitor output", async () => {
 		const sandbox = passThrough(`\n${DENIED}`);
 		setSandboxForTest(ON, sandbox);
 		const { fake, monitor } = mountMonitor();
-		await monitor.execute("c1", { command: "echo ev1", description: "d" }, undefined, undefined, createFakeCtx({ hasUI: true, mode: "tui" }));
+		const ctx = createFakeCtx({ hasUI: true, mode: "tui" });
+		const start = await monitor.execute("c1", { command: "echo ev1", description: "d" }, undefined, undefined, ctx) as { details: { taskId: string } };
+		await fake.tools.get("task_output")!.execute("c2", { task_id: start.details.taskId, block: true, timeout: 5000 }, undefined, undefined, ctx);
 		const ended = () => fake.sentMessages.find((m) => ((m.message.content as Array<{ text?: string }>)[0]?.text ?? "").includes("<status>completed</status>"));
-		for (let waited = 0; !ended() && waited < 5000; waited += 50) await new Promise((resolve) => setTimeout(resolve, 50));
-		await new Promise((resolve) => setTimeout(resolve, DEFAULT_COALESCE_MS + 50));
+		await vi.waitFor(() => expect(ended()).toBeDefined(), { timeout: 3000 });
 		const text = (ended()!.message.content as Array<{ text: string }>)[0].text;
 		// The end's recent tail, then the block, inside the completion's <event>.
 		expect(text.slice(text.indexOf("<status>completed</status>"))).toContain(`ev1\n${escapeTaskText(DENIED)}</event>`);

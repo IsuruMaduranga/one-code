@@ -91,11 +91,12 @@ export interface DiskChange {
 /** The LSP `FileChangeType` values of `workspace/didChangeWatchedFiles`. */
 const FILE_CHANGE_TYPE = { created: 1, changed: 2, deleted: 3 } as const;
 
-function statOf(path: string): Stats | undefined {
+/** A missing path returns undefined. Any other stat error leaves its state unknown (null). */
+function statOf(path: string): Stats | undefined | null {
 	try {
-		return statSync(path);
+		return statSync(path, { throwIfNoEntry: false });
 	} catch {
-		return undefined;
+		return null;
 	}
 }
 
@@ -104,7 +105,7 @@ export class LspClient {
 	private reader = createReaderState();
 	private nextId = 1;
 	private pending = new Map<number, { method: string; resolve: (value: unknown) => void; reject: (error: Error) => void }>();
-	private diagnostics = new Map<string, LspDiagnostic[]>();
+	private diagnostics = new Map<string, { items: LspDiagnostic[]; awaitingPublish: boolean }>();
 	private waiters = new Map<string, Array<() => void>>();
 	private open = new Map<string, OpenDocument>();
 	private ready = false;
@@ -131,7 +132,7 @@ export class LspClient {
 
 	get diagnosticsCount(): number {
 		let total = 0;
-		for (const list of this.diagnostics.values()) total += list.length;
+		for (const { items } of this.diagnostics.values()) total += items.length;
 		return total;
 	}
 
@@ -205,7 +206,7 @@ export class LspClient {
 				capabilities: {
 					textDocument: {
 						synchronization: { dynamicRegistration: false, didSave: false },
-						publishDiagnostics: { relatedInformation: false },
+						publishDiagnostics: { relatedInformation: false, versionSupport: true },
 					},
 					// Static support only: a server that sees dynamic registration
 					// may hand its file watching to the client, and this client
@@ -222,9 +223,12 @@ export class LspClient {
 
 	private handle(message: JsonRpcMessage): void {
 		if (message.method === "textDocument/publishDiagnostics") {
-			const params = message.params as { uri: string; diagnostics: LspDiagnostic[] };
+			const params = message.params as { uri: string; version?: number; diagnostics: LspDiagnostic[] };
 			this.publishes++;
-			this.diagnostics.set(params.uri, params.diagnostics ?? []);
+			const document = this.open.get(params.uri);
+			// A reply for text we already replaced cannot satisfy a fresh read.
+			if (document && typeof params.version === "number" && params.version < document.version) return;
+			this.diagnostics.set(params.uri, { items: params.diagnostics ?? [], awaitingPublish: false });
 			const waiting = this.waiters.get(params.uri);
 			if (waiting) {
 				this.waiters.delete(params.uri);
@@ -300,8 +304,8 @@ export class LspClient {
 		return pathToUri(path);
 	}
 
-	/** `didOpen` or `didChange` from disk; true when either was sent. An unreadable file sends nothing. */
-	private push(path: string, languageId: string): boolean {
+	/** True when a document notification was sent, false for unchanged text, or the error reading the file. */
+	private push(path: string, languageId: string): boolean | NodeJS.ErrnoException {
 		const uri = pathToUri(path);
 		// Stat before the read: a write between the two leaves a stat older
 		// than the text, so the next look reads again instead of missing it.
@@ -309,8 +313,8 @@ export class LspClient {
 		let text: string;
 		try {
 			text = readFileSync(path, "utf-8");
-		} catch {
-			return false;
+		} catch (error) {
+			return error as NodeJS.ErrnoException;
 		}
 		const seen = { mtimeMs: stat?.mtimeMs ?? 0, size: stat?.size ?? -1 };
 
@@ -335,6 +339,11 @@ export class LspClient {
 		return true;
 	}
 
+	private markDiagnosticsPending(uri: string): void {
+		const previous = this.diagnostics.get(uri);
+		if (previous) previous.awaitingPublish = true;
+	}
+
 	/**
 	 * Tell the server about files that changed on disk, without opening any.
 	 * A file the server holds open gets `didChange` from disk (an open copy
@@ -347,12 +356,17 @@ export class LspClient {
 		const updated: string[] = [];
 		const watched: Array<{ uri: string; type: number }> = [];
 		for (const change of changes) {
+			const stat = statOf(change.path);
+			if (stat === null) continue;
 			const uri = pathToUri(change.path);
-			const gone = statOf(change.path) === undefined;
+			const gone = stat === undefined;
 			const document = this.open.get(uri);
 			if (document) {
 				if (!gone) {
-					if (this.push(document.path, document.languageId)) updated.push(uri);
+					if (this.push(document.path, document.languageId) === true) {
+						this.markDiagnosticsPending(uri);
+						updated.push(uri);
+					}
 					continue;
 				}
 				// Its diagnostics go with it: a server need not publish an empty
@@ -380,9 +394,18 @@ export class LspClient {
 		for (const [uri, document] of this.open) {
 			if (uri === skipUri) continue;
 			const stat = statOf(document.path);
+			if (stat === null) continue;
 			if (!stat || stat.mtimeMs !== document.mtimeMs || stat.size !== document.size) moved.push({ path: document.path });
 		}
-		return moved.length > 0 ? this.applyDiskChanges(moved) : [];
+		if (moved.length === 0) return [];
+		const updated = this.applyDiskChanges(moved);
+		if (updated.length > 0) {
+			// Any open file can depend on a refreshed peer.
+			for (const uri of this.open.keys()) this.markDiagnosticsPending(uri);
+			// The server may also have published for the requested file before its first didOpen.
+			if (skipUri !== undefined) this.markDiagnosticsPending(skipUri);
+		}
+		return updated;
 	}
 
 	/** Wait for the next publish for `uri`; resolves early if one already arrived. */
@@ -407,15 +430,27 @@ export class LspClient {
 	 */
 	async getDiagnostics(path: string, languageId: string, timeoutMs = DIAGNOSTICS_TIMEOUT_MS): Promise<LspDiagnostic[]> {
 		const uri = pathToUri(path);
-		if (this.push(path, languageId) || !this.diagnostics.has(uri)) {
+		const pushed = this.push(path, languageId);
+		if (typeof pushed !== "boolean") {
+			if (this.open.has(uri) && (pushed.code === "ENOENT" || pushed.code === "ENOTDIR")) {
+				this.applyDiskChanges([{ path }]);
+			}
+			throw pushed;
+		}
+		const publication = this.diagnostics.get(uri);
+		if (pushed || !publication || publication.awaitingPublish) {
 			await this.waitForPublish(uri, timeoutMs);
 		}
-		return this.diagnostics.get(uri) ?? [];
+		return this.diagnostics.get(uri)?.items ?? [];
 	}
 
-	/** Everything the server has published, per document uri (for the watcher). */
+	/** The watcher sees current publications. A refreshed file's previous result is only a timeout fallback. */
 	allDiagnostics(): Map<string, LspDiagnostic[]> {
-		return new Map(this.diagnostics);
+		const current = new Map<string, LspDiagnostic[]>();
+		for (const [uri, publication] of this.diagnostics) {
+			if (!publication.awaitingPublish) current.set(uri, publication.items);
+		}
+		return current;
 	}
 
 	/**

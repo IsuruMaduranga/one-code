@@ -24,16 +24,8 @@ export function recapLine(content: string): string {
 }
 
 /**
- * The recent-message window for the recap: the last `window` messages, trimmed
- * forward to the first clean turn boundary — a `user` prompt or an `assistant`
- * reply. A raw slice can begin mid-exchange with a leading tool-result message
- * whose matching assistant tool_use fell outside the window; convertToLlm would
- * then emit an orphan tool_result block that strict providers (e.g. Anthropic)
- * reject, silently failing the recap. An assistant start is safe — its own tool
- * results follow within the window. When the window holds no user/assistant
- * message at all (e.g. one long tool-only stretch), nothing is safe to send, so
- * it returns empty and the recap runs on the instruction alone. Generic over
- * `{ role }` so it is testable with plain objects.
+ * The last `window` messages can start in the middle of a tool batch. Drop
+ * results whose calls fell outside the window and keep an opening summary.
  */
 export function recentForRecap<T extends { role: string }>(messages: readonly T[], window = RECENT_MESSAGE_WINDOW): T[] {
 	return trimToTurnBoundary(messages.slice(-window));

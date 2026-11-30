@@ -38,17 +38,17 @@ export function branchMessages<M>(ctx: { sessionManager: { buildSessionProjectio
 }
 
 /**
- * Trim a message history forward to the first clean turn boundary — a `user`
- * prompt or an `assistant` reply. A raw history can begin mid-exchange with a
- * leading `tool_result` message whose matching `assistant` `tool_use` is absent,
- * which strict providers (e.g. Anthropic) reject as an orphan `tool_result`. An
- * assistant start is safe: its own tool results follow. When there is no
- * user/assistant message at all, nothing is safe to send and this returns empty.
- * Generic over `{ role }` so it is testable with plain objects.
+ * Keep a branch or compaction summary before the first user prompt or
+ * assistant reply. pi sends these summaries as user messages. A tool result
+ * before that first turn has lost its matching tool call and must be dropped,
+ * even when a summary precedes it.
  */
 export function trimToTurnBoundary<T extends { role: string }>(messages: readonly T[]): T[] {
-	const start = messages.findIndex((message) => message.role === "user" || message.role === "assistant");
-	return start === -1 ? [] : messages.slice(start);
+	let reachedTurn = false;
+	return messages.filter(({ role }) => {
+		if (role === "user" || role === "assistant") reachedTurn = true;
+		return reachedTurn || role === "compactionSummary" || role === "branchSummary";
+	});
 }
 
 /**

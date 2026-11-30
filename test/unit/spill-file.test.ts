@@ -27,8 +27,16 @@ afterAll(() => {
 const bash = createBashToolDefinition(cwd);
 const cap = 30_000;
 const bound = { inlineMax: cap, id: "bash-t1" };
-const run = (command: string) =>
-	keepSpillReadable(() => bash.execute("t1", { command }, undefined, undefined, createFakeCtx({ cwd }) as never) as Promise<{ content: Array<{ type: string; text?: string }>; details?: unknown }>, resultsDir, bound);
+async function run(command: string, timeout?: number) {
+	const result = await keepSpillReadable(
+		() => bash.execute("t1", { command, timeout }, undefined, undefined, createFakeCtx({ cwd }) as never),
+		resultsDir,
+		bound,
+	);
+	const first = result.content[0];
+	if (first?.type !== "text") throw new Error("Expected Bash to return text.");
+	return { ...result, text: first.text };
+}
 /** The profile's line naming a saved output, as the base writes it for `file`. */
 const persistedLine = (file: string) => toolResultsText.persisted({ size: formatSize(statSync(file).size), file });
 /** The file in the results dir a persisted block names, by the profile's line for it. */
@@ -40,20 +48,21 @@ const savedPath = (text: string) =>
 const previewHeading = () => `${toolResultsText.previewHeading({ kb: 2 })}\n`;
 
 describe("keepSpillReadable", () => {
-	it("moves a successful run's spill file into the results dir and rewrites the path", async () => {
-		const result = await run("seq 1 20000");
-		const text = result.content[0].text ?? "";
+	it("points the text, details and structured result to the same readable spill file", async () => {
+		const result = await run("seq 1 200000");
+		const { text } = result;
 		const path = savedPath(text);
 		expect(path?.startsWith(resultsDir)).toBe(true);
-		expect(readFileSync(path!, "utf8").split("\n")[0]).toBe("1");
-		expect((result.details as { fullOutputPath?: string }).fullOutputPath).toBe(path);
+		expect(readFileSync(path!, "utf8").startsWith("1\n")).toBe(true);
+		expect(result.details?.fullOutputPath).toBe(path);
+		expect(result.structuredContent).toMatchObject({ truncated: true, full_output_path: path, exit_code: 0 });
 		expect(text).not.toContain(tmpdir() + "/pi-bash-");
 	});
 
 	it("rewrites the path in the error result pi returns for a failing command", async () => {
-		const result = (await run("seq 1 20000; exit 3")) as { content: Array<{ type: string; text?: string }>; isError?: boolean };
+		const result = await run("seq 1 20000; exit 3");
 		expect(result.isError).toBe(true);
-		const text = result.content[0].text ?? "";
+		const { text } = result;
 		expect(text).toContain("Command exited with code 3");
 		const path = savedPath(text);
 		expect(path?.startsWith(resultsDir)).toBe(true);
@@ -61,7 +70,7 @@ describe("keepSpillReadable", () => {
 	});
 
 	it("rewrites the path in the error pi before 0.99 throws for a failing command", async () => {
-		const spill = (await run("seq 1 6000")).content[0].text ?? "";
+		const spill = (await run("seq 1 6000")).text;
 		// Recreate a spill file in the temp dir, as pi 0.87 names it in the error it throws.
 		const piPath = join(tmpdir(), `pi-bash-${randomBytes(8).toString("hex")}.log`);
 		writeFileSync(piPath, spill);
@@ -75,12 +84,12 @@ describe("keepSpillReadable", () => {
 
 	it("leaves a short output alone", async () => {
 		const result = await run("echo hi");
-		expect(result.content[0].text).toBe("hi\n");
+		expect(result.text).toBe("hi\n");
 	});
 
 	it("makes the full output a working-space read in default and dontAsk mode", async () => {
 		const result = await run("seq 1 20000");
-		const path = savedPath(result.content[0].text ?? "")!;
+		const path = savedPath(result.text)!;
 		for (const mode of ["default", "dontAsk"] as const) {
 			const decision = decide({ toolName: "read", subject: path, cwd, mode, deny: [], ask: [], allow: [], resultsDirPath: resultsDir });
 			expect(decision.decision, mode).toBe("allow");
@@ -92,11 +101,9 @@ describe("keepSpillReadable", () => {
 // persisted block whose preview is the first 2 KB. pi keeps the last 2,000
 // lines or 50 KB, which lost a batched command's first outputs.
 describe("keepSpillReadable with Claude Code's cut", () => {
-	const cut = run;
-
 	it("returns a long output that fits the cap whole, with no truncation note", async () => {
 		// 6,000 lines, 28,893 bytes: over pi's 2,000 lines, under the cap.
-		const text = (await cut("seq 1 6000")).content[0].text ?? "";
+		const text = (await run("seq 1 6000")).text;
 		const lines = text.trimEnd().split("\n");
 		expect(lines[0]).toBe("1");
 		expect(lines.at(-1)).toBe("6000");
@@ -104,7 +111,7 @@ describe("keepSpillReadable with Claude Code's cut", () => {
 	});
 
 	it("persists an output past the cap with its head as the preview", async () => {
-		const text = (await cut("seq 1 20000")).content[0].text ?? "";
+		const text = (await run("seq 1 20000")).text;
 		const path = savedPath(text);
 		expect(text.startsWith(`<persisted-output>\n${persistedLine(path!)}\n`)).toBe(true);
 		expect(text).toContain(`${previewHeading()}1\n2\n3\n`);
@@ -115,41 +122,54 @@ describe("keepSpillReadable with Claude Code's cut", () => {
 	});
 
 	it("keeps pi's exit status after the persisted block", async () => {
-		const result = (await cut("seq 1 20000; exit 3")) as { content: Array<{ type: string; text?: string }>; isError?: boolean };
-		const text = result.content[0].text ?? "";
+		const result = await run("seq 1 20000; exit 3");
+		const { text } = result;
 		expect(result.isError).toBe(true);
 		expect(text.startsWith("<persisted-output>")).toBe(true);
 		expect(text.endsWith("</persisted-output>\n\nCommand exited with code 3")).toBe(true);
 	});
 
 	it("keeps a successful command's status-shaped last line in the saved output", async () => {
-		const text = (await cut("for i in $(seq 1 1000); do echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; done; printf '\\nCommand exited with code 3'")).content[0].text ?? "";
+		const text = (await run("for i in $(seq 1 1000); do echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; done; printf '\\nCommand exited with code 3'")).text;
 		expect(text.endsWith("</persisted-output>")).toBe(true);
 		expect(readFileSync(savedPath(text)!, "utf8").endsWith("Command exited with code 3")).toBe(true);
 	});
 
 	it("persists an output pi did not spill once it passes the cap", async () => {
 		// 1,000 lines of 44 bytes: under pi's limits, over the cap.
-		const text = (await cut("for i in $(seq 1 1000); do echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; done")).content[0].text ?? "";
+		const text = (await run("for i in $(seq 1 1000); do echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; done")).text;
 		const file = join(resultsDir, "tool-results", "bash-t1.txt");
 		expect(text.startsWith(`<persisted-output>\n${toolResultsText.persisted({ size: "43KB", file })}\n`)).toBe(true);
 	});
 
 	it("bounds the output in the error pi throws on a timeout", async () => {
-		const failure = await keepSpillReadable(
-			() => bash.execute("t3", { command: "seq 1 20000; sleep 5", timeout: 1 }, undefined, undefined, createFakeCtx({ cwd }) as never) as Promise<{ content: Array<{ type: string; text?: string }> }>,
-			resultsDir,
-			bound,
-		).catch((error: Error) => error);
+		const failure = await run("seq 1 20000; sleep 5", 1).catch((error: Error) => error);
 		const message = (failure as Error).message;
 		expect(message.startsWith("<persisted-output>")).toBe(true);
 		expect(message).toContain(`${previewHeading()}1\n2\n`);
 		expect(message.endsWith("\n\nCommand timed out after 1 seconds")).toBe(true);
 	});
 
+	it("keeps pi's timeout explanation visible when the shell exited and a child kept the output pipe open", () => {
+		const status = "Command timed out after 2 seconds. The shell exited with code 0 after 0.1 seconds, but background processes it started kept writing output until the timeout.";
+		const output = "x".repeat(cap + 1);
+		const text = boundSpillIn(`${output}\n\n${status}`, resultsDir, bound);
+		expect(text).toMatch(/^<persisted-output>/);
+		expect(text.endsWith(`</persisted-output>\n\n${status}`)).toBe(true);
+		expect(readFileSync(savedPath(text)!, "utf8")).toBe(output);
+	});
+
 });
 
 describe("piSpillPath", () => {
+	it("reads pi's complete filename when the temp directory contains brackets", () => {
+		const tmp = join(tmpdir(), "build[2]");
+		const file = join(tmp, "pi-bash-0123456789abcdef.log");
+		const note = `output\n\n[Showing lines 1-2 of 9. Full output: ${file}]`;
+		expect(piSpillPath(note, tmp)).toBe(file);
+		expect(piSpillPath(`${note}\n\nCommand timed out after 2 seconds`, tmp)).toBe(file);
+	});
+
 	it("accepts only a pi-named file directly in the temp dir", () => {
 		const tmp = "/tmp/t";
 		expect(piSpillPath("x\n\n[Showing lines 1-2 of 9. Full output: /tmp/t/pi-bash-0123456789abcdef.log]", tmp)).toBe("/tmp/t/pi-bash-0123456789abcdef.log");

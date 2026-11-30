@@ -579,6 +579,17 @@ export function powershellTreeNamesWrite(parse: PowerShellParse): boolean {
 	});
 }
 
+/**
+ * Whether the line redirects a stream into a file (anything but `$null` or a
+ * stream merge). An allow rule for the command never covers that write
+ * (lib/rules/matcher.ts `decide`), as a bash rule never covers a redirect out of
+ * the working space.
+ */
+export function powershellTreeRedirectsToFile(parse: PowerShellParse): boolean {
+	const tree = buildTree(parse);
+	return tree.nodes.some((node, i) => node.type === "FileRedirectionAst" && !redirectsToNull(tree, i));
+}
+
 /** Whether the file redirection at `i` sends its stream to `$null`, which writes no file. */
 function redirectsToNull({ nodes, children }: Tree, i: number): boolean {
 	const [location] = children[i];

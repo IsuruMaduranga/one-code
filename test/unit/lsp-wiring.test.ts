@@ -1,23 +1,23 @@
 /**
- * tools/lsp/index.ts wiring (T15c): the mid-session crash/respawn path in
- * `clientFor` (up to MAX_RESPAWNS, then give up and report once), and
- * `forceDeltaScan` — why an edit's diagnostics resurface even when the
- * server's publish tally didn't move.
+ * Language server routing, refreshes before diagnostics, and recovery from
+ * server crashes and file errors in tools/lsp/index.ts.
  *
  * The real `LspClient` spawns a real language-server child process, so it is
  * replaced here with a controllable fake at the `./client.ts` module
  * boundary; `pathToUri` and the rest of that module's pure exports are kept
  * real via `importOriginal`.
  */
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LspDiagnostic } from "../../extensions/tools/lsp/format.ts";
 import { pathToUri } from "../../extensions/tools/lsp/client.ts";
 import lspExtension from "../../extensions/tools/lsp/index.ts";
+import { TYPESCRIPT_PROJECT_INSTALL } from "../../extensions/tools/lsp/servers.ts";
 import { REMINDER_CHANNEL } from "../../extensions/lib/request/reminders.ts";
 import { createFakeCtx, createFakePi, type FakePi } from "./helpers/fake-pi.ts";
+import { diag, installTypeScript } from "./helpers/lsp-diagnostics.ts";
 import { lspResultText } from "../../extensions/tools/lsp/text.ts";
 
 const state = vi.hoisted(() => ({
@@ -42,6 +42,8 @@ vi.mock("node:os", async (importOriginal) => {
 interface FakeLspClientInstance {
 	config: unknown;
 	root: string;
+	getDiagnostics: (path: string, languageId: string) => Promise<LspDiagnostic[]>;
+	refreshOpenFiles: (skip?: string) => string[];
 	isRunningValue: boolean;
 	publishCountValue: number;
 	diagnosticsMap: Map<string, LspDiagnostic[]>;
@@ -69,15 +71,11 @@ vi.mock("../../extensions/tools/lsp/client.ts", async (importOriginal) => {
 		async start() {
 			// no-op: "started" successfully unless the test crashes it after the fact
 		}
-		async getDiagnostics() {
-			return [];
-		}
+		getDiagnostics = vi.fn(async (_path: string, _languageId: string) => []);
 		allDiagnostics() {
 			return this.diagnosticsMap;
 		}
-		refreshOpenFiles() {
-			return [];
-		}
+		refreshOpenFiles = vi.fn((_skip?: string): string[] => []);
 		get publishCount() {
 			return this.publishCountValue;
 		}
@@ -107,7 +105,100 @@ describe("lsp wiring", () => {
 		rmSync(dir, { recursive: true, force: true });
 	});
 
-	const editEvent = (path: string) => ({ toolName: "edit" as const, input: { path }, isError: false, content: [], toolCallId: "c" });
+	const editEvent = (path: string, toolName: "edit" | "write" = "edit") => ({ toolName, input: { path }, isError: false, content: [], toolCallId: "c" });
+
+	it("shares the TypeScript server across document languages within each project root", async () => {
+		const ctx = createFakeCtx({ cwd: dir });
+		installTypeScript(dir);
+		const nested = join(dir, "nested");
+		mkdirSync(nested);
+		for (const root of [dir, nested]) writeFileSync(join(root, "tsconfig.json"), "{}");
+
+		const documents = [
+			["model.ts", "typescript"],
+			["view.tsx", "typescriptreact"],
+			["helper.js", "javascript"],
+			["card.jsx", "javascriptreact"],
+		];
+		await Promise.all(documents.map(([name]) => fake.fireOne("tool_result", editEvent(join(dir, name)), ctx)));
+		await fake.fireOne("tool_result", editEvent(join(nested, "other.tsx")), ctx);
+
+		expect(state.instances.map((client) => client.root)).toEqual([dir, nested]);
+		for (const [name, languageId] of documents) {
+			expect(state.instances[0].getDiagnostics).toHaveBeenCalledWith(join(dir, name), languageId);
+		}
+		expect(state.instances[1].getDiagnostics).toHaveBeenCalledWith(join(nested, "other.tsx"), "typescriptreact");
+	});
+
+	it.each(["edit", "write"] as const)("refreshes other open TypeScript documents before %s diagnostics", async (toolName) => {
+		installTypeScript(dir);
+		const ctx = createFakeCtx({ cwd: dir });
+		const dependency = join(dir, "model.ts");
+		const importer = join(dir, "view.tsx");
+		await fake.fireOne("tool_result", editEvent(dependency), ctx);
+		const client = state.instances[0];
+		const uri = pathToUri(dependency);
+		const publish = async (items: LspDiagnostic[]) => {
+			client.diagnosticsMap.set(uri, items);
+			client.publishCountValue++;
+			await fake.fireOne("agent_start", {}, ctx);
+		};
+		const errors = [diag("unknown type", 1)];
+		await publish(errors);
+		expect(delivered).toHaveLength(1);
+
+		const refresh = vi.mocked(client.refreshOpenFiles).mockClear().mockImplementationOnce(() => {
+			client.diagnosticsMap.delete(uri); // The client hides the previous publication from the watcher.
+			return [uri];
+		});
+		const diagnostics = vi.mocked(client.getDiagnostics).mockClear();
+		await fake.fireOne("tool_result", editEvent(importer, toolName), ctx);
+		expect(refresh.mock.calls).toEqual([[importer]]);
+		expect(diagnostics.mock.calls).toEqual([[importer, "typescriptreact"]]);
+		expect(refresh.mock.invocationCallOrder[0]).toBeLessThan(diagnostics.mock.invocationCallOrder[0]);
+		expect(delivered).toHaveLength(1);
+		await publish([]);
+		expect(delivered).toHaveLength(1);
+		await publish(errors);
+		await publish(errors);
+		expect(delivered).toHaveLength(2);
+		expect(delivered[1].text).toBe(delivered[0].text);
+	});
+
+	it.each([
+		["ENOENT", "Check that the file exists and retry with its current path."],
+		["EACCES", "Check that you can read the file and access its parent directories, then retry."],
+	])("keeps the %s file error and adds a recovery hint to the diagnostics tool", async (code, hint) => {
+		const message = `${code}: open 'example.py'`;
+		const tool = fake.tools.get("lsp_diagnostics")!;
+		const ctx = createFakeCtx({ cwd: dir });
+		await tool.execute("open", { path: "example.py" }, undefined, undefined, ctx);
+		vi.mocked(state.instances[0].getDiagnostics).mockRejectedValueOnce(Object.assign(new Error(message), { code }));
+		await expect(tool.execute("check", { path: "example.py" }, undefined, undefined, ctx))
+			.rejects.toMatchObject({ code, message: `${message}\n${hint}` });
+	});
+
+	it.each(["noTypescript", "noTsserver"] as const)("recovers from %s on explicit diagnostics after installing TypeScript", async (kind) => {
+		if (kind === "noTsserver") mkdirSync(join(dir, "node_modules", "typescript"), { recursive: true });
+		const ctx = createFakeCtx({ cwd: dir });
+		const tool = fake.tools.get("lsp_diagnostics")!;
+		const check = (path: string) => tool.execute("check", { path }, undefined, undefined, ctx);
+
+		expect(await check("view.tsx")).toMatchObject({
+			isError: true,
+			content: [{ text: lspResultText.failure({ kind, install: TYPESCRIPT_PROJECT_INSTALL }) }],
+		});
+		installTypeScript(dir);
+		await fake.fireOne("tool_result", editEvent("model.ts"), ctx);
+		expect(state.instances).toHaveLength(0);
+
+		const results = await Promise.all([check("model.ts"), check("view.tsx")]);
+		expect(results).toMatchObject([
+			{ details: { count: 0, languageId: "typescript" } },
+			{ details: { count: 0, languageId: "typescriptreact" } },
+		]);
+		expect(state.instances).toHaveLength(1);
+	});
 
 	it("respawns a crashed server up to MAX_RESPAWNS, then gives up and reports once", async () => {
 		vi.useFakeTimers();
@@ -147,7 +238,7 @@ describe("lsp wiring", () => {
 		expect(notify).toHaveBeenCalledTimes(1);
 	});
 
-	it("forceDeltaScan resurfaces an edited file's diagnostics even when the publish tally is unchanged", async () => {
+	it("resurfaces an edited file's diagnostics even when the publish tally is unchanged", async () => {
 		const ctx = createFakeCtx({ cwd: dir, hasUI: true });
 		const file = join(dir, "b.py");
 		writeFileSync(file, "x = 1\n");
@@ -155,11 +246,10 @@ describe("lsp wiring", () => {
 		await fake.fireOne("tool_result", editEvent(file), ctx);
 		expect(state.instances).toHaveLength(1);
 		const client = state.instances[0];
+		expect(client.refreshOpenFiles).not.toHaveBeenCalled();
 		const uri = pathToUri(file);
 		client.publishCountValue = 1;
-		client.diagnosticsMap.set(uri, [
-			{ range: { start: { line: 0, character: 0 } }, severity: 1, message: "unresolved name x" },
-		]);
+		client.diagnosticsMap.set(uri, [diag("unresolved name x", 1)]);
 
 		// Every tool_result re-checks the delta; nothing changed since the last
 		// check (still count 0 -> going to 1 for the FIRST time here), so this
@@ -197,9 +287,7 @@ describe("lsp wiring", () => {
 
 		// The server publishes after the turn settled: nothing is sent now…
 		client.publishCountValue = 1;
-		client.diagnosticsMap.set(pathToUri(file), [
-			{ range: { start: { line: 0, character: 0 } }, severity: 1, message: "unresolved name y" },
-		]);
+		client.diagnosticsMap.set(pathToUri(file), [diag("unresolved name y", 1)]);
 		expect(delivered).toHaveLength(0);
 
 		// …and the next run — a harness notification's as much as a prompt's,

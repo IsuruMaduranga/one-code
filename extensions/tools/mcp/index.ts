@@ -312,23 +312,34 @@ function mcpExtension(pi: ExtensionAPI) {
 
 	/** Servers with a connect in flight (startup, a reconnect, an authenticate): not dropped while it runs. */
 	const connectingNames = new Set<string>();
+	// Keep each transport's close operation available through discovery and adoption.
+	const pendingCloses = new Set<() => Promise<void>>();
+	// A reopened /mcp panel can disable a server while its original sign-in is pending.
+	const signIns = new Map<string, () => Promise<void>>();
 	const connectOne = async (server: McpServer): Promise<void> => {
 		failures = failures.filter((f) => f.server.name !== server.name);
 		oauthNeeded.delete(server.name);
 		const provider = server.kind === "http" && hasStoredTokens(server) ? silentProvider(server) : undefined;
 		connectingNames.add(server.name);
+		let closeOpening: (() => Promise<void>) | undefined;
 		try {
-			const connection = await connect(server, provider);
-			if (!alive()) {
+			const connection = await connect(server, provider, (closeTransport) => {
+				if (!alive()) throw new Error("MCP session ended before connecting");
+				if (disabledNames.has(server.name)) throw new Error("MCP server disabled before connecting");
+				closeOpening = closeTransport;
+				pendingCloses.add(closeTransport);
+			});
+			if (!alive() || disabledNames.has(server.name)) {
 				await close(connection);
 				return;
 			}
 			adoptConnection(server, connection);
 		} catch (error) {
-			if (!alive()) return;
+			if (!alive() || disabledNames.has(server.name)) return;
 			if (server.kind === "http" && isUnauthorized(error)) oauthNeeded.add(server.name);
 			else failures.push({ server, error: mcpResultText.failure(failureOf(error)) });
 		} finally {
+			if (closeOpening) pendingCloses.delete(closeOpening);
 			connectingNames.delete(server.name);
 		}
 	};
@@ -648,7 +659,8 @@ function mcpExtension(pi: ExtensionAPI) {
 	});
 
 	pi.on("session_shutdown", async () => {
-		await Promise.all([...connections.values()].map((connection) => close(connection)));
+		const pending = [...pendingCloses, ...signIns.values()];
+		await Promise.all([...pending.map((end) => end()), ...Array.from(connections.values(), close)]);
 		connections.clear();
 	});
 
@@ -851,20 +863,20 @@ function mcpExtension(pi: ExtensionAPI) {
 				syncRepaint();
 			};
 
-			const runDisable = (entry: McpEntry) => {
+			const runDisable = async (entry: McpEntry) => {
 				const server = servers.find((s) => s.name === entry.name);
-				if (!server || busy.has(entry.name)) return; // don't cut across an in-flight connect
+				const cancelSignIn = signIns.get(entry.name);
+				if (!server || (busy.has(entry.name) && !cancelSignIn)) return;
 				setMcpServerDisabled(entry.name, true, classify(server).scope, ctx.cwd, home);
 				disabledNames.add(entry.name);
 				const existing = connections.get(entry.name);
-				if (existing) {
-					connections.delete(entry.name);
-					void close(existing);
-				}
+				connections.delete(entry.name);
+				const stopping = Promise.all([cancelSignIn?.(), existing && close(existing)]);
 				state.detail = undefined;
 				emitInstructions(); // drops the disabled server's instructions reminder
 				notices = [`Disabled "${entry.name}". Its tools stay unavailable until re-enabled.`];
 				syncRepaint();
+				await stopping;
 			};
 
 			const runEnable = async (entry: McpEntry) => {
@@ -885,9 +897,9 @@ function mcpExtension(pi: ExtensionAPI) {
 				syncRepaint();
 			};
 
-			const runAuthenticate = async (entry: McpEntry) => {
+			const runAuthenticate = async (entry: McpEntry, signal: AbortSignal) => {
 				const server = servers.find((s) => s.name === entry.name);
-				if (!server || busy.has(entry.name)) return;
+				if (!alive() || !server || disabledNames.has(entry.name) || busy.has(entry.name)) return;
 				if (server.kind !== "http") {
 					notices = [`"${entry.name}" is not an http server; OAuth is unavailable.`];
 					repaint();
@@ -900,12 +912,13 @@ function mcpExtension(pi: ExtensionAPI) {
 					const connection = await runOAuthFlow({
 						server,
 						home,
+						signal,
 						onPrompt: (message) => {
 							notices = message.split("\n");
 							repaint();
 						},
 					});
-					if (!alive()) {
+					if (!alive() || signal.aborted) {
 						await close(connection); // see runReconnect
 						return;
 					}
@@ -913,10 +926,10 @@ function mcpExtension(pi: ExtensionAPI) {
 					emitInstructions();
 					notices = [`Authenticated "${entry.name}".`];
 				} catch (error) {
-					notices = [`Authentication failed: ${mcpResultText.failure(failureOf(error))}`];
+					if (!signal.aborted) notices = [`Authentication failed: ${mcpResultText.failure(failureOf(error))}`];
 				} finally {
 					busy.delete(entry.name);
-					syncRepaint();
+					if (alive() && !signal.aborted) syncRepaint();
 				}
 			};
 
@@ -940,14 +953,25 @@ function mcpExtension(pi: ExtensionAPI) {
 						void guarded(runReconnect(effect.entry));
 						return;
 					case "disable":
-						runDisable(effect.entry);
+						void guarded(runDisable(effect.entry));
 						return;
 					case "enable":
 						void guarded(runEnable(effect.entry));
 						return;
-					case "authenticate":
-						void guarded(runAuthenticate(effect.entry));
+					case "authenticate": {
+						const name = effect.entry.name;
+						if (signIns.has(name)) return;
+						const controller = new AbortController();
+						const work = guarded(runAuthenticate(effect.entry, controller.signal));
+						const cancel = () => {
+							controller.abort();
+							return work;
+						};
+						signIns.set(name, cancel);
+						const forget = () => signIns.delete(name);
+						void work.then(forget, forget);
 						return;
+					}
 				}
 			};
 

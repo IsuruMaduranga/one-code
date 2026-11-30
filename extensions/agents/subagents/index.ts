@@ -419,7 +419,16 @@ function subagentsExtension(pi: ExtensionAPI) {
 		const exits = stopAllAgents();
 		panel.dispose();
 		shared.lastCtx = undefined;
-		await Promise.race([Promise.allSettled(exits), new Promise((resolve) => setTimeout(resolve, 1_500))]);
+		if (exits.length === 0) return;
+		let timer: NodeJS.Timeout | undefined;
+		try {
+			const deadline = new Promise<void>((resolve) => {
+				timer = setTimeout(resolve, 1_500);
+			});
+			await Promise.race([Promise.allSettled(exits), deadline]);
+		} finally {
+			clearTimeout(timer);
+		}
 	});
 
 	// What reaches the main conversation from an agent: its messages, its reports and its output file (hand-back.ts).

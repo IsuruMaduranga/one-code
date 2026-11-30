@@ -172,6 +172,19 @@ describe("McpOAuthProvider", () => {
 		expect(make().clientMetadata.redirect_uris).toEqual(["http://127.0.0.1:5000/callback"]);
 	});
 
+	it("keeps a replacement's credentials when a cancelled provider receives a late SDK callback", () => {
+		const owner = new AbortController();
+		const old = new McpOAuthProvider({ server: srv, home, env, signal: owner.signal });
+		old.saveTokens({ access_token: "old", token_type: "bearer" });
+		owner.abort();
+		make().saveTokens({ access_token: "replacement", token_type: "bearer" });
+
+		expect(() => old.saveCodeVerifier("late-verifier")).toThrow();
+		expect(() => old.invalidateCredentials("tokens")).toThrow();
+		expect(readAuth(srv, home, env).tokens?.access_token).toBe("replacement");
+		expect(readAuth(srv, home, env).codeVerifier).toBeUndefined();
+	});
+
 	it("throws when asked to redirect without an opener (silent reconnect)", () => {
 		expect(() => make().redirectToAuthorization(new URL("https://auth.example/authorize"))).toThrow(mcpResultText.needsAuthentication({ server: "srv" }));
 	});

@@ -41,6 +41,15 @@ describe("trimToTurnBoundary", () => {
 		expect(trimToTurnBoundary(context)).toEqual(context);
 	});
 
+	it.each(["compactionSummary", "branchSummary"])("keeps a %s while dropping orphan tool results", (role) => {
+		const summary = msg(role, "summary");
+		const orphan = msg("toolResult", "orphan");
+		const call = msg("assistant", "call");
+		const result = msg("toolResult", "paired");
+		expect(trimToTurnBoundary([summary, orphan, call, result])).toEqual([summary, call, result]);
+		expect(trimToTurnBoundary([summary, orphan])).toEqual([summary]);
+	});
+
 	it("returns nothing when there is no safe boundary", () => {
 		expect(trimToTurnBoundary([msg("toolResult", "x"), msg("toolResult", "y")])).toEqual([]);
 		expect(trimToTurnBoundary([])).toEqual([]);

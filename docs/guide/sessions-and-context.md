@@ -234,17 +234,22 @@ Restored from the session file:
   against the current contents on disk.
 - The structured task list.
 - The plan file, when the session was in plan mode.
+- The branch's [permission mode](permissions-modes-and-auto-mode.md#choose-the-starting-mode),
+  unless a mode flag overrides it at startup. A saved bypass mode alone
+  never enables bypass.
+- The branch's reasoning effort on resume, unless you specify a level at
+  launch, such as `--thinking high`. A `/tree` switch keeps your current
+  level unless the selected branch has `ultracode` enabled. In that case,
+  One Code restores that branch's ultracode level.
 - The history of subagent runs, so a finished subagent can still be
   messaged.
 
 Not restored:
 
-- The permission mode. A resumed session starts in the configured default.
 - Background shells, monitors, running subagents, and background workflow
   runs. They stop when a session ends; the next session is told what was
   stopped. A workflow can be resumed from its journal.
 - Session-only approvals from the permission prompt.
-- The reasoning effort level.
 
 ### Start over
 
