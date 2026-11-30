@@ -1097,7 +1097,7 @@ describe("the classifier's view and a user's approval of a call under the sandbo
 });
 
 describe("a host the settings do not list", () => {
-	function gate(mode: string, answers: HostAnswer[] = []) {
+	function gate(mode: string, answers: (HostAnswer | Promise<HostAnswer>)[] = []) {
 		const asked: string[] = [];
 		const hosts = createHostGate({
 			mode: () => mode,
@@ -1128,6 +1128,20 @@ describe("a host the settings do not list", () => {
 		expect(await hosts.ask({ host: "a.example" })).toBe(false);
 		expect(asked).toEqual(["a.example", "b.example", "c.example", "a.example"]);
 		expect(hosts.sessionHosts()).toEqual(["c.example"]);
+	});
+
+	it("asks again when the previous run ends while its host prompt is open", async () => {
+		let answer!: (choice: HostAnswer) => void;
+		const pending = new Promise<HostAnswer>((resolve) => { answer = resolve; });
+		const { hosts, asked } = gate("default", [pending, "no"]);
+		const host = { host: "a.example" };
+		const first = hosts.ask(host);
+		await vi.waitFor(() => expect(asked).toEqual([host.host]));
+		hosts.endRun();
+		const next = hosts.ask(host);
+		answer("no");
+		expect(await Promise.all([first, next])).toEqual([false, false]);
+		expect(asked).toEqual([host.host, host.host]);
 	});
 
 	it("refuses when there is no one to ask, and asks again next time", async () => {
