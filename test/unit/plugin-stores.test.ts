@@ -61,6 +61,16 @@ describe("atomic-write", () => {
 });
 
 describe("override stores", () => {
+	it.each(['{"one@test":false,}', '["one@test"]'])("preserves invalid plugin overrides until the file is repaired", (original) => {
+		const path = join(root, "overrides.json");
+		writeFileSync(path, original);
+		expect(() => setOverride(root, "two@test", true)).toThrow(path);
+		expect(readFileSync(path, "utf8")).toBe(original);
+		writeFileSync(path, JSON.stringify({ "one@test": false, version: 2 }));
+		setOverride(root, "two@test", true);
+		expect(readJsonFile(path)).toEqual({ "one@test": false, "two@test": true, version: 2 });
+	});
+
 	it("plugin overrides round-trip and drop non-boolean values", () => {
 		setOverride(root, "a@m", false);
 		setOverride(root, "b@m", true);
