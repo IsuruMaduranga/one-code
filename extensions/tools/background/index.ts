@@ -500,10 +500,10 @@ function backgroundExtension(pi: ExtensionAPI) {
 			// The command's own host list ends with the monitor.
 			void finished.then(() => sandboxRun?.finish());
 
-			// `after` follows the batch's events: what the sandbox denied, on the batch that ends the monitor.
+			// The expiry and any sandbox diagnostics follow the bounded events in the final batch.
 			const flush = (force = false, after = "") => {
 				flushTimer = undefined;
-				if (batchSize(pending) === 0) return;
+				if (batchSize(pending) === 0 && !after) return;
 				if (!force && notify.holding()) {
 					// Held after an interrupt: one bounded batch accumulates (its
 					// overflow counted) instead of one held message per flush, and
@@ -567,8 +567,8 @@ function backgroundExtension(pi: ExtensionAPI) {
 					if (expired) {
 						// The expiry line rides the monitor's last batch and is no event.
 						const duration = formatDuration(0, timeoutMs).replace(/ 0[sm]$/, "");
-						pushEvent(pending, text.monitor.expired({ duration, events: eventCount, stderrPath: stderrWritten ? task.logPath : undefined }));
-						flush(true, denied);
+						const expiry = text.monitor.expired({ duration, events: eventCount, stderrPath: stderrWritten ? task.logPath : undefined });
+						flush(true, [expiry, denied].filter(Boolean).join("\n"));
 						return;
 					}
 					flush(true);

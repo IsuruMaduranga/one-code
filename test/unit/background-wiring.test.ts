@@ -785,12 +785,13 @@ describe("background wiring: monitor lifecycle (LIFECYCLE-REVIEW-2026-09-06)", (
 		expect(silent).not.toContain(words.tasks.noOutputYet);
 	});
 
-	it("a monitor's deadline ends it with Claude Code 2.1.327's expiry line in its last batch, and no stopped notice", async () => {
+	it.each([0, 60])("the monitor keeps its expiry notice with %i pending events, and sends no stopped notice", async (events) => {
 		const fake = mount();
 		const ctx = liveSessionCtx();
+		await fake.fire("agent_start", {}, ctx);
 		const start = (await fake.tools.get("monitor")!.execute(
 			"c1",
-			{ command: "echo one; sleep 30", description: "slow", timeout_ms: 1000 },
+			{ command: `for ((i=0; i<${events}; i++)); do echo event; done; sleep 30`, description: "slow", timeout_ms: 1000 },
 			undefined,
 			undefined,
 			ctx,
@@ -802,7 +803,7 @@ describe("background wiring: monitor lifecycle (LIFECYCLE-REVIEW-2026-09-06)", (
 		const texts = fake.sentMessages.map((m) => (m.message.content as Array<{ text?: string }>)[0]?.text ?? "");
 		const all = texts.join("\n");
 		expect(all).toContain(`<task-id>${start.details.taskId}</task-id>`);
-		expect(all).toContain(escapeTaskText(words.monitor.expired({ duration: "1s", events: 1 })));
+		expect(all).toContain(escapeTaskText(words.monitor.expired({ duration: "1s", events })));
 		expect(all).not.toContain(summaryTag(monitorEndedSummary("slow", "killed", true)));
 		expect(all).not.toContain("<status>");
 	});
