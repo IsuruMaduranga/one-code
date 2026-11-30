@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sanitizePathSegment } from "../../extensions/lib/plugins/plugin-root.ts";
+import { resolveLanguageServers } from "../../extensions/lib/profile/language-servers.ts";
+import { routeForExtension } from "../../extensions/tools/lsp/servers.ts";
 import {
 	collectRawServers,
 	pluginDataDir,
@@ -219,6 +221,16 @@ describe("extension routing", () => {
 		expect(routing.byExtension.get(".x")?.key).toBe("plugin:a:s1");
 		expect(routing.byExtension.get(".y")?.key).toBe("plugin:b:s2");
 		expect(routing.collisions).toEqual([]);
+	});
+
+	it("selects an enabled plugin, then a profile server, then the built-in for each extension", () => {
+		const plugin = server("demo", "custom", [".js"]);
+		const { byExtension } = resolveExtensionRouting([plugin]);
+		const profiles = resolveLanguageServers({ product: { command: "p", extensions: { ".js": "js", ".jsx": "jsx" } } }, "/p");
+		expect(routeForExtension(".js", byExtension, profiles)).toEqual({ kind: "plugin", server: plugin });
+		expect(routeForExtension(".jsx", byExtension, profiles)).toEqual({ kind: "profile", server: profiles[0] });
+		expect(routeForExtension(".mjs", byExtension, profiles)).toMatchObject({ kind: "builtin", languageId: "javascript" });
+		expect(routeForExtension(".txt", byExtension, profiles)).toBeUndefined();
 	});
 
 	it("is deterministic on collision (sorted by key, first wins) and records the loser", () => {

@@ -36,21 +36,15 @@ import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil
 import { Type } from "typebox";
 import { deferBaseTool } from "../../lib/request/deferred.ts";
 import { absoluteFrom } from "../../lib/profile/paths.ts";
-import { defaultDiscoverRoots, discoverPlugins, pluginResources } from "../../lib/plugins/plugins.ts";
+import { defaultDiscoverRoots, discoverPlugins } from "../../lib/plugins/plugins.ts";
 import { REMINDER_CHANNEL, type ReminderPayload } from "../../lib/request/reminders.ts";
 import { toolRenderers, cutPlainText } from "../../lib/ui/tui-render.ts";
 import { type DiskChange, LspClient, type LspClientOptions, pathToUri } from "./client.ts";
 import { filterDiagnostics, formatDiagnostics, type LspDiagnostic, type SeverityFilter } from "./format.ts";
 import { describeStartFailure, INSTALL_HINTS } from "./install-hints.ts";
 import { withKeepAlive } from "../../lib/core/keep-alive.ts";
-import {
-	pluginLanguageId,
-	readManifestLspServers,
-	type ResolvedPluginServer,
-	resolveExtensionRouting,
-	resolvePluginServers,
-} from "./plugin-servers.ts";
-import { findProjectRoot, serverForPath, typescriptPreflight } from "./servers.ts";
+import { loadPluginRouting, pluginLanguageId, type ResolvedPluginServer } from "./plugin-servers.ts";
+import { findProjectRoot, routeForExtension, typescriptPreflight } from "./servers.ts";
 import { computeDelta, DeliveredTracker, fingerprintDiagnostic, formatNewDiagnostics, markDelivered } from "./watcher.ts";
 import { registerLocalCommand } from "../../lib/ui/local-command.ts";
 import { singleFlight } from "../../lib/core/single-flight.ts";
@@ -83,12 +77,6 @@ interface ResolvedTarget {
 	fixHints?: ResolvedFixHints;
 }
 
-interface PluginRouting {
-	byExtension: Map<string, ResolvedPluginServer>;
-	collisions: string[];
-	diagnostics: string[];
-}
-
 function lspExtension(pi: ExtensionAPI) {
 	const text = requireText("lsp");
 	const clients = new Map<string, LspClient>();
@@ -100,29 +88,9 @@ function lspExtension(pi: ExtensionAPI) {
 
 	// Built lazily on the first file touched — never at session_start
 	// (findings §15: serial session_start work delays the prompt).
-	let routing: PluginRouting | undefined;
-	const pluginRouting = (cwd: string): PluginRouting => (routing ??= buildPluginRouting(cwd));
-
-	function buildPluginRouting(cwd: string): PluginRouting {
-		const discovered = discoverPlugins(defaultDiscoverRoots(getAgentDir(), cwd));
-		const diagnostics: string[] = [];
-		const servers: ResolvedPluginServer[] = [];
-		for (const plugin of discovered.enabledPlugins) {
-			const { lspConfig } = pluginResources(plugin);
-			const manifestServers = readManifestLspServers(plugin.path);
-			if (!lspConfig && manifestServers === undefined) continue;
-			const resolved = resolvePluginServers(
-				{ name: plugin.name, path: plugin.path, dataRoot: plugin.dataRoot },
-				lspConfig,
-				manifestServers,
-				process.env,
-			);
-			servers.push(...resolved.servers);
-			diagnostics.push(...resolved.diagnostics);
-		}
-		const routed = resolveExtensionRouting(servers);
-		return { byExtension: routed.byExtension, collisions: routed.collisions, diagnostics };
-	}
+	let routing: ReturnType<typeof loadPluginRouting> | undefined;
+	const pluginRouting = (cwd: string) =>
+		(routing ??= loadPluginRouting(discoverPlugins(defaultDiscoverRoots(getAgentDir(), cwd)).enabledPlugins, process.env));
 
 	/** The target for a file a profile-declared server serves: rooted at the nearest marker, else the session's directory. */
 	const productTarget = (server: ResolvedLanguageServer, path: string, cwd: string): ResolvedTarget => {
@@ -140,8 +108,10 @@ function lspExtension(pi: ExtensionAPI) {
 	};
 
 	const resolveTarget = (path: string, cwd: string): ResolvedTarget | undefined => {
-		const pluginServer = pluginRouting(cwd).byExtension.get(extname(path).toLowerCase());
-		if (pluginServer) {
+		const match = routeForExtension(extname(path).toLowerCase(), pluginRouting(cwd).byExtension, activeProfile().languageServers);
+		if (!match) return undefined;
+		if (match.kind === "plugin") {
+			const pluginServer = match.server;
 			return {
 				key: pluginServer.key,
 				root: pluginServer.workspaceFolder ?? cwd,
@@ -157,14 +127,7 @@ function lspExtension(pi: ExtensionAPI) {
 				plugin: pluginServer,
 			};
 		}
-		// The profile's own servers come before the base's table: a product that
-		// declares one for an extension means it (an installed plugin still wins,
-		// above, as the user's explicit choice).
-		const extension = extname(path).toLowerCase();
-		const productServer = activeProfile().languageServers.find((server) => server.languageByExtension[extension] !== undefined);
-		if (productServer) return productTarget(productServer, path, cwd);
-		const match = serverForPath(path);
-		if (!match) return undefined;
+		if (match.kind === "profile") return productTarget(match.server, path, cwd);
 		const root = findProjectRoot(path, match.config.rootMarkers, cwd);
 		const builtinServerId = match.config.sharedId ?? match.languageId;
 		return {

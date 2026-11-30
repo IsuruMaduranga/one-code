@@ -9,6 +9,8 @@ import { existsSync } from "node:fs";
 import { dirname, extname, join } from "node:path";
 import type { LspFailure } from "./text.ts";
 import { ancestorDirs } from "../../lib/context/instructions.ts";
+import type { ResolvedLanguageServer } from "../../lib/profile/language-servers.ts";
+import type { ResolvedPluginServer } from "./plugin-servers.ts";
 
 export interface ServerConfig {
 	command: string;
@@ -57,11 +59,29 @@ export function languageIdForPath(path: string): string | undefined {
 	return LANGUAGE_BY_EXTENSION[extname(path).toLowerCase()];
 }
 
-export function serverForPath(path: string): { languageId: string; config: ServerConfig } | undefined {
-	const languageId = languageIdForPath(path);
+function builtinForExtension(extension: string): { languageId: string; config: ServerConfig } | undefined {
+	const languageId = LANGUAGE_BY_EXTENSION[extension];
 	if (!languageId) return undefined;
 	const config = SERVERS[languageId];
 	return config ? { languageId, config } : undefined;
+}
+
+export function serverForPath(path: string) {
+	return builtinForExtension(extname(path).toLowerCase());
+}
+
+/** Select the editor's server for a lowercase file extension, including the leading dot. */
+export function routeForExtension(
+	extension: string,
+	plugins: ReadonlyMap<string, ResolvedPluginServer>,
+	profileServers: readonly ResolvedLanguageServer[],
+) {
+	const plugin = plugins.get(extension);
+	if (plugin) return { kind: "plugin" as const, server: plugin };
+	const profile = profileServers.find((server) => server.languageByExtension[extension] !== undefined);
+	if (profile) return { kind: "profile" as const, server: profile };
+	const builtin = builtinForExtension(extension);
+	if (builtin) return { kind: "builtin" as const, ...builtin };
 }
 
 /** Nearest ancestor directory containing one of the language's root markers. */

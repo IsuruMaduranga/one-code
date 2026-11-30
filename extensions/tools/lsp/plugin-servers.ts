@@ -25,6 +25,7 @@
 import { readFileSync } from "node:fs";
 import { extname, isAbsolute, join, resolve } from "node:path";
 import { pathWithinBase, sanitizePathSegment } from "../../lib/plugins/plugin-root.ts";
+import { pluginResources } from "../../lib/plugins/plugins.ts";
 import { normalizeExtension } from "../../lib/profile/language-servers.ts";
 
 export interface ResolvedPluginServer {
@@ -322,6 +323,21 @@ export function resolveExtensionRouting(servers: ResolvedPluginServer[]): Extens
 		}
 	}
 	return { byExtension, collisions };
+}
+
+/** Read the enabled plugins' declarations without starting any server. */
+export function loadPluginRouting(plugins: readonly PluginServerSource[], env: NodeJS.ProcessEnv) {
+	const diagnostics: string[] = [];
+	const servers: ResolvedPluginServer[] = [];
+	for (const plugin of plugins) {
+		const { lspConfig } = pluginResources(plugin);
+		const manifestServers = readManifestLspServers(plugin.path);
+		if (!lspConfig && manifestServers === undefined) continue;
+		const resolved = resolvePluginServers(plugin, lspConfig, manifestServers, env);
+		servers.push(...resolved.servers);
+		diagnostics.push(...resolved.diagnostics);
+	}
+	return { ...resolveExtensionRouting(servers), diagnostics };
 }
 
 /** LanguageId a plugin server uses for a path (routing already matched it). */
