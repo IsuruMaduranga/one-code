@@ -112,8 +112,17 @@ describe("whichOnPath on Windows with npm's three shims side by side", () => {
 		expect(whichOnPath(join(dir, "tsls"), env, "win32")).toBe(join(dir, "tsls.cmd"));
 	});
 
+	it("skips an extensionless script when the Windows shim is farther down PATH or absent", () => {
+		const scripts = join(dir, "scripts");
+		mkdirSync(scripts);
+		writeFileSync(join(scripts, "tsls"), "#!/bin/sh\n", { mode: 0o755 });
+		expect(whichOnPath("tsls", { ...env, PATH: [scripts, dir].join(delimiter) }, "win32")).toBe(join(dir, "tsls.cmd"));
+		expect(whichOnPath("tsls", { ...env, PATH: scripts }, "win32")).toBeUndefined();
+	});
+
 	it("still takes a name spelled with its extension as-is", () => {
 		expect(whichOnPath("tsls.cmd", env, "win32")).toBe(join(dir, "tsls.cmd"));
+		expect(whichOnPath("tsls.cmd", { ...env, PATHEXT: ".EXE" }, "win32")).toBe(join(dir, "tsls.cmd"));
 	});
 
 	it("reads PATH and PATHEXT by any key case, the shape a spread of process.env has on Windows", () => {

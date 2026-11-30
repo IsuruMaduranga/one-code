@@ -6,22 +6,22 @@
  */
 
 import { accessSync, constants, statSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { delimiter, join, win32 } from "node:path";
 
 export function whichOnPath(command: string, env: NodeJS.ProcessEnv, platform: string = process.platform): string | undefined {
 	if (!command) return undefined;
 	// Windows resolves `foo` to `foo.exe`/`foo.cmd` whether or not a directory is
 	// spelled (`node_modules/.bin/tsserver` is `…\tsserver.cmd` on disk), so the
 	// extension list applies to both forms; elsewhere only the literal name counts.
-	// The bare name comes LAST on Windows, and only when it already carries a
-	// PATHEXT extension: npm puts three shims per global next to each other
-	// (`tsserver`, a POSIX sh script for Git Bash; `tsserver.cmd`; `tsserver.ps1`)
-	// and the extensionless one is not a Windows executable — CreateProcess
-	// refuses it with ENOENT, which is what every npm-installed language server
-	// did on a real Windows machine until 2026-09-19 (findings §22).
-	const pathext = platform === "win32" ? (envVar(env, "PATHEXT") ?? ".EXE;.CMD;.BAT").split(";").filter(Boolean) : [];
-	const hasPathext = pathext.some((ext) => command.toLowerCase().endsWith(ext.toLowerCase()));
-	const extensions = platform === "win32" ? (hasPathext ? ["", ...pathext] : [...pathext, ""]) : [""];
+	// Prefer an explicitly named PATHEXT file. Keep other explicit extensions
+	// as a last resort, e.g. a .cmd named on a machine with a custom PATHEXT.
+	// An extensionless npm shim is a POSIX script that Windows cannot start.
+	const extensions = platform === "win32" ? (envVar(env, "PATHEXT") ?? ".EXE;.CMD;.BAT").split(";").filter(Boolean) : [];
+	if (platform !== "win32" || extensions.some((ext) => command.toLowerCase().endsWith(ext.toLowerCase()))) {
+		extensions.unshift("");
+	} else if (win32.extname(command)) {
+		extensions.push("");
+	}
 	if (command.includes("/") || command.includes("\\")) {
 		return extensions.map((ext) => command + ext).find(isExecutable);
 	}
