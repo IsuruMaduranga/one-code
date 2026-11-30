@@ -387,6 +387,68 @@ describe("a resumed agent's background turn", () => {
 		expect(h.tasks.get(reply.details.taskId!)?.status).toBe("running");
 		expect(runtime.runner.run.mock.calls[0][0].background).toBe(true);
 	});
+
+	it.each(["abort", "worktree cleanup", "session shutdown"])("waits for the stopped resident during %s before reopening its transcript", async (phase) => {
+		const runtime = fakeResident();
+		const worktree = { path: mkdtempSync(join(dir, "worktree-")), branch: "agent-wt", baseCommit: "abc" };
+		let release!: () => void;
+		const waiting = new Promise<void>((resolve) => { release = resolve; });
+		vi.spyOn(worktrees, "isGitRepo").mockResolvedValue(true);
+		vi.spyOn(worktrees, "createWorktree").mockResolvedValue(worktree);
+		const cleanup = vi.spyOn(worktrees, "cleanupWorktree").mockImplementation(async () => {
+			if (phase !== "abort") await waiting;
+			rmSync(worktree.path, { recursive: true });
+			return true;
+		});
+		// The real handle exposes exited() as soon as kill starts and returns the same teardown promise on a repeated kill.
+		let exit: Promise<void> | undefined;
+		runtime.handle.exited = () => exit !== undefined;
+		runtime.handle.kill.mockImplementation(() => {
+			if (!exit) {
+				runtime.finish([], undefined, "stopped");
+				exit = (async () => {
+					if (phase === "abort") await waiting;
+					await runtime.options().onExit?.();
+				})();
+			}
+			return exit;
+		});
+		let finishResume!: (result: ChildOutcome) => void;
+		const killResume = vi.fn(() => finishResume({ ...outcome(), aborted: "stopped" }));
+		runtime.runner.run.mockReturnValue({
+			result: new Promise((resolve) => { finishResume = resolve; }), kill: killResume,
+			snapshot: () => ({ text: "", toolCalls: 0, usage: emptyUsage() }),
+		});
+		const h = await mount();
+		const spawned = await h.call("Agent", { subagent_type: "general-purpose", name: "worker", task: "Review", isolation: "worktree" }) as { details: { agentRuns: AgentRunRecord[] } };
+		const record = spawned.details.agentRuns[0];
+		writeFileSync(join(record.sessionSearchDir, "child.jsonl"), "");
+		await h.call("task_stop", { task_id: record.taskId });
+		const send = (message: string) => h.call("SendMessage", { to: "worker", message }) as Promise<{ isError?: boolean; content: Array<{ text: string }> }>;
+		const first = send("Continue");
+		const second = send("Check the total");
+		await vi.advanceTimersByTimeAsync(0);
+		expect(runtime.runner.run).not.toHaveBeenCalled();
+
+		const shutdown = phase === "session shutdown" ? h.fake.fire("session_shutdown", {}, h.ctx) : undefined;
+		if (shutdown) await vi.advanceTimersByTimeAsync(0);
+		release();
+		const [reply, duplicate] = await Promise.all([first, second]);
+		expect(cleanup).toHaveBeenCalledOnce();
+		expect(duplicate.isError).toBe(true);
+		if (shutdown) {
+			await shutdown;
+			expect(reply.isError).toBe(true);
+			expect(runtime.runner.run).not.toHaveBeenCalled();
+		} else {
+			expect(reply.isError).toBeUndefined();
+			expect(duplicate.content[0].text).toBe(subagentResultText().refused({ kind: "stillRunning", name: "worker" }));
+			expect(runtime.runner.run).toHaveBeenCalledOnce();
+			expect(runtime.runner.run.mock.calls[0][0].cwd).toBe(dir);
+			await h.fake.fire("session_shutdown", {}, h.ctx);
+			expect(killResume).toHaveBeenCalledOnce();
+		}
+	});
 });
 
 describe.skipIf(process.platform === "win32")("a resident agent's output file", () => {

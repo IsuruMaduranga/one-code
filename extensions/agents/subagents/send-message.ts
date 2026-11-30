@@ -210,6 +210,9 @@ export function createSendMessage(
 			};
 		}
 
+		// A stopped resident reports exited as soon as abort starts. Its teardown
+		// must finish before a replacement reopens its transcript or worktree.
+		if (resident) await resident.handle.kill();
 		if (runningIds.has(record.taskId)) {
 			return {
 				content: [

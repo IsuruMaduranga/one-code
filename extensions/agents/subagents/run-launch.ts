@@ -414,15 +414,15 @@ export function createRunLaunch(
 					}
 				});
 			},
-			onExit: () => {
+			onExit: async () => {
 				if (reaper) clearTimeout(reaper);
-				live.finish(stoppedTaskIds.has(p.record.taskId) ? "stopped" : false);
-				if (residents.get(p.record.taskId) === resident) residents.delete(p.record.taskId);
-				liveHandles.delete(p.record.taskId);
-				// Returned, not voided: kill() settles after the cleanup, so the
-				// session_shutdown grace covers it.
-				if (worktree) return cleanupWorktree(parentCwd, worktree);
-				return undefined;
+				// Keep the handle registered so a resume or shutdown joins the cleanup.
+				try {
+					if (worktree) await cleanupWorktree(parentCwd, worktree);
+				} finally {
+					live.finish(stoppedTaskIds.has(p.record.taskId) ? "stopped" : false);
+					if (residents.get(p.record.taskId) === resident) residents.delete(p.record.taskId);
+				}
 			},
 		}).catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))));
 		if (started instanceof Error) {
