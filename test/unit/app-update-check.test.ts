@@ -60,7 +60,7 @@ describe("pickAvailableVersion", () => {
 
 type SessionStartHandler = (event: unknown, ctx: unknown) => void;
 
-function harness() {
+function harness(mode = "tui") {
 	let handler: SessionStartHandler | undefined;
 	const pi = {
 		on: (event: string, fn: SessionStartHandler) => {
@@ -68,7 +68,7 @@ function harness() {
 		},
 	};
 	const notify = vi.fn();
-	const ctx = { hasUI: true, ui: { notify } };
+	const ctx = { mode, hasUI: true, ui: { notify } };
 	return { pi, ctx, notify, fire: () => handler?.({}, ctx) };
 }
 
@@ -149,6 +149,17 @@ describe("createUpdateCheck", () => {
 		await flush();
 		expect(headless.notify).not.toHaveBeenCalled();
 		expect(fetchSpy).not.toHaveBeenCalled();
+	});
+
+	it("skips the registry check when an RPC client provides a UI", async () => {
+		const fetchMock = vi.fn(async () => ({ ok: true, json: async () => packument("9.9.9", {}) }));
+		vi.stubGlobal("fetch", fetchMock);
+		const rpc = harness("rpc");
+		createUpdateCheck({ currentVersion: "0.1.0", upgradeHint: "upgrade" })(rpc.pi);
+		rpc.fire();
+		await flush();
+		expect(fetchMock).not.toHaveBeenCalled();
+		expect(rpc.notify).not.toHaveBeenCalled();
 	});
 });
 

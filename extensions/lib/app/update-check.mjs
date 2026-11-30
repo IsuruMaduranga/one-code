@@ -173,7 +173,7 @@ export function createUpdateCheck({ currentVersion, upgradeHint, stampPath, minR
 		pi.on("session_start", (_event, ctx) => {
 			if (process.env[NO_UPDATE_CHECK_VAR] === "1") return;
 			if (isOffline()) return;
-			if (!ctx.hasUI) return; // print/rpc runs stay clean for parsers
+			if (!ctx.hasUI || ctx.mode !== "tui") return; // RPC also provides a UI.
 			// Fire-and-forget: session_start handlers run serially before the
 			// prompt opens, so this must never be awaited.
 			void (async () => {
