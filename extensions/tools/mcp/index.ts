@@ -29,6 +29,7 @@ import { toolRenderers } from "../../lib/ui/tui-render.ts";
 import {
 	callTool,
 	close,
+	type ClosableConnection,
 	type Connection,
 	connect,
 	type FailedConnection,
@@ -312,13 +313,20 @@ function mcpExtension(pi: ExtensionAPI) {
 
 	/** Servers with a connect in flight (startup, a reconnect, an authenticate): not dropped while it runs. */
 	const connectingNames = new Set<string>();
+	// Shutdown owns the client from transport startup through discovery and adoption.
+	const openingConnections = new Set<ClosableConnection>();
 	const connectOne = async (server: McpServer): Promise<void> => {
 		failures = failures.filter((f) => f.server.name !== server.name);
 		oauthNeeded.delete(server.name);
 		const provider = server.kind === "http" && hasStoredTokens(server) ? silentProvider(server) : undefined;
 		connectingNames.add(server.name);
+		let opening: ClosableConnection | undefined;
 		try {
-			const connection = await connect(server, provider);
+			const connection = await connect(server, provider, (pending) => {
+				if (!alive()) throw new Error("MCP session ended before connecting");
+				opening = pending;
+				openingConnections.add(pending);
+			});
 			if (!alive()) {
 				await close(connection);
 				return;
@@ -329,6 +337,7 @@ function mcpExtension(pi: ExtensionAPI) {
 			if (server.kind === "http" && isUnauthorized(error)) oauthNeeded.add(server.name);
 			else failures.push({ server, error: mcpResultText.failure(failureOf(error)) });
 		} finally {
+			if (opening) openingConnections.delete(opening);
 			connectingNames.delete(server.name);
 		}
 	};
@@ -648,7 +657,7 @@ function mcpExtension(pi: ExtensionAPI) {
 	});
 
 	pi.on("session_shutdown", async () => {
-		await Promise.all([...connections.values()].map((connection) => close(connection)));
+		await Promise.all([...openingConnections, ...connections.values()].map(close));
 		connections.clear();
 	});
 

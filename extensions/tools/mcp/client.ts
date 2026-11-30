@@ -105,6 +105,8 @@ export interface Connection {
 	closing?: boolean;
 }
 
+export type ClosableConnection = Pick<Connection, "server" | "client" | "closing">;
+
 const STDERR_TAIL_CAP = 8_000;
 
 /**
@@ -351,8 +353,13 @@ async function connectOrClose(
 	}
 }
 
-export async function connect(server: McpServer, authProvider?: OAuthClientProvider): Promise<Connection> {
+export async function connect(
+	server: McpServer,
+	authProvider?: OAuthClientProvider,
+	onOpen?: (connection: ClosableConnection) => void,
+): Promise<Connection> {
 	const { client, transport, stderrTail } = await openClient(server, authProvider);
+	onOpen?.({ server, client });
 	await connectOrClose(client, transport, server, stderrTail);
 	return finalizeConnection(client, server, stderrTail);
 }
@@ -477,7 +484,7 @@ export async function readResourceDir(connection: Connection, uri: string, signa
  */
 export const CLOSE_TIMEOUT_MS = STDIO_CLOSE_MAX_MS + 500;
 
-export async function close(connection: Connection): Promise<void> {
+export async function close(connection: ClosableConnection): Promise<void> {
 	connection.closing = true;
 	try {
 		await withTimeout(connection.client.close(), CLOSE_TIMEOUT_MS, "close", connection.server.name);
