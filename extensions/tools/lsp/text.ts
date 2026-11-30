@@ -56,6 +56,7 @@ export interface LspResultText {
 	/** The tool's result. */
 	diagnostics: {
 		none: string;
+		readError(error: { message: string; code?: string }): string;
 		summary(p: { errors: number; warnings: number; total: number }): string;
 		line(p: { path: string; diagnostic: ShownDiagnostic }): string;
 		more(count: number): string;
@@ -136,6 +137,11 @@ export const lspResultText: LspResultText = {
 	failure,
 	diagnostics: {
 		none: "No diagnostics.",
+		readError: ({ message, code }) => {
+			if (code === "ENOENT" || code === "ENOTDIR") return `${message}\nCheck that the file exists and retry with its current path.`;
+			if (code === "EACCES" || code === "EPERM") return `${message}\nCheck that you can read the file and access its parent directories, then retry.`;
+			return message;
+		},
 		summary: ({ errors, warnings, total }) =>
 			[errors ? plural(errors, "error") : "", warnings ? plural(warnings, "warning") : ""].filter(Boolean).join(", ") || `${total} diagnostics`,
 		line: ({ path, diagnostic: d }) =>

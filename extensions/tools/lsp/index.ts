@@ -425,7 +425,12 @@ function lspExtension(pi: ExtensionAPI) {
 						// Other open files may have changed on disk since they were
 						// sent, and the answer for this one can depend on them.
 						markChanged(client.refreshOpenFiles(path));
-						return { all: await client.getDiagnostics(path, target.languageId) };
+						try {
+							return { all: await client.getDiagnostics(path, target.languageId) };
+						} catch (error) {
+							if (error instanceof Error) error.message = lspResultText.diagnostics.readError(error as NodeJS.ErrnoException);
+							throw error;
+						}
 					})
 				: undefined;
 			if (ctx.signal?.aborted) {

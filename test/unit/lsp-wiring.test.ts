@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LspDiagnostic } from "../../extensions/tools/lsp/format.ts";
-import { pathToUri } from "../../extensions/tools/lsp/client.ts";
+import { LspClient, pathToUri } from "../../extensions/tools/lsp/client.ts";
 import lspExtension from "../../extensions/tools/lsp/index.ts";
 import { REMINDER_CHANNEL } from "../../extensions/lib/request/reminders.ts";
 import { createFakeCtx, createFakePi, type FakePi } from "./helpers/fake-pi.ts";
@@ -108,6 +108,21 @@ describe("lsp wiring", () => {
 	});
 
 	const editEvent = (path: string) => ({ toolName: "edit" as const, input: { path }, isError: false, content: [], toolCallId: "c" });
+
+	it.each([
+		["ENOENT", "Check that the file exists and retry with its current path."],
+		["EACCES", "Check that you can read the file and access its parent directories, then retry."],
+	])("keeps the %s file error and adds a recovery hint to the diagnostics tool", async (code, hint) => {
+		const message = `${code}: open 'example.py'`;
+		const getDiagnostics = vi.spyOn(LspClient.prototype, "getDiagnostics").mockRejectedValueOnce(Object.assign(new Error(message), { code }));
+		try {
+			const tool = fake.tools.get("lsp_diagnostics")!;
+			await expect(tool.execute("check", { path: "example.py" }, undefined, undefined, createFakeCtx({ cwd: dir })))
+				.rejects.toMatchObject({ code, message: `${message}\n${hint}` });
+		} finally {
+			getDiagnostics.mockRestore();
+		}
+	});
 
 	it("respawns a crashed server up to MAX_RESPAWNS, then gives up and reports once", async () => {
 		vi.useFakeTimers();
