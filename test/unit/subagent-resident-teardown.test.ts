@@ -201,6 +201,7 @@ describe("a kill as the turn ends on its own", () => {
 	function scriptedSession() {
 		let listener: Listener = () => {};
 		let finishPrompt!: () => void;
+		let rejectPrompt!: (error: Error) => void;
 		const session = {
 			...fakeSession(),
 			isIdle: true,
@@ -210,8 +211,9 @@ describe("a kill as the turn ends on its own", () => {
 			},
 			prompt: vi.fn(
 				() =>
-					new Promise<void>((resolve) => {
+					new Promise<void>((resolve, reject) => {
 						finishPrompt = resolve;
+						rejectPrompt = reject;
 					}),
 			),
 		};
@@ -229,7 +231,7 @@ describe("a kill as the turn ends on its own", () => {
 			listener({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Halfway" }], stopReason: "aborted", usage: emptyUsage() } });
 		/** pi's settle event for the run that ended. */
 		const settle = () => listener({ type: "agent_settled" });
-		return { session, run, abortedReply, settle, finishPrompt: () => finishPrompt() };
+		return { session, run, abortedReply, settle, finishPrompt: () => finishPrompt(), rejectPrompt: (error: Error) => rejectPrompt(error) };
 	}
 
 	async function resident() {
@@ -286,6 +288,24 @@ describe("a kill as the turn ends on its own", () => {
 		expect(outcomes).toHaveLength(1);
 		expect(outcomes[0].failed).toBe(true);
 		expect(outcomes[0].aborted).toBe("stopped");
+	});
+
+	it("runs an accepted follow-up when the first prompt fails before starting", async () => {
+		const { handle, outcomes, run, settle, session, rejectPrompt } = await resident();
+		try {
+			expect(await handle.send("Second task")).toBe("started");
+			rejectPrompt(new Error("First prompt failed to start"));
+			await vi.waitFor(() => expect(outcomes).toHaveLength(1));
+			expect(outcomes[0]).toMatchObject({ failed: true, output: expect.stringContaining("First prompt failed to start") });
+			expect(session.prompt).toHaveBeenNthCalledWith(2, "Second task", { expandPromptTemplates: false });
+			run("Second finished", true);
+			settle();
+			expect(outcomes).toHaveLength(2);
+			expect(outcomes[1].output).toBe("Second finished");
+			expect(handle.busy()).toBe(false);
+		} finally {
+			await handle.kill();
+		}
 	});
 
 	it("drives the strip row from the turn: running at its start, idle at its end, not woken by the abort's late message_end", async () => {

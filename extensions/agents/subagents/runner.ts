@@ -804,6 +804,8 @@ export class SubagentRuntime {
 					failed: true,
 					harnessNote,
 				});
+				// A prompt rejected before agent_start has no settle event to release its queued follow-up.
+				releasePending();
 			});
 		};
 		const releasePending = () => {
