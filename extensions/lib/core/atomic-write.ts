@@ -8,7 +8,7 @@
  * users who hand-edit them).
  */
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 let sequence = 0;
@@ -20,7 +20,10 @@ export function writeJsonAtomic(path: string, data: unknown, options: { mode?: n
 export function writeTextAtomic(path: string, text: string, options: { mode?: number } = {}): void {
 	mkdirSync(dirname(path), { recursive: true });
 	const tmp = `${path}.tmp-${process.pid}-${++sequence}`;
-	writeFileSync(tmp, text, options.mode !== undefined ? { mode: options.mode } : undefined);
+	// A replacement must not make a private settings file readable by other users.
+	const target = options.mode === undefined ? lstatSync(path, { throwIfNoEntry: false }) : undefined;
+	const mode = options.mode ?? (target?.isFile() ? target.mode & 0o666 : undefined);
+	writeFileSync(tmp, text, { mode });
 	renameSync(tmp, path);
 }
 

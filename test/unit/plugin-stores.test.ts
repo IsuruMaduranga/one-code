@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -38,6 +38,15 @@ describe("atomic-write", () => {
 		expect(readJsonFile(join(root, "missing.json"))).toBeUndefined();
 		writeFileSync(join(root, "bad.json"), "{ nope");
 		expect(readJsonFile(join(root, "bad.json"))).toBeUndefined();
+	});
+
+	it.skipIf(process.platform === "win32")("keeps an existing private file private when no mode is supplied", () => {
+		const path = join(root, "settings.json");
+		writeFileSync(path, "{}");
+		chmodSync(path, 0o600);
+		writeJsonAtomic(path, { enabled: true });
+		expect(statSync(path).mode & 0o777).toBe(0o600);
+		expect(readJsonFile(path)).toEqual({ enabled: true });
 	});
 });
 
