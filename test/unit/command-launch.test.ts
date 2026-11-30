@@ -1,6 +1,6 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { commandLaunch, isBatchFile, quoteForCmd } from "../../extensions/lib/shell-run/command-launch.ts";
 import { whichOnPath } from "../../extensions/lib/shell-run/which.ts";
@@ -75,6 +75,16 @@ describe("commandLaunch", () => {
 describe("whichOnPath for a command spelled with a directory", () => {
 	const dir = mkdtempSync(join(tmpdir(), "which-ext-"));
 	afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+	it("skips a directory named like a command and finds the next executable", () => {
+		const name = "tool.cmd";
+		const later = join(dir, "bin");
+		mkdirSync(join(dir, name));
+		mkdirSync(later);
+		writeFileSync(join(later, name), "@echo off\r\n", { mode: 0o755 });
+		expect(whichOnPath(name, { PATH: dir })).toBeUndefined();
+		expect(whichOnPath(name, { PATH: [dir, later].join(delimiter) })).toBe(join(later, name));
+	});
 
 	it("applies PATHEXT on Windows (node_modules/.bin/tsserver is tsserver.cmd on disk) and only the literal name elsewhere", () => {
 		writeFileSync(join(dir, "probe.cmd"), "@echo off\r\n", { mode: 0o755 });

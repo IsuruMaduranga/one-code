@@ -5,7 +5,7 @@
  * (lib/shell-run/shell-spawn.ts) so "is this on PATH" has one answer.
  */
 
-import { accessSync, constants } from "node:fs";
+import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
 
 export function whichOnPath(command: string, env: NodeJS.ProcessEnv, platform: string = process.platform): string | undefined {
@@ -55,7 +55,7 @@ export function envVar(env: NodeJS.ProcessEnv, name: string): string | undefined
 export function isExecutable(path: string): boolean {
 	try {
 		accessSync(path, constants.X_OK);
-		return true;
+		return statSync(path).isFile();
 	} catch {
 		return false;
 	}
