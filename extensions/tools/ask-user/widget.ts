@@ -18,6 +18,7 @@ import { cutPlainText, padPlainText, truncateLine, visibleWidth, wrapHints, wrap
 import type { Answer, Question } from "./questions.ts";
 import { keyId, keyText, PASTE_END, PASTE_START } from "../../lib/ui/key-input.ts";
 import { sanitizeDisplayText } from "../../lib/ui/terminal-text.ts";
+import { removeLastGrapheme } from "../../lib/ui/text-width.ts";
 
 export type Paint = (color: string, text: string) => string;
 export type Bold = (text: string) => string;
@@ -271,7 +272,7 @@ function applyEditingKey(state: WidgetState, key: WidgetKey): WidgetResult | und
 			state.editing = undefined;
 			return;
 		case "backspace":
-			editing.draft = editing.draft.slice(0, -1);
+			editing.draft = removeLastGrapheme(editing.draft);
 			return;
 		case "paste":
 		case "text":

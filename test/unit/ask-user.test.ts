@@ -212,6 +212,17 @@ describe("answer flow", () => {
 		expect(collectAnswers(state)[0].notes).toBe("prefer compact");
 	});
 
+	it.each(["👍", "👩‍💻", "e\u0301"])("deletes the whole %s character from notes and Other with one Backspace", (character) => {
+		const state = createWidgetState([previewQuestion, plainQuestion]);
+		const backspace: WidgetKey = { kind: "backspace" };
+		press(state, "n", `note${character}`, backspace, enter, enter);
+		press(state, "3", `team${character}`, backspace, enter);
+		expect(press(state, enter)).toMatchObject({
+			kind: "submit",
+			answers: [{ notes: "note" }, { selected: ["team"] }],
+		});
+	});
+
 	it("ignores 'n' as a notes key on questions without previews", () => {
 		const state = createWidgetState([plainQuestion]);
 		press(state, "n");
