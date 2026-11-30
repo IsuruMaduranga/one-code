@@ -425,16 +425,16 @@ by an environment variable.
 
 ## Trusting a project
 
-Some project-provided configuration can run code or widen permissions, so
-One Code asks you once per project before using it. Each approval is
-remembered under `~/.onecode` together with a hash of the configuration, so
-a change to the configuration asks again. Declining is remembered for the
-current session only.
+One Code asks before using project configuration that can run code or
+widen permissions. It remembers approved hooks, allow rules, and workspace
+directories under `~/.onecode` and asks again when their configuration
+changes. For MCP servers, you choose whether approval covers the listed
+configurations or also future servers from the same configuration directory.
 
 | What | When you are asked | Stored in |
 |---|---|---|
-| Hooks in `.claude/settings.json` or `.claude/settings.local.json` | At startup: "Run this project's hooks?", listing each command. | `~/.onecode/hooks/project-approvals.json` |
-| MCP servers in `.mcp.json` | At startup, for each new server. See [MCP servers](skills-plugins-and-mcp.md#mcp-servers). | `~/.onecode/mcp/project-approvals.json` |
+| Hooks in `.claude/settings.json` or `.claude/settings.local.json` | At startup for a `SessionStart` hook, otherwise when you send a prompt or a background turn needs the hook. See [Where hooks come from](hooks.md#where-hooks-come-from). | `~/.onecode/hooks/project-approvals.json` |
+| MCP servers in `.mcp.json`, `.pi/mcp.json`, or `.claude/settings.local.json` | Before connecting unapproved servers. See [Approve a project's servers](skills-plugins-and-mcp.md#approve-a-projects-servers). | `~/.onecode/mcp/project-approvals.json` |
 | `permissions.allow` rules in the project's settings files | The first time such a rule would decide a call: "Trust this repository's allow rules?" | `~/.onecode/permissions/project-allow-approvals.json` |
 | `permissions.additionalDirectories` in the project's settings files | The first time a read inside one of them would skip a prompt. The same question covers the project's allow rules. | `~/.onecode/permissions/project-allow-approvals.json` |
 

@@ -137,8 +137,10 @@ TypeScript file. That request retries the built-in server in the same session.
 **A server from `.mcp.json` is disabled.** Project servers run only after
 you approve them. Open `/mcp`, select the server, and choose Enable.
 
-**A server asks for approval again.** Its command or URL changed since you
-approved it. Approvals are tied to the configuration.
+**A server asks for approval again.** If you approved an individual
+configuration, a change to its command, arguments, or URL asks again.
+Pressing **Esc** at the approval prompt skips the server for one session.
+See [Approve a project's servers](skills-plugins-and-mcp.md#approve-a-projects-servers).
 
 **A server needs sign-in.** Open `/mcp`, select the server, and choose
 **Authenticate**. If a connected server's grant expired and the panel offers
@@ -148,9 +150,10 @@ approved it. Approvals are tied to the configuration.
 
 ## Hooks
 
-**A project's hooks don't run.** They need one-time approval at startup.
-Restart the session and accept, or check
-`~/.onecode/hooks/project-approvals.json`.
+**A project's hooks don't run.** One Code asks at startup for a
+`SessionStart` hook. For other hooks, send a prompt so you can review the
+project's commands. If you declined earlier in this session, restart to
+get the question again. See [Where hooks come from](hooks.md#where-hooks-come-from).
 
 **A hook blocks a call with no message.** A `PreToolUse` or
 `UserPromptSubmit` hook that times out blocks by design. Set
