@@ -1,7 +1,7 @@
 /**
  * lsp extension — language-server diagnostics, the way Claude Code surfaces them.
  *
- * Three behaviors:
+ * Four behaviors:
  *  1. A session-wide watcher (watcher.ts): new diagnostics — cross-file, all
  *     severities, deduplicated against what was already delivered — ride the
  *     tool result of the round that surfaced them as a raw `<new-diagnostics>`
@@ -10,7 +10,9 @@
  *     while idle (`agent_start`, so a notification-opened run gets them too).
  *     Until 2026-09-05 they went out as a custom steer message of their own
  *     (a separate user turn on the wire). Editing a file clears its
- *     delivered-set so fixed-then-reintroduced issues resurface.
+ *     delivered-set so fixed-then-reintroduced issues resurface. After an edit
+ *     or write, the built-in TypeScript server refreshes its other open
+ *     documents before checking the edited file.
  *  2. Plugin-provided servers (plugin-servers.ts): an enabled plugin's
  *     `.lsp.json` / manifest `lspServers` adds servers routed by file
  *     extension, taking precedence over the built-in table — installing the
@@ -21,9 +23,7 @@
  *     stat moved on disk, so the answer does not rest on an old copy.
  *  4. A product extension's channels (request-channel.ts) on a server the
  *     profile declares: its own requests, and its reports of files changed
- *     on disk. Only these and `lsp_diagnostics` look at the disk; the
- *     passive watcher after `edit` and `write` syncs the edited file only,
- *     as Claude Code does.
+ *     on disk.
  *
  * Claude Code has no other LSP tools; navigation goes through grep/find.
  */
@@ -73,6 +73,8 @@ interface ResolvedTarget {
 	command: string;
 	args: string[];
 	options: LspClientOptions;
+	/** The server from the built-in table, which can serve several document languages. */
+	builtinServerId?: string;
 	/** Set when a plugin config (not the built-in table) claimed the extension. */
 	plugin?: ResolvedPluginServer;
 	/** Set when the profile declared the server: trusted product configuration, so it starts without the project-trust prompt whatever its command. */
@@ -164,8 +166,10 @@ function lspExtension(pi: ExtensionAPI) {
 		const match = serverForPath(path);
 		if (!match) return undefined;
 		const root = findProjectRoot(path, match.config.rootMarkers, cwd);
+		const builtinServerId = match.config.sharedId ?? match.languageId;
 		return {
-			key: `${match.languageId}:${root}`,
+			key: `${builtinServerId}:${root}`,
+			builtinServerId,
 			root,
 			languageId: match.languageId,
 			command: match.config.command,
@@ -318,14 +322,11 @@ function lspExtension(pi: ExtensionAPI) {
 	// a scan (used after clear-on-edit, where cached diagnostics become
 	// deliverable again without a new publish).
 	let lastPublishTally = 0;
-	const forceDeltaScan = () => {
-		lastPublishTally = -1;
-	};
-	/** Open files re-sent from disk, or closed because they are gone, count as edited: their delivered-sets reset, as after `edit`. */
+	/** Edited files and documents re-sent or closed during refresh can surface diagnostics again. */
 	const markChanged = (uris: readonly string[]) => {
 		if (uris.length === 0) return;
 		for (const uri of uris) tracker.clear(uri);
-		forceDeltaScan();
+		lastPublishTally = -1;
 	};
 
 	/** Format the pending delta and commit it as delivered; undefined when clean. */
@@ -373,8 +374,8 @@ function lspExtension(pi: ExtensionAPI) {
 					await withKeepAlive(async () => {
 						const client = await clientFor(target, ctx);
 						if (client) {
-							tracker.clear(pathToUri(path));
-							forceDeltaScan();
+							const refreshed = target.builtinServerId === "typescript" ? client.refreshOpenFiles(path) : [];
+							markChanged([pathToUri(path), ...refreshed]);
 							// Diagnostics after an edit are best effort. The file may already be gone.
 							await client.getDiagnostics(path, target.languageId).catch(() => {});
 						} else {

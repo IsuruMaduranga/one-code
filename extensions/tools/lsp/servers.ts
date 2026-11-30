@@ -13,6 +13,8 @@ import { ancestorDirs } from "../../lib/context/instructions.ts";
 export interface ServerConfig {
 	command: string;
 	args: string[];
+	/** Client identity shared by several document languages. Defaults to the language ID. */
+	sharedId?: string;
 	/** Files that mark the project root for this language. */
 	rootMarkers: string[];
 }
@@ -33,13 +35,18 @@ const LANGUAGE_BY_EXTENSION: Record<string, string> = {
 	".java": "java",
 };
 
-const TS_MARKERS = ["tsconfig.json", "jsconfig.json", "package.json"];
+const TYPESCRIPT_SERVER: ServerConfig = {
+	command: "typescript-language-server",
+	args: ["--stdio"],
+	rootMarkers: ["tsconfig.json", "jsconfig.json", "package.json"],
+	sharedId: "typescript",
+};
 
 export const SERVERS: Record<string, ServerConfig> = {
-	typescript: { command: "typescript-language-server", args: ["--stdio"], rootMarkers: TS_MARKERS },
-	typescriptreact: { command: "typescript-language-server", args: ["--stdio"], rootMarkers: TS_MARKERS },
-	javascript: { command: "typescript-language-server", args: ["--stdio"], rootMarkers: TS_MARKERS },
-	javascriptreact: { command: "typescript-language-server", args: ["--stdio"], rootMarkers: TS_MARKERS },
+	typescript: TYPESCRIPT_SERVER,
+	typescriptreact: TYPESCRIPT_SERVER,
+	javascript: TYPESCRIPT_SERVER,
+	javascriptreact: TYPESCRIPT_SERVER,
 	python: { command: "pyright-langserver", args: ["--stdio"], rootMarkers: ["pyproject.toml", "setup.py", "setup.cfg", "requirements.txt"] },
 	go: { command: "gopls", args: ["serve"], rootMarkers: ["go.mod", "go.work"] },
 	rust: { command: "rust-analyzer", args: [], rootMarkers: ["Cargo.toml"] },
