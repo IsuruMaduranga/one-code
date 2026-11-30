@@ -84,8 +84,9 @@ if (args.includes("--review")) {
 	if (!last) failures.push("no hand-back review was recorded; did the model call the Agent tool, and did the child make a gated call?");
 	else if (!recorded.slice(0, recorded.indexOf(reviews[0])).some(hasCacheSample)) failures.push("the hand-back review is the first classifier call; nothing before it to read from");
 	const events = join(dirname(file), "review-events.jsonl");
-	let explained = false;
-	if (reviews.some((r) => r.stopReason === "error") && existsSync(events)) {
+	let unexplained = last && (!hasCacheSample(last) || last.stopReason === "length") ? last.stopReason : undefined;
+	if (last && existsSync(events)) {
+		const errored = reviews.some((r) => r.stopReason === "error");
 		// The classifier row omits the reason. The harness prepends it to the Agent result in its own block.
 		const warning = /^<system-reminder>\nSECURITY WARNING: This subagent's report is UNREVIEWED - (.+), so before acting on it,/;
 		const policyRefusal = /^(?:This request was blocked\b.*\b(?:terms of service|usage polic(?:y|ies))|The model refused to complete the request$|Provider stopped with: sensitive$)/i;
@@ -94,13 +95,17 @@ if (args.includes("--review")) {
 			const block = message.content?.[0];
 			const note = block?.type === "text" && block.text.match(warning)?.[1];
 			if (!note) continue;
-			explained = true;
 			const reason = note.match(/^The auto-mode classifier returned no verdict \((.+)\)$/)?.[1];
-			if (reason && policyRefusal.test(reason)) refusals.push(reason);
-			else failures.push(`hand-back review ended with ${reason ? "error" : "no verdict"}. ${note}`);
+			if (errored && reason && policyRefusal.test(reason)) {
+				refusals.push(reason);
+				if (unexplained === "error") unexplained = undefined;
+			} else {
+				failures.push(`hand-back review ended with ${reason ? "error" : "no verdict"}. ${note}`);
+				unexplained = undefined;
+			}
 		}
 	}
-	if (last && !hasCacheSample(last) && !explained) failures.push(`hand-back review ended with ${last.stopReason} without a confirmed provider refusal`);
+	if (unexplained) failures.push(`hand-back review ended with ${unexplained} without a confirmed provider refusal`);
 }
 if (rows.length < 2 && !refusals.length) failures.push(`only ${rows.length} classifier request(s) recorded; the check needs at least two gated calls`);
 
