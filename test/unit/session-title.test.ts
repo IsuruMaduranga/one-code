@@ -118,7 +118,9 @@ describe("session-title request", () => {
 		await fake.fire("before_agent_start", { messageType: "user", prompt }, ctx);
 		await vi.waitFor(() => expect(complete).toHaveBeenCalledTimes(1));
 		const [, context, options] = complete.mock.calls[0];
-		expect(context.messages).toEqual([{ role: "user", content: requireText("sessionTitle").user(expected), timestamp: expect.any(Number) }]);
+		const words = requireText("sessionTitle");
+		expect(context.systemPrompt).toBe(words.system);
+		expect(context.messages).toEqual([{ role: "user", content: words.user(expected), timestamp: expect.any(Number) }]);
 		expect(options.sessionId).toBe("session-7:title");
 		await vi.waitFor(() => expect(fake.pi.setSessionName).toHaveBeenCalledWith("Fix the login button"));
 	});
