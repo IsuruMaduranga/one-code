@@ -24,7 +24,7 @@ import type { Message } from "@earendil-works/pi-ai";
 import { settleSystemMessages } from "../request/ledger/layout.ts";
 import { isPlainObject } from "../core/plain-object.ts";
 import { compareVersions } from "../app/pi-version.ts";
-import { appendPoint, isToolsItem, leadingToolsItem, listKey, loadedInList, preludeLength, responsesDeclarations, stripMarkers, toolName, toolsItemFor, withTailEffort } from "../request/ledger/wire.ts";
+import { appendPoint, isToolsItem, isTrailer, leadingToolsItem, listKey, loadedInList, preludeLength, responsesDeclarations, stripMarkers, toolName, toolsItemFor, withTailEffort } from "../request/ledger/wire.ts";
 import { estimateMessageTokens } from "../models/pi-ai-estimate.ts";
 
 /** The compaction extension publishes a RequestCapture here, or undefined when none is valid. */
@@ -554,18 +554,25 @@ type WireMessage = { role?: string; content?: unknown } & Record<string, unknown
 
 function appendAnthropic(base: unknown[], extra: unknown[]): unknown[] {
 	if (extra.length === 0) return base;
-	const last = base.at(-1) as WireMessage | undefined;
-	const first = extra[0] as WireMessage;
-	if (last && first.role === "assistant") {
-		const markers = blocksOf(last.content).map((block) => block.cache_control).filter((marker) => marker !== undefined);
-		const replyBlocks = blocksOf(first.content);
-		const anchor = replyBlocks.findLastIndex((block) => block.type === "text");
-		if (markers.length === 0 || anchor === -1) return [...base, ...extra];
-		const lastUnmarked = { ...last, content: blocksOf(last.content).map(({ cache_control: _, ...rest }) => rest) };
-		const content = replyBlocks.map((block, index) => (index === anchor ? { ...block, cache_control: markers.at(-1) } : block));
-		return [...base.slice(0, -1), lastUnmarked, { ...first, content }, ...extra.slice(1)];
+	const replyIndex = extra.findIndex((entry) => !isTrailer(entry, "anthropic-messages"));
+	const reply = extra[replyIndex] as WireMessage | undefined;
+	if (reply?.role !== "assistant") return appendTurns(base, extra);
+	const end = appendPoint(base, "anthropic-messages");
+	// Pi puts the reply's historical effort before it. That directive replaces
+	// the capture's trailing one, which still supplies the effort if pi omitted it.
+	const keep = replyIndex > 0 ? end : base.length;
+	const list = base.slice(0, keep).concat(extra);
+	const last = base[end - 1] as WireMessage | undefined;
+	if (!last) return list;
+	const blocks = blocksOf(last.content);
+	const marker = blocks.findLast((block) => block.cache_control !== undefined)?.cache_control;
+	const replyBlocks = blocksOf(reply.content);
+	const anchor = replyBlocks.findLastIndex((block) => block.type === "text");
+	if (marker !== undefined && anchor !== -1) {
+		list[end - 1] = { ...last, content: blocks.map(({ cache_control: _, ...rest }) => rest) };
+		list[keep + replyIndex] = { ...reply, content: replyBlocks.with(anchor, { ...replyBlocks[anchor], cache_control: marker }) };
 	}
-	return appendTurns(base, extra);
+	return list;
 }
 
 /** Whether the list, past its trailing directives, ends in a system message with content. */
