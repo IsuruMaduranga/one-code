@@ -32,7 +32,7 @@ cd your-project
 onecode
 ```
 
-On the first run there's no provider yet: the banner shows `model none`.
+If you haven't connected a provider yet, the banner shows `model none`.
 Run `/login` inside One Code to connect a provider, or set a provider key
 in your environment before launching. For a free option, see
 [Providers and models](providers-and-models.md).
@@ -101,8 +101,11 @@ If you already run pi, add One Code as an extension:
 pi install npm:one-code-extension
 ```
 
-Use `pi` in place of `onecode` for every command in this guide. The
-extension is tested against pi 1.0.0 through 1.7 and warns at startup when
+Start a session with `pi` and use the same slash commands inside it. The
+shell commands `onecode doctor` and `onecode peers` come with the bundled
+app. On your own pi, run `/doctor report` inside the session to see the report.
+
+The extension is tested against pi 1.0.0 through 1.7 and warns at startup when
 your pi is outside that range. It doesn't load on a pi older than 1.0.0;
 update pi first with `pi update`. pi starts in full-screen mode; see
 [Full-screen mode and themes](configuration.md#full-screen-mode-and-themes).
@@ -130,7 +133,8 @@ own.
 A few interface refinements are applied only by the bundled app, because
 they patch pi internals the extension API can't reach: a clean exit that
 erases the screen in regular mode, and suppression of pi's "Operation
-aborted" line when you interrupt a reply. Everything else is identical.
+aborted" line when you interrupt a reply. The two installs also differ in
+when the model responds to [shell commands you type](terminal-interface.md#shell-commands-you-type).
 
 ## Install from source
 
@@ -179,17 +183,25 @@ Both packages are released together with the same version number.
 
 ```bash
 npm uninstall -g @one-ai/one-code    # or: brew uninstall onecode
-rm -rf ~/.onecode                    # One Code's state, including pi's under the app
 ```
 
 If the Windows script installed Node.js for you, delete `%LOCALAPPDATA%\onecode`
 and remove `%LOCALAPPDATA%\onecode\node\current` from your user PATH.
 On your own pi, run
 `pi remove npm:one-code-extension` (or remove the package entry from pi's
-settings). Removing `~/.onecode` deletes One Code's
-settings, approvals, plan files, and, under the bundled app, pi's sessions
-and credentials. Memory files stay in `~/.claude/projects/`, because they
-are shared with Claude Code.
+settings).
+
+Uninstalling the package leaves your data on disk. If you also want to
+delete it, removing `~/.onecode` deletes your settings, approvals, and plan
+files, plus the bundled app's sessions and credentials. **Independent
+mode keeps project memory in that directory too**, under
+`~/.onecode/projects/<slug>/memory/`. Copy anything you want to keep
+before removing it. Claude-compatible mode keeps shared memory separately
+under `~/.claude/projects/`.
+
+```bash
+rm -rf ~/.onecode
+```
 
 ## Next step
 
