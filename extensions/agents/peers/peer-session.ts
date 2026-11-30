@@ -37,7 +37,7 @@
  */
 
 import { type Clock, livePeers, type PeerRecord, removeRecord, SESSION_REFRESH_MS, systemClock, writeRecord } from "../../lib/peers/registry.ts";
-import { claimMessages, createInbox, peekMessages, type PeerMessage, PeerSendError, sendPeerMessage, waitingCount } from "../../lib/peers/mailbox.ts";
+import { claimMessages, createInbox, peekLatestMessage, type PeerMessage, PeerSendError, sendPeerMessage, waitingCount } from "../../lib/peers/mailbox.ts";
 import { registerSession, type SessionIdentity } from "../../lib/peers/register.ts";
 import type { SessionSendFailure } from "../../lib/peers/text.ts";
 
@@ -129,7 +129,7 @@ export class PeerSession {
 			}
 			if (waiting !== this.heldShown) {
 				this.heldShown = waiting;
-				this.host.held(waiting, peekMessages(this.dir, this.record.id).at(-1));
+				this.host.held(waiting, peekLatestMessage(this.dir, this.record.id));
 			}
 		} else if (waiting > 0) {
 			const messages = claimMessages(this.dir, this.record.id);

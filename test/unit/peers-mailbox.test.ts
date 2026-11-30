@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { claimMessages, inboxDir, isWaiting, MAX_MESSAGE_BYTES, PEER_MESSAGE_VERSION, peekMessages, PeerSendError, sendPeerMessage, waitingCount, withdrawMessage } from "../../extensions/lib/peers/mailbox.ts";
+import { claimMessages, inboxDir, isWaiting, MAX_MESSAGE_BYTES, PEER_MESSAGE_VERSION, peekLatestMessage, PeerSendError, sendPeerMessage, waitingCount, withdrawMessage } from "../../extensions/lib/peers/mailbox.ts";
 import { registerSession } from "../../extensions/lib/peers/register.ts";
 import type { PeerRecord } from "../../extensions/lib/peers/registry.ts";
 
@@ -41,8 +41,9 @@ describe("sending and claiming", () => {
 		sendPeerMessage(dir, { from: "beta-b0", to: peer.name, text: "first" }, { now: () => 1_000, pidAlive: () => true });
 		sendPeerMessage(dir, { from: "beta-b0", to: peer.name, text: "second", replyId: "r1" }, { now: () => 2_000, pidAlive: () => true });
 		expect(waitingCount(dir, peer.id)).toBe(2);
-		expect(peekMessages(dir, peer.id).map((m) => m.text)).toEqual(["first", "second"]);
-		expect(waitingCount(dir, peer.id)).toBe(2);
+		writeFileSync(join(inboxDir(dir, peer.id), "999999999999999-9999999999999999-ffffffffffffffff.json"), "incomplete");
+		expect(peekLatestMessage(dir, peer.id)?.text).toBe("second");
+		expect(waitingCount(dir, peer.id)).toBe(3);
 		const claimed = claimMessages(dir, peer.id);
 		expect(claimed.map((m) => [m.version, m.from, m.to, m.text, m.replyId])).toEqual([
 			[PEER_MESSAGE_VERSION, "beta-b0", peer.name, "first", undefined],
