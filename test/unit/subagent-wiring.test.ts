@@ -188,10 +188,14 @@ describe("subagent shutdown during launch", () => {
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
-	it("clears the shutdown deadline as soon as a resident has stopped", async () => {
+	it("clears the shutdown deadline as soon as an idle resident has stopped", async () => {
 		const runtime = fakeResident();
 		const h = await mount();
 		await h.call("Agent", { subagent_type: "general-purpose", task: "Check" });
+		// The task has finished, but the resident stays live for another message.
+		runtime.finish();
+		await vi.advanceTimersByTimeAsync(0);
+		expect([...h.tasks.values()].map((task) => task.status)).toEqual(["completed"]);
 		await h.fake.fire("session_shutdown", {}, h.ctx);
 		expect(runtime.handle.kill).toHaveBeenCalledOnce();
 		expect(vi.getTimerCount()).toBe(0);
