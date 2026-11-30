@@ -657,15 +657,15 @@ export class SubagentRuntime {
 					// abort() is a no-op before the prompt starts. Every cancellation
 					// source (signal, kill, wall-clock cap) marks the tracker first,
 					// including one that landed during construction or the prefix wait.
-					if (tracker.aborted) throw new Error("cancelled before the first request was sent");
 					// No template/command expansion: a task starting with "/" is text, not
 					// a command lookup (pi's own sendUserMessage does the same — L2).
-					await session.prompt(options.task, { expandPromptTemplates: false });
+					if (!tracker.aborted) await session.prompt(options.task, { expandPromptTemplates: false });
 				} finally {
 					releasePrefix?.(false);
 				}
 				return withNote(tracker.turnOutcome(), spawnNote);
 			} catch (error) {
+				if (tracker.aborted) return withNote(tracker.turnOutcome(), spawnNote);
 				// Keep the fallback note if the model was swapped before the turn failed.
 				return withNote(
 					// The turn's own note too: a web-fetch agent may have saved files before the failure.
@@ -797,13 +797,14 @@ export class SubagentRuntime {
 			// A prompt that can't even start (no API key, bad model) rejects; surface
 			// it as a failed turn instead of leaving the caller waiting forever.
 			void prompting.catch((error) => {
+				const { toolCalls, usage, actions, harnessNote } = tracker.turnOutcome();
 				finishTurn({
 					output: subagentResultText().failure({ kind: "turnNotStarted", osMessage: (error as Error).message }),
-					toolCalls: tracker.toolCalls,
-					usage: tracker.usage,
-					actions: tracker.actions,
+					toolCalls,
+					usage,
+					actions,
 					failed: true,
-					harnessNote: tracker.turnOutcome().harnessNote,
+					harnessNote,
 				});
 			});
 		};

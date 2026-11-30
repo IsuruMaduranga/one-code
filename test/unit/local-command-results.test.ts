@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import effortExtension from "../../extensions/ui/effort/index.ts";
+import pluginsExtension from "../../extensions/tools/plugins/index.ts";
 import skillExtension from "../../extensions/tools/skill/index.ts";
 import workflowExtension from "../../extensions/agents/workflow/index.ts";
 import memoryExtension from "../../extensions/context/memory/index.ts";
@@ -17,6 +18,7 @@ import { BUNDLED_SKILLS_DIR } from "../../extensions/lib/plugins/skill-scan.ts";
 import { REMINDER_CHANNEL, type ReminderPayload } from "../../extensions/lib/request/reminders.ts";
 import { createFakeCtx, createFakePi } from "./helpers/fake-pi.ts";
 import { stubHome } from "./helpers/home.ts";
+import { writePlugin, writeRegistry } from "./helpers/plugin-roots.ts";
 
 let home: string;
 let cwd: string;
@@ -43,6 +45,24 @@ function mount(extension: (pi: never) => void) {
 	extension(fake.pi as never);
 	return { fake, blocks, ctx: createFakeCtx({ cwd, hasUI: true, mode: "tui" }) };
 }
+
+describe.each([
+	{ name: "skills", extension: skillExtension, listing: "demo:helper" },
+	{ name: "plugins", extension: pluginsExtension, listing: "1 skill" },
+])("one-shot /$name output", ({ name, extension, listing }) => {
+	it.each(["print", "json"])("shows the installed catalog on the correct stream in %s mode", async (mode) => {
+		const root = join(home, "agent", "plugins");
+		writeRegistry(root, { "demo@market": [{ scope: "user", installPath: writePlugin(root, "demo", { skill: "helper" }) }] });
+		const { fake, blocks } = mount(extension);
+		const stdout = vi.spyOn(console, "log").mockImplementation(() => {});
+		const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+		await fake.commands.get(name)!.handler("", createFakeCtx({ cwd, mode, hasUI: false }));
+		const output = mode === "print" ? stdout : stderr;
+		expect(output.mock.calls).toEqual([[expect.stringContaining(listing)]]);
+		expect(mode === "print" ? stderr : stdout).not.toHaveBeenCalled();
+		expect(blocks).toEqual(localCommandBlocks({ name, stdout: name === "skills" ? output.mock.calls[0][0] : "" }));
+	});
+});
 
 describe("Claude Code 2.1.296 local-command results", () => {
 	it("records dynamic workflows dialog dismissal", async () => {

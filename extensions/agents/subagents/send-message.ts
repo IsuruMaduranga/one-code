@@ -210,6 +210,9 @@ export function createSendMessage(
 			};
 		}
 
+		// A stopped resident reports exited as soon as abort starts. Its teardown
+		// must finish before a replacement reopens its transcript or worktree.
+		if (resident) await resident.handle.kill();
 		if (runningIds.has(record.taskId)) {
 			return {
 				content: [
@@ -258,9 +261,11 @@ export function createSendMessage(
 			record.worktree = undefined;
 		}
 
-		// Before the run is marked running (L8, as in executeRun).
+		// Reserve the transcript before yielding so two follow-ups cannot both reopen it.
+		runningIds.add(record.taskId);
 		const runtime = await runtimeOrError(ctx);
 		if (typeof runtime === "string") {
+			runningIds.delete(record.taskId);
 			return { content: [{ type: "text", text: subagentResultText().refused({ kind: "couldNotResume", name: record.name, problem: runtime }) }], details: {}, isError: true };
 		}
 
@@ -270,7 +275,6 @@ export function createSendMessage(
 			finish = resolve;
 		});
 
-		runningIds.add(record.taskId);
 		// Re-enter the panel: the finished run's entry flips back to running (or
 		// registers fresh after a session resume) and streams this turn live.
 		const live = trackLiveRun(record, {

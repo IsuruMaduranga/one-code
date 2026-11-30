@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { getEventListeners } from "node:events";
+import { describe, expect, it, vi } from "vitest";
 import type { Answer, Question } from "../../extensions/tools/ask-user/questions.ts";
 import {
 	applyWidgetKey,
@@ -12,6 +13,7 @@ import {
 	rowNumbers,
 	rowsFor,
 	type WidgetKey,
+	type WidgetResult,
 	type WidgetState,
 } from "../../extensions/tools/ask-user/widget.ts";
 
@@ -55,6 +57,11 @@ function press(state: WidgetState, ...keys: (WidgetKey | string)[]) {
 		result = applyWidgetKey(state, typeof key === "string" ? { kind: "text", text: key } : key);
 	}
 	return result;
+}
+
+function paste(state: WidgetState, text: string) {
+	const key = decodeWidgetKey(`\x1b[200~${text}\x1b[201~`);
+	if (key) return applyWidgetKey(state, key);
 }
 
 const enter: WidgetKey = { kind: "enter" };
@@ -167,6 +174,35 @@ describe("answer flow", () => {
 		expect(collectAnswers(state)[0]).toMatchObject({ selected: ["Python", "Zig"], freeform: false, typed: true });
 	});
 
+	it("starts an Other answer with a clipboard paste beside a checked option", () => {
+		const state = createWidgetState([multiQuestion]);
+		press(state, enter, down, down);
+		paste(state, "feature/preview");
+		press(state, enter, down, enter);
+		expect(press(state, enter)).toMatchObject({ kind: "submit", answers: [{ selected: ["Python", "feature/preview"], typed: true }] });
+	});
+
+	it("inserts a paste into preview notes as clean single-line text", () => {
+		const state = createWidgetState([previewQuestion]);
+		press(state, "n", "Use ");
+		paste(state, "\x1b[32mgreen\x1b[0m\r\n\tbuttons");
+		press(state, enter, enter);
+		expect(collectAnswers(state)[0].notes).toBe("Use green    buttons");
+	});
+
+	it("keeps pasted digits and letters out of the option and notes shortcuts", () => {
+		const state = createWidgetState([previewQuestion, plainQuestion]);
+		paste(state, "1");
+		paste(state, "n");
+		expect(state.tab).toBe(0);
+		expect(state.qs[0].selected).toEqual([]);
+		expect(state.editing).toBeUndefined();
+		press(state, { kind: "nextTab" }, down, down);
+		paste(state, "1");
+		press(state, enter);
+		expect(collectAnswers(state)[1]).toMatchObject({ selected: ["1"], typed: true });
+	});
+
 	it("notes attach to the answer on preview questions", () => {
 		const state = createWidgetState([previewQuestion]);
 		press(state, "n");
@@ -174,6 +210,17 @@ describe("answer flow", () => {
 		press(state, "prefer compact", enter);
 		press(state, enter); // answer Card grid
 		expect(collectAnswers(state)[0].notes).toBe("prefer compact");
+	});
+
+	it.each(["👍", "👩‍💻", "e\u0301"])("deletes the whole %s character from notes and Other with one Backspace", (character) => {
+		const state = createWidgetState([previewQuestion, plainQuestion]);
+		const backspace: WidgetKey = { kind: "backspace" };
+		press(state, "n", `note${character}`, backspace, enter, enter);
+		press(state, "3", `team${character}`, backspace, enter);
+		expect(press(state, enter)).toMatchObject({
+			kind: "submit",
+			answers: [{ notes: "note" }, { selected: ["team"] }],
+		});
 	});
 
 	it("ignores 'n' as a notes key on questions without previews", () => {
@@ -228,6 +275,18 @@ describe("decline and cancel", () => {
 describe("renderWidget", () => {
 	const within = (lines: string[], width: number) =>
 		lines.every((line) => [...line.replace(/\x1b\[[0-9;]*m/g, "")].length <= width);
+
+	it.each([32, 80])("renders each option description line as an indented row at %i columns", (width) => {
+		const state = createWidgetState([{ ...plainQuestion, options: [
+			{ label: "Blue", description: "Cool color\nGood for text" },
+			{ label: "Red", description: "Warm color\r\nGood for accents" },
+		] }]);
+		const lines = renderWidget(state, style, width);
+		expect(lines).toHaveLength(lines.join("\n").split("\n").length);
+		expect(lines.filter((line) => line.startsWith("     "))).toEqual([
+			"     Cool color", "     Good for text", "     Warm color", "     Good for accents",
+		]);
+	});
 
 	it("paints only the active tab as an inverse chip", () => {
 		const marker = { ...style, inverse: (text: string) => `«${text}»` };
@@ -323,6 +382,53 @@ describe("renderWidget", () => {
 });
 
 describe("ask_user_question in the TUI", () => {
+	async function openPanel(signal: AbortSignal) {
+		const { createFakeCtx, createFakePi } = await import("./helpers/fake-pi.ts");
+		const { default: askUserExtension } = await import("../../extensions/tools/ask-user/index.ts");
+		const fake = createFakePi();
+		askUserExtension(fake.pi as never);
+		let component!: { handleInput(data: string): void; dispose?(): void };
+		const close = vi.fn();
+		const custom = (factory: (...args: unknown[]) => typeof component) => new Promise<WidgetResult>((resolve) => {
+			component = factory({ requestRender() {} }, {}, {}, (value: WidgetResult) => {
+				close(value);
+				resolve(value);
+			});
+		});
+		const ctx = createFakeCtx({ hasUI: true, mode: "tui", ui: { custom } });
+		const result = fake.tools.get("ask_user_question")!.execute("q", { questions: [previewQuestion, plainQuestion] }, signal, undefined, ctx);
+		return { component, close, result };
+	}
+
+	it("closes an aborted question and keeps only the answers already given", async () => {
+		const controller = new AbortController();
+		const { component, close, result } = await openPanel(controller.signal);
+		component.handleInput("\r");
+		component.handleInput("3");
+		component.handleInput("unfinished");
+		controller.abort();
+		expect(close).toHaveBeenCalledTimes(1);
+		expect(await result).toMatchObject({ details: { cancelled: true, answers: [expect.objectContaining({ selected: ["Card grid"] })] } });
+	});
+
+	it("dismisses a question whose turn already aborted without waiting for input", async () => {
+		const { close, result } = await openPanel(AbortSignal.abort());
+		expect(close).toHaveBeenCalledTimes(1);
+		expect(await result).toMatchObject({ details: { cancelled: true, answers: [] } });
+	});
+
+	it("releases its abort listener when the question closes or the UI disposes it", async () => {
+		for (const action of ["answer", "dispose"]) {
+			const controller = new AbortController();
+			const { component } = await openPanel(controller.signal);
+			expect(getEventListeners(controller.signal, "abort")).toHaveLength(1);
+			if (action === "answer") {
+				for (const key of ["\r", "\r", "\r"]) component.handleInput(key);
+			} else component.dispose?.();
+			expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
+		}
+	});
+
 	it("reports the wait to the terminal as a question (pi 1.5.0's `blocked`)", async () => {
 		const { createFakeCtx, createFakePi } = await import("./helpers/fake-pi.ts");
 		const { default: askUserExtension } = await import("../../extensions/tools/ask-user/index.ts");

@@ -621,7 +621,7 @@ function hooksExtension(pi: ExtensionAPI) {
 		// project-hooks consent read) would then fail inside its own try and the
 		// hook silently would not run. Consent is never PROMPTED at shutdown: a
 		// project config that was never approved is skipped, as in headless runs.
-		void dispatch(shutdownCtx(ctx), "SessionEnd", { ignoreMatcher: true }, payload);
+		void dispatch(shutdownCtx(ctx), "SessionEnd", { candidates: [reason] }, payload);
 	});
 
 	/** The subset of ctx `dispatch` reads, snapshotted so it survives the session's disposal. */
@@ -705,7 +705,9 @@ function hooksExtension(pi: ExtensionAPI) {
 			trigger,
 			custom_instructions: event.customInstructions ?? "",
 		};
-		const outcome = await dispatch(ctx, "PreCompact", { candidates: [trigger] }, payload);
+		// Pi cancels compaction separately from the active agent turn.
+		const signal = ctx.signal ? AbortSignal.any([ctx.signal, event.signal]) : event.signal;
+		const outcome = await dispatch({ ...ctx, signal }, "PreCompact", { candidates: [trigger] }, payload);
 		if (outcome.block) {
 			notify(ctx, `Compaction cancelled by PreCompact hook: ${outcome.block.reason}`);
 			return { cancel: true };

@@ -425,7 +425,9 @@ const PRIMARY_ARG_KEYS = [
 /** Collapse whitespace/newlines so a summary always fits on one line (control characters removed). */
 function oneLine(text: string, max = 96): string {
 	const flat = sanitizeDisplayText(text).replace(/\s+/g, " ").trim();
-	return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+	// A tool argument can be long. Measure only the prefix that could appear.
+	const head = sliceColumns(flat, max).text;
+	return head === flat ? flat : cutPlainText(`${head}…`, max);
 }
 
 /**

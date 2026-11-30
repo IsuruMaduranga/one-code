@@ -164,6 +164,23 @@ describe("extendPayload (Anthropic)", () => {
 		expect(messages[2].content[0].cache_control).toEqual(marker);
 		expect(out.max_tokens).toBe(64000);
 	});
+
+	it("keeps the recorded effort before the reply when the tail supplies no historical effort", () => {
+		const base = anthropicCapture();
+		const trailer = { role: "system", content: [], output_config: { effort: "high" } };
+		const system = [{ type: "text", text: "identity", cache_control: marker }, ...(base.payload.system as unknown[])];
+		const captured = { ...base, payload: { ...base.payload, system, messages: [...(base.payload.messages as unknown[]), trailer] } };
+		const reply = { role: "assistant", content: [{ type: "text", text: "done" }] };
+		const question = { role: "user", content: [{ type: "text", text: "Side question" }] };
+		const replay = extendPayload(captured, { messages: [reply, question] });
+		expect((replay.messages as unknown[]).slice(-4)).toEqual([
+			{ role: "user", content: [{ type: "text", text: "read it" }] },
+			trailer,
+			{ role: "assistant", content: [{ type: "text", text: "done", cache_control: marker }] },
+			question,
+		]);
+		expect(markers(replay)).toBe(4);
+	});
 });
 
 describe("extendPayload (OpenAI-style)", () => {

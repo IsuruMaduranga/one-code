@@ -23,6 +23,7 @@ beforeEach(() => {
 	vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
 });
 afterEach(() => {
+	vi.restoreAllMocks();
 	vi.unstubAllEnvs();
 	rmSync(home, { recursive: true, force: true });
 });
@@ -103,13 +104,33 @@ describe("/effort persistence (Claude Code 2.1.296)", () => {
 		expect(notices()).toContain("Effort level set to auto");
 	});
 
-	it.each(["print", "json"])("does not persist choices in noninteractive %s sessions", async (mode) => {
+	it.each(["print", "json"])("reports effort status and session-only changes on stderr in %s mode", async (mode) => {
 		seed({ modelThinkingLevels: { [key]: "low" } });
-		const { command, level, notices } = mount(mode);
+		const { command, level, reminders } = mount(mode);
+		const stdout = vi.spyOn(console, "log").mockImplementation(() => {});
+		const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+		await command("");
 		await command("high");
 		expect(level()).toBe("high");
 		expect(settings().modelThinkingLevels[key]).toBe("low");
-		expect(notices()).toContain("Set effort level to high (this session only): Comprehensive implementation with extensive testing and documentation");
+		const message = "Set effort level to high (this session only): Comprehensive implementation with extensive testing and documentation";
+		expect(stderr.mock.calls).toEqual([[expect.stringContaining("Current effort: medium.")], [message]]);
+		expect(stdout).not.toHaveBeenCalled();
+		expect(reminders.filter((r) => r.text?.startsWith("<local-command-stdout>")).map((r) => r.text)).toEqual([
+			"<local-command-stdout></local-command-stdout>\n",
+			`<local-command-stdout>${message}</local-command-stdout>\n`,
+		]);
+	});
+
+	it.each(["print", "json"])("reports invalid and unsupported effort on stderr in %s mode", async (mode) => {
+		const { command, level } = mount(mode, { ...model, thinkingLevelMap: { max: null } });
+		const stdout = vi.spyOn(console, "log").mockImplementation(() => {});
+		const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+		await command("bogus");
+		await command("max");
+		expect(stderr.mock.calls).toEqual([[expect.stringContaining('Unknown effort "bogus"')], [expect.stringContaining(`Effort "max" isn't supported`)]]);
+		expect(stdout).not.toHaveBeenCalled();
+		expect(level()).toBe("medium");
 	});
 
 	it("reports the exact saved response in the UI and local-command stdout", async () => {

@@ -1,7 +1,7 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { beforeEach, describe, expect, it } from "vitest";
 import { modelLine, newerModelSuggestion } from "../../extensions/lib/models/newer-model.ts";
-import { pinReleaseDates } from "./catalog-fixture.ts";
+import { pinCatalog, pinReleaseDates } from "./catalog-fixture.ts";
 
 type ModelFactsRow = { releaseDate: string; toolCall?: false };
 
@@ -79,6 +79,17 @@ describe("newerModelSuggestion", () => {
 		expect(newerModelSuggestion([old, elsewhere], old)).toBeUndefined();
 		expect(newerModelSuggestion([old], old)).toBeUndefined();
 		expect(newerModelSuggestion([newer], undefined)).toBeUndefined();
+	});
+	it("finds a Bedrock Claude upgrade within the selected geography", () => {
+		const current = model("us.anthropic.claude-haiku-4-5-20251001-v1:0", 1.1, 5.5, "amazon-bedrock");
+		const regional = model("us.anthropic.claude-haiku-5-5", 0.11, 0.55, "amazon-bedrock");
+		const global = model("global.anthropic.claude-haiku-5-5", 0.1, 0.5, "amazon-bedrock");
+		pinCatalog([
+			{ id: "anthropic/claude-haiku-4-5-20251001", released: "2025-10-15" },
+			{ id: "anthropic/claude-haiku-5-5", released: "2026-10-07" },
+		]);
+		expect(newerModelSuggestion([current, global, regional], current)?.model).toBe(regional);
+		expect(newerModelSuggestion([current, global], current)).toBeUndefined();
 	});
 	it.each(["qwen/qwen3.8-32b", "qwen/qwen3.8-plus", "other/qwen3.8-27b"])("does not cross model lines into %s", (id) => {
 		const candidate = model(id, 0.4, 3);

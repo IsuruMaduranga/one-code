@@ -35,6 +35,7 @@ import { getAgentDir, SettingsManager, type ExtensionAPI, type ExtensionContext 
 import { effortSetMessage, isPersistedEffort, type PersistedEffort } from "./settings.ts";
 import { activeProfile, requireText, toolLive } from "../../lib/profile/profile.ts";
 import { thinkingLevelsFor } from "../../lib/models/thinking-levels.ts";
+import { notifyOrPrint } from "../../lib/notify/headless-output.ts";
 import { autoThinkingAction, branchHasMessages, declaredLevel, type LevelSource, levelOwnership, TIER_THINKING_STATE, tierThinkingAt, type TierThinkingState } from "../../lib/models/tier-thinking.ts";
 import { REMINDER_CHANNEL, RENDER_CHANNEL, type RenderRequest, stickyFact, toldBlockFact } from "../../lib/request/reminders.ts";
 import { readState, recordState } from "../../lib/request/ledger/state.ts";
@@ -249,7 +250,7 @@ function effortExtension(pi: ExtensionAPI) {
 		if (writeError) return `Failed to set effort level: ${writeError.error.message}`;
 	};
 	const report = (ctx: ExtensionContext, message: string, error = false) => {
-		ctx.ui.notify(message, error ? "error" : "info");
+		notifyOrPrint(ctx, message, error ? "error" : "info");
 		return message;
 	};
 
@@ -368,7 +369,7 @@ function effortExtension(pi: ExtensionAPI) {
 				}
 				const parsed = parseEffortArg(typed);
 				if (!parsed) {
-					ctx.ui.notify(`Unknown effort "${typed}". Use one of: ${acceptedEffortArgs().join(", ")}`, "error");
+					report(ctx, `Unknown effort "${typed}". Use one of: ${acceptedEffortArgs().join(", ")}`, true);
 					return;
 				}
 				// A plain level the model can't reach would silently clamp to something
@@ -376,9 +377,10 @@ function effortExtension(pi: ExtensionAPI) {
 				if (parsed !== ULTRACODE) {
 					const supported = supportedLevels(ctx);
 					if (!supported.includes(parsed as ThinkingLevel)) {
-						ctx.ui.notify(
+						report(
+							ctx,
 							`Effort "${parsed}" isn't supported by ${modelLabel(ctx)} — it supports ${supported.join(", ")} (shift+tab cycles these).`,
-							"error",
+							true,
 						);
 						return;
 					}
@@ -388,10 +390,10 @@ function effortExtension(pi: ExtensionAPI) {
 
 			// The picker needs focus and a terminal; elsewhere say what to type.
 			if (!ctx.hasUI || ctx.mode !== "tui") {
-				ctx.ui.notify(
+				report(
+					ctx,
 					`Current effort: ${ultracodeActive ? `ultracode (${pi.getThinkingLevel()} + workflows)` : pi.getThinkingLevel()}. ` +
 						`Set one with /effort <${acceptedEffortArgs().join("|")}|auto>.`,
-					"info",
 				);
 				return;
 			}

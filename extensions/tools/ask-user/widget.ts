@@ -16,7 +16,9 @@
 
 import { cutPlainText, padPlainText, truncateLine, visibleWidth, wrapHints, wrapPlainText } from "../../lib/ui/tui-render.ts";
 import type { Answer, Question } from "./questions.ts";
-import { keyId, keyText } from "../../lib/ui/key-input.ts";
+import { keyId, keyText, PASTE_END, PASTE_START } from "../../lib/ui/key-input.ts";
+import { sanitizeDisplayText } from "../../lib/ui/terminal-text.ts";
+import { removeLastGrapheme } from "../../lib/ui/text-width.ts";
 
 export type Paint = (color: string, text: string) => string;
 export type Bold = (text: string) => string;
@@ -122,9 +124,16 @@ export function isAnswered(state: QuestionState): boolean {
 
 export type WidgetKey =
 	| { kind: "up" | "down" | "prevTab" | "nextTab" | "enter" | "esc" | "backspace" }
-	| { kind: "text"; text: string };
+	| { kind: "text" | "paste"; text: string };
 
 export function decodeWidgetKey(data: string): WidgetKey | undefined {
+	// pi delivers a complete bracketed paste. Its single-line input drops
+	// newlines and expands tabs; clipboard contents never invoke shortcuts.
+	if (data.startsWith(PASTE_START) && data.endsWith(PASTE_END)) {
+		const content = data.slice(PASTE_START.length, -PASTE_END.length);
+		const text = sanitizeDisplayText(content).replace(/\n/g, "").replace(/\t/g, "    ");
+		return text ? { kind: "paste", text } : undefined;
+	}
 	switch (keyId(data)) {
 		case "up":
 			return { kind: "up" };
@@ -198,6 +207,7 @@ export function applyWidgetKey(state: WidgetState, key: WidgetKey): WidgetResult
 			return;
 		case "enter":
 			return activateRow(state, rows[questionState.cursor]);
+		case "paste":
 		case "text": {
 			// The free-text row is an input: typing on it starts the answer, as in
 			// Claude Code, instead of being dropped until Enter opens it.
@@ -205,6 +215,7 @@ export function applyWidgetKey(state: WidgetState, key: WidgetKey): WidgetResult
 				state.editing = { field: "other", draft: questionState.otherText + key.text };
 				return;
 			}
+			if (key.kind === "paste") return;
 			if (key.text === "n" && hasPreviews(question)) {
 				state.editing = { field: "notes", draft: questionState.notes };
 				return;
@@ -261,8 +272,9 @@ function applyEditingKey(state: WidgetState, key: WidgetKey): WidgetResult | und
 			state.editing = undefined;
 			return;
 		case "backspace":
-			editing.draft = editing.draft.slice(0, -1);
+			editing.draft = removeLastGrapheme(editing.draft);
 			return;
+		case "paste":
 		case "text":
 			editing.draft += key.text;
 			return;
@@ -321,7 +333,7 @@ export function collectAnswers(state: WidgetState): Answer[] {
 }
 
 /** Answers for the questions already answered — what an Esc abandons. */
-function answeredSoFar(state: WidgetState): Answer[] {
+export function answeredSoFar(state: WidgetState): Answer[] {
 	return state.questions.flatMap((question, i) =>
 		isAnswered(state.qs[i]) ? [collectAnswer(question, state.qs[i])] : [],
 	);
@@ -439,7 +451,10 @@ function renderStackedRows(state: WidgetState, style: WidgetStyle, width: number
 				const check = question.multiSelect ? (questionState.selected.includes(row.index) ? "[✔] " : "[ ] ") : "";
 				const selected = questionState.selected.includes(row.index);
 				out.push(labelRow(`${pointer} ${number} ${check}`, option.label, focused || selected));
-				if (option.description) out.push(paint("muted", cut(`   ${" ".repeat(number.length)}${option.description}`)));
+				if (option.description) {
+					const indent = " ".repeat(3 + number.length);
+					for (const line of option.description.split(/\r?\n/)) out.push(paint("muted", cut(indent + line)));
+				}
 				break;
 			}
 			case "other": {

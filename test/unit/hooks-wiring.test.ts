@@ -18,7 +18,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import hooksExtension from "../../extensions/safety/hooks/index.ts";
 import type { CcHookEvent } from "../../extensions/lib/rules/hook-protocol.ts";
 import { PRECOMPACT_INSTRUCTIONS_CHANNEL, type PreCompactInstructions } from "../../extensions/lib/request/precompact-instructions.ts";
@@ -107,6 +107,21 @@ describe("hooks wiring", () => {
 
 	const mount = () => hooksExtension(fake.pi as never);
 	const ctx = () => createFakeCtx({ cwd: projectDir, sessionManager: { getSessionId: () => "test", getSessionFile: () => undefined, getSessionDir: () => root, getBranch: () => [] } });
+
+	it.each(["1", "2"])("prints hook outcomes at debug level %s and saves them only at level 2", async (level) => {
+		vi.stubEnv("HOME", root);
+		vi.stubEnv("PI_CODING_AGENT_DIR", join(root, "agent"));
+		vi.stubEnv(envName("HOOKS_DEBUG"), level);
+		const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+		onTestFinished(() => stderr.mockRestore());
+		writeUserHooks({ PreToolUse: [{ hooks: [{ type: "command", command: "echo ok" }] }] });
+		mount();
+		await fake.fireOne("tool_call", { toolName: "read", toolCallId: "log-test", input: { path: "notes.md" } }, ctx());
+		expect(stderr).toHaveBeenCalledWith(expect.stringContaining("[hooks] PreToolUse"));
+		const log = join(root, "state", "hooks", "hooks-decisions.jsonl");
+		if (level === "2") expect(JSON.parse(readFileSync(log, "utf-8"))).toMatchObject({ event: "PreToolUse", command: "echo ok" });
+		else expect(existsSync(log)).toBe(false);
+	});
 
 	it("disableAllHooks skips installed plugin commands as well as settings hooks", async () => {
 		const installPath = join(claudeDir, "plugins", "cache", "market", "fixture", "1.0.0");
@@ -672,6 +687,30 @@ describe("hooks wiring", () => {
 		expect(instructions).toEqual([]);
 	});
 
+	it.each(["compaction", "turn", "session"])("cancels a running PreCompact hook when its %s ends", async (source) => {
+		vi.stubEnv("HOME", root);
+		vi.stubEnv("PI_CODING_AGENT_DIR", join(root, "agent"));
+		const compaction = new AbortController();
+		const turn = new AbortController();
+		const context = { ...ctx(), signal: turn.signal };
+		const executor = await import("../../extensions/safety/hooks/executor.ts");
+		const run = vi.spyOn(executor, "runHookCommand").mockImplementation(async () => {
+			if (source === "session") await fake.fireOne("session_shutdown", { reason: "reload" }, context);
+			else (source === "compaction" ? compaction : turn).abort();
+			return { exitCode: 0, stdout: "Output racing cancellation", stderr: "", timedOut: false, durationMs: 0 };
+		});
+		onTestFinished(() => run.mockRestore());
+		writeUserHooks({ PreCompact: [{ hooks: [{ type: "command", command: "echo backup" }] }] });
+		const instructions: unknown[] = [];
+		fake.events.on(PRECOMPACT_INSTRUCTIONS_CHANNEL, (data) => instructions.push(data));
+		mount();
+
+		await fake.fireOne("session_before_compact", { reason: "manual", signal: compaction.signal }, context);
+		expect(run).toHaveBeenCalledOnce();
+		expect(run.mock.calls[0][2].signal?.aborted).toBe(true);
+		expect(instructions).toEqual([]);
+	});
+
 	it("an auto PreCompact sends custom_instructions as an empty string, like Claude Code", async () => {
 		const pre = join(root, "pre-auto-stdin.json");
 		const hookPre = script("hook-pre-auto.sh", `#!/bin/sh\ncat > "${pre}"\n`);
@@ -835,5 +874,25 @@ describe("hooks wiring: SessionEnd (LIFECYCLE-REVIEW-2026-09-06 M4)", () => {
 		const payloads = await waitForLines(seen, 1);
 		expect(payloads).toHaveLength(1);
 		expect(payloads[0].cwd).toBe(projectDir);
+	});
+
+	it("runs only unconditional and matching SessionEnd hooks on clear", async () => {
+		vi.stubEnv("HOME", root);
+		vi.stubEnv("PI_CODING_AGENT_DIR", join(root, "agent"));
+		const executor = await import("../../extensions/safety/hooks/executor.ts");
+		const run = vi.spyOn(executor, "runHookCommand").mockResolvedValue({
+			exitCode: 0, stdout: "", stderr: "", timedOut: false, durationMs: 0,
+		});
+		onTestFinished(() => run.mockRestore());
+		const entries = [undefined, "clear", "other", "prompt_input_exit"].map((matcher) => ({
+			matcher,
+			hooks: [{ type: "command", command: `echo ${matcher ?? "always"}` }],
+		}));
+		writeSettings({ hooks: { SessionEnd: entries } });
+		hooksExtension(fake.pi as never);
+
+		await fake.fireOne("session_shutdown", { reason: "new" }, createFakeCtx({ cwd: projectDir, hasUI: true }));
+		await vi.waitFor(() => expect(run).toHaveBeenCalled());
+		expect(run.mock.calls.map(([command]) => command).sort()).toEqual(["echo always", "echo clear"]);
 	});
 });

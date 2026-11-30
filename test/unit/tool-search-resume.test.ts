@@ -37,6 +37,20 @@ describe("tool-search on a resumed session", () => {
 		expect(fake.activeTools()).toEqual(["read", "web_fetch"]);
 	});
 
+	it.each(["aborted", "error"])("loads a tool when its only direct call ended with %s before dispatch", async (stopReason) => {
+		const entries: unknown[] = [];
+		const ctx = ctxWithBranch(entries);
+		fake.pi.fire("session_start", { type: "session_start", reason: "startup" }, ctx);
+		entries.push({
+			type: "message", id: "a1",
+			message: { role: "assistant", stopReason, content: [{ type: "toolCall", id: "c1", name: "notebook_edit", arguments: {} }] },
+		});
+		fake.pi.fire("turn_start", { type: "turn_start" }, ctx);
+		const search = await fake.runTool("tool_search", { query: "select:notebook_edit" });
+		expect(search.content[0].text).toMatch(/^Loaded notebook_edit\b/);
+		expect(search.details).toMatchObject({ added: ["notebook_edit"] });
+	});
+
 	it("defers everything on a fresh branch, and without a session manager", () => {
 		fake.pi.fire("session_start", { type: "session_start", reason: "startup" }, ctxWithBranch([]));
 		expect(fake.activeTools()).toEqual(["read"]);

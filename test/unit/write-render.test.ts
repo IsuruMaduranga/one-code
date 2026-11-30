@@ -81,6 +81,15 @@ describe("writeDetails", () => {
 		expect(writeDetails(null, "new", fakeDiff)).toEqual({ kind: "update" });
 		expect(writeDetails("x".repeat(WRITE_DIFF_MAX_BYTES + 1), "new", fakeDiff)).toEqual({ kind: "update" });
 	});
+
+	it("applies the byte limit to UTF-8 content on either side of an overwrite", () => {
+		const atLimit = "é".repeat(WRITE_DIFF_MAX_BYTES / 2);
+		const overLimit = atLimit + "x";
+		const diff = () => "changed";
+		expect(writeDetails("old", atLimit, diff)).toEqual({ kind: "update", diff: "changed" });
+		expect(writeDetails("old", overLimit, diff)).toEqual({ kind: "update" });
+		expect(writeDetails(overLimit, "new", diff)).toEqual({ kind: "update" });
+	});
 });
 
 describe("writeResultLines", () => {

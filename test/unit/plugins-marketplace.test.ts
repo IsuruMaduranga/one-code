@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -145,6 +145,35 @@ describe("known marketplaces registry", () => {
 		expect(again.installLocation).toBe(join(root, "marketplaces", OFFICIAL_MARKETPLACE_NAME));
 		expect(isStale({ ...entry, lastUpdated: new Date().toISOString() })).toBe(false);
 	});
+
+	it("preserves a malformed registry when the panel registers the official marketplace", () => {
+		const path = join(root, "known_marketplaces.json");
+		const company = { source: { source: "directory", path: root }, installLocation: root, lastUpdated: "2026-11-30" };
+		const malformed = `{"company":${JSON.stringify(company)},}`;
+		writeFileSync(path, malformed);
+		const register = () => ensureOfficialRegistered(root, join(root, "marketplaces", OFFICIAL_MARKETPLACE_NAME));
+		expect(register).toThrow(path);
+		expect(readFileSync(path, "utf-8")).toBe(malformed);
+
+		writeFileSync(path, JSON.stringify({ company }));
+		register();
+		expect(Object.keys(readKnownMarketplaces(root))).toEqual(["company", OFFICIAL_MARKETPLACE_NAME]);
+	});
+
+	it("keeps the registry link when the official marketplace cannot read its target", ({ skip }) => {
+		const path = join(root, "known_marketplaces.json");
+		const target = join(root, "shared.json");
+		try {
+			symlinkSync(target, path, "file");
+		} catch (error) {
+			if (process.platform === "win32" && (error as NodeJS.ErrnoException).code === "EPERM") return skip();
+			throw error;
+		}
+		expect(() => ensureOfficialRegistered(root, join(root, "official"))).toThrow(path);
+		const company = { source: { source: "directory", path: root }, installLocation: root, lastUpdated: "2026-11-30" };
+		writeFileSync(target, JSON.stringify({ company }));
+		expect(readKnownMarketplaces(root)).toEqual({ company });
+	});
 });
 
 describe("syncMarketplace (offline sources)", () => {
@@ -243,6 +272,20 @@ describe("installPlugin (local sources)", () => {
 		expect(result.installPath).toBe(join(root, "cache", "mp", "demo", "2.1.0"));
 		expect(existsSync(join(result.installPath, "README.md"))).toBe(true);
 		expect(installedEntry(root, "demo@mp")).toMatchObject({ scope: "user", enabled: true, version: "2.1.0" });
+	});
+
+	it("removes the temporary install directory when a Git clone fails", async () => {
+		// Keep the staging directory inside the fixture even on a failing assertion.
+		for (const key of ["TMPDIR", "TEMP", "TMP"]) vi.stubEnv(key, root);
+		try {
+			vi.spyOn(pluginGit, "gitClone").mockRejectedValue(new Error("repository unavailable"));
+			await expect(installPlugin(root, "mp", {
+				name: "demo", source: { source: "github", repo: "example/demo" }, raw: {},
+			}, undefined)).rejects.toThrow("repository unavailable");
+			expect(readdirSync(root)).toEqual([]);
+		} finally {
+			vi.unstubAllEnvs();
+		}
 	});
 
 	it("rejects escaping sources, dependencies, sha pinning, and unsupported kinds by name", async () => {

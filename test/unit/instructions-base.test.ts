@@ -64,6 +64,50 @@ describe("the base's instruction files without a provider", () => {
 		expect(file.content).toContain("@../../outside.md");
 	});
 
+	it.each([["````", "~~~~"], ["~~~~", "````"]])("leaves imports inside a %s Markdown fence literal", (fence, otherFence) => {
+		write(join(cwd, "example.md"), "Example content");
+		const rule = write(join(cwd, "rule.md"), "Use integer cents.");
+		const sample = [
+			`${fence}markdown`,
+			fence.slice(0, -1),
+			"@example.md",
+			`${fence} with trailing text`,
+			"@example.md",
+			otherFence,
+			"@example.md",
+			`${fence}${fence[0]} \t`,
+		].join("\n");
+		write(join(cwd, "AGENTS.md"), `${sample}\n@rule.md`);
+		const [file] = openInstructions(home, undefined).sections({ cwd, homeProductDir: state, includeExternal: false }).contextFiles;
+		expect(file.content).toBe(`${sample}\nUse integer cents.`);
+		expect(file.imported).toEqual([rule]);
+	});
+
+	it("expands imports after inline code spans that start with three backticks", () => {
+		const rule = write(join(cwd, "rule.md"), "Use integer cents.");
+		const spans = "``` use `git status` here ```\n``` use `git diff` here ```";
+		write(join(cwd, "AGENTS.md"), `${spans}\n\n@rule.md`);
+		const [file] = openInstructions(home, undefined).sections({ cwd, homeProductDir: state, includeExternal: false }).contextFiles;
+		expect(file.content).toBe(`${spans}\n\nUse integer cents.`);
+		expect(file.imported).toEqual([rule]);
+	});
+
+	it("shields imports only between complete backtick runs of equal length", () => {
+		write(join(cwd, "example.md"), "Example content");
+		const rule = write(join(cwd, "rule.md"), "Use integer cents.");
+		const examples = [
+			"``` ```` ` @example.md ``` @rule.md",
+			"Show \\``` @example.md `` then @rule.md",
+			"Show \\\\`` @example.md \\`` then @rule.md",
+			"Unmatched ` @rule.md ``",
+			"Unmatched `` @rule.md `",
+		].join("\n\n");
+		write(join(cwd, "AGENTS.md"), examples);
+		const [file] = openInstructions(home, undefined).sections({ cwd, homeProductDir: state, includeExternal: false }).contextFiles;
+		expect(file.content).toBe(examples.replaceAll("@rule.md", "Use integer cents."));
+		expect(file.imported).toEqual([rule]);
+	});
+
 	it("attaches the AGENTS.md and product file between cwd and a read file, never cwd's own", () => {
 		write(join(cwd, "AGENTS.md"), "top\n");
 		const sub = write(join(cwd, "src", "AGENTS.md"), "sub\n");

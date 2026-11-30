@@ -45,7 +45,7 @@ export class SessionTurnTracker implements HandbackSlot, TurnFailureSink {
 	toolCalls = 0;
 	/** What the child did this turn, for auto mode's return review. */
 	actions: ChildAction[] = [];
-	readonly usage: UsageTotals = emptyUsage();
+	usage: UsageTotals = emptyUsage();
 	/** Final assistant text of the turn in progress (or the last finished one). */
 	turnText = "";
 	/** Set when the turn's last assistant message ended with a provider error; cleared by a later success. */
@@ -85,6 +85,9 @@ export class SessionTurnTracker implements HandbackSlot, TurnFailureSink {
 
 	/** Call when a new turn is started (a prompt sent while idle). */
 	beginTurn(): void {
+		// A stopped turn can still receive final usage before the next turn starts.
+		// Give the new turn its own totals so it cannot change the previous report.
+		this.usage = { ...this.usage };
 		this.savedWeb?.paths.clear();
 		this.turnText = "";
 		this.providerError = undefined;

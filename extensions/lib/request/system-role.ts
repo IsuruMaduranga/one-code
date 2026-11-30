@@ -95,6 +95,11 @@ export function withoutParts(parts: readonly WirePart[], drop: (part: WirePart, 
 	return [...kept.slice(0, -1), { ...kept[kept.length - 1], cache_control: mark }];
 }
 
+/** pi-ai's Anthropic call id for a tool call made on another model. */
+export function anthropicWireCallId(id: string): string {
+	return id.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
+}
+
 /**
  * The value stored under a pi call id for the id a request carries: the same
  * id, the Responses call id before pi's `|item` suffix, or the id pi-ai's
@@ -104,7 +109,7 @@ export function withoutParts(parts: readonly WirePart[], drop: (part: WirePart, 
 export function byWireCallId<V>(stored: ReadonlyMap<string, V>, wireId: string): V | undefined {
 	if (stored.has(wireId)) return stored.get(wireId);
 	for (const [id, value] of stored) {
-		if (id.split("|")[0] === wireId || id.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64) === wireId) return value;
+		if (id.split("|")[0] === wireId || anthropicWireCallId(id) === wireId) return value;
 	}
 	return undefined;
 }

@@ -132,9 +132,9 @@ user turn. The ninth block ends the turn with a notice. Hooks still receive
 
 ## Debugging hooks
 
-Set `ONECODE_HOOKS_DEBUG=1` before launching to print each hook dispatch and its
-outcome to stderr. Decisions are also appended to
-`~/.onecode/hooks/hooks-decisions.jsonl` while the variable is set.
+Set `ONECODE_HOOKS_DEBUG=1` before launching One Code to print each hook's
+outcome to standard error. Set `ONECODE_HOOKS_DEBUG=2` to also save the
+decisions in `~/.onecode/hooks/hooks-decisions.jsonl`.
 
 ## Which shell runs a hook
 

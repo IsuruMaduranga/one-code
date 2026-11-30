@@ -93,8 +93,8 @@ role has its own rule, built on the model tiers that
   models people use most. Each pair comes from measured scores and prices,
   so a pick is the cheapest model of the same vendor that comes close enough
   to your main model. Subagents get a looser bar than the classifier, which
-  judges your tool calls with thinking off. The scores are from November 22,
-  2026:
+  judges your tool calls with thinking off. The table uses scores checked on
+  2026-11-29.
 
   | Main model | Subagents | Classifier |
   |---|---|---|
@@ -121,18 +121,18 @@ role has its own rule, built on the model tiers that
   Flash 1017, GLM-5.3 Flash, MiMo V2.6 Flash, MiniMax M3.1 Flash, Muse
   Ember, Qwen4 Max, Kimi K3.1 Pro, Tencent Hy4, Grok 4.7, Step 5
   and Mistral Large 4 keep their own model for both: no cheaper model of
-  theirs comes close enough. A model with no published score gets no row
-  and is never a pick. The paired model has to be on your provider and
-  can't cost more there than your main model; the classifier's pick must
-  also fit your session's context window.
-- **Everything else** takes the cheapest model in your session's tier or
-  above that's cheaper than your main model. That covers a model the table
-  doesn't name, a pair your provider doesn't serve, and any vendor once your
-  provider serves one of its models released after November 15, 2026: the
-  table steps aside for that vendor until it's updated. A cheap-tier session
-  never gets upgraded. The classifier's pick also has to fit your session's
-  whole context window and is never an experimental build (a `-exp`
-  model). If nothing qualifies, your own model does the job. The pick is redone when you switch models.
+  theirs comes close enough. Both models in a pairing need published scores.
+  Your provider must serve the paired model. When your provider lists both
+  prices, the paired model must cost no more than your main model. A pairing
+  can also work on a flat-rate plan without list prices. A classifier must
+  have room for your session's whole context window.
+- **When no pairing applies**, One Code looks for the cheapest model in your
+  session's tier or above that costs less than your main model. It uses this
+  rule when your model has no row, your provider doesn't serve the paired
+  model, or the pair fails the price or capability checks.
+  If your provider serves an eligible model from the same vendor released
+  after the table's date, this rule applies to that vendor until the next
+  table update. If nothing qualifies, your own model does the job.
 - **The reader** (web fetch answers, recaps) uses the cheapest model that
   isn't tiny.
 
@@ -143,8 +143,8 @@ and again when a session starts (for the classifier, only when auto mode is
 on):
 
 - **A newer model is available** in the same line at about the same price.
-  GPT-5.6 Sol gets "GPT-6.1 Sol is newer and costs less". The same notice
-  appears when you pick an older main model with `/model`.
+  For example, OpenAI lists GPT-6.2 Sol as a cheaper upgrade from GPT-5.6 Sol.
+  You also see upgrade suggestions when you pick an older main model with `/model`.
 - **The model is far weaker than your session's**: two or more tiers below
   it, like a cheap-tier classifier for a frontier session.
 - **The classifier's context window is smaller than your session's.** It
@@ -158,20 +158,23 @@ on):
 newer-model notices; the others can't be turned off. `/doctor report`
 lists them all under the model they apply to.
 
-Claude Code's model aliases work everywhere: `sonnet`, `haiku`, `opus` and
-`fable` resolve to a model of that name when your provider has one, and
-otherwise to the matching class within your provider (`haiku` the cheapest
-non-tiny model, `sonnet` the cheapest workhorse-tier model, `opus` and
-`fable` your main model). They never switch providers.
+For subagents, you can use the aliases `sonnet`, `haiku`, `opus`, and
+`fable`. Each selects a matching model on your session's provider and route
+when one is available. Otherwise `haiku` selects the cheapest eligible
+non-tiny model, `sonnet` the cheapest workhorse or frontier model, and
+`opus` and `fable` your main model. For the classifier, select a model
+with `/auto-mode model` or give its full ID, such as
+`/auto-mode model anthropic/claude-sonnet-5-5`.
 
 An automatic pick is always a model the public catalogs know and consider
 current. It skips a model that a newer one from the same vendor replaces at
 about the same price, one more than two years older than its vendor's newest
-release, and anything deprecated, unable to call tools, or unpriced.
+release, and anything deprecated or unable to call tools. The price-based
+rule also skips unpriced alternatives.
 Provider aliases such as `:free` or `:online` variants are skipped too.
 
-`/doctor report` shows the model each role gets and why, and `/doctor
-presets` offers three coordinated presets; see
+`/doctor report` shows how One Code selects a model for each role.
+`/doctor presets` offers three coordinated presets. See
 [Model presets](doctor.md#model-presets).
 
 ## Prompting adapts to the model
@@ -226,13 +229,23 @@ A model no catalog knows is tiny when its name gives a small size (`27b`)
 or one of those small-model words, or when it has no price or runs on a
 custom provider. Otherwise it's cheap.
 
-One Code ships with a copy of all three catalogs and refreshes them once a
-day in the background from interactive sessions; a one-shot `-p` run only
-reads the copy on disk. A refresh changes the subagent default, the reader
-and the permission checks right away. The prompt tier and the classifier
-pick change at your next session or model switch, never in the middle of
-one. Set `"refreshModelCatalog": false` in `~/.onecode/settings.json` (or
-`PI_OFFLINE=1`) to stay on the copy you have.
+One Code ships with a copy of all three catalogs. When an interactive
+session starts, it checks whether the catalogs are more than a day old
+and refreshes them in the background if needed. A one-shot `-p` run reads
+the copy on disk at startup. You can also check for a refresh with
+`/doctor report`. Readers, workflow agents and permission checks use the
+refreshed catalog on their next lookup.
+
+An ordinary subagent keeps its automatic default after a catalog refresh.
+One Code picks again when you start a session, change the session model,
+or change the subagent default. It also picks again if your provider reports
+that a model is unavailable for your account. After a refresh,
+`/subagent status` and `/doctor report` can show the model a fresh selection
+would use while ordinary subagents still use their earlier default.
+The prompt tier and automatic classifier pick up refreshed data when you
+start a session or switch models. To turn off catalog downloads, set
+`"refreshModelCatalog": false` in `~/.onecode/settings.json` or set
+`PI_OFFLINE=1`.
 
 If you disagree with a tier, set it yourself in `~/.onecode/settings.json`.
 Key it by `provider/id`, or by the model id alone, spelled exactly as the

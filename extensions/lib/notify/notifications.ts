@@ -886,11 +886,13 @@ export function createTaskNotifier(pi: TaskNotifierApi, options: TaskNotifierOpt
 	pi.on("agent_end", (event, ctx) => {
 		outcome.record(event.messages, ctx.signal?.aborted);
 	});
-	pi.on("agent_settled", (_event, ctx) => {
+	pi.on("agent_settled", (event, ctx) => {
 		busy = false;
 		const settled = outcome.take();
-		if (settled === "aborted" || settled === "error") interrupted = true;
-		const stillQueued = settled === "aborted" && abortKeepsQueue(ctx?.mode);
+		// Cancelling a retry after agent_end leaves the last assistant message marked as an error.
+		const aborted = event.aborted || settled === "aborted";
+		if (aborted || settled === "error") interrupted = true;
+		const stillQueued = aborted && abortKeepsQueue(ctx?.mode);
 		for (const [id, entry] of [...pending]) {
 			// pi kept it through the abort (see the header): its next run drains it.
 			// A run aborted again before it drained the queue leaves it there too.

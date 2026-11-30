@@ -65,6 +65,15 @@ describe("summarizeArgs", () => {
 		expect(summary.length).toBeLessThanOrEqual(96);
 		expect(summary.endsWith("…")).toBe(true);
 	});
+
+	it("fits tool arguments to 96 columns without splitting a grapheme", () => {
+		const prefix = "dir/" + "x".repeat(90);
+		expect(summarizeArgs({ path: prefix + "📁/file.ts" })).toBe(prefix + "…");
+		expect(summarizeArgs("界".repeat(65))).toBe("界".repeat(47) + "…");
+		const accents = "e\u0301".repeat(96);
+		expect(summarizeArgs(accents)).toBe(accents);
+		expect(summarizeArgs(accents + "x")).toBe("e\u0301".repeat(95) + "…");
+	});
 });
 
 describe("collapseLines", () => {

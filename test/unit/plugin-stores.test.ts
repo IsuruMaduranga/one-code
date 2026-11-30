@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -34,14 +34,57 @@ describe("atomic-write", () => {
 		expect(readdirSync(join(root, "nested")).filter((f) => f.includes(".tmp-"))).toEqual([]);
 	});
 
+	it("removes its temporary file after a failed rename, including on retry", () => {
+		const path = join(root, "settings.json");
+		mkdirSync(path);
+		for (let attempt = 0; attempt < 2; attempt++) {
+			expect(() => writeJsonAtomic(path, { attempt })).toThrow();
+			expect(readdirSync(root)).toEqual(["settings.json"]);
+			expect(statSync(path).isDirectory()).toBe(true);
+		}
+	});
+
 	it("readJsonFile returns undefined for missing or malformed files", () => {
 		expect(readJsonFile(join(root, "missing.json"))).toBeUndefined();
 		writeFileSync(join(root, "bad.json"), "{ nope");
 		expect(readJsonFile(join(root, "bad.json"))).toBeUndefined();
 	});
+
+	it.skipIf(process.platform === "win32")("keeps an existing private file private when no mode is supplied", () => {
+		const path = join(root, "settings.json");
+		writeFileSync(path, "{}");
+		chmodSync(path, 0o600);
+		writeJsonAtomic(path, { enabled: true });
+		expect(statSync(path).mode & 0o777).toBe(0o600);
+		expect(readJsonFile(path)).toEqual({ enabled: true });
+	});
 });
 
 describe("override stores", () => {
+	it("keeps a linked plugin override file when its target is unavailable", ({ skip }) => {
+		const path = join(root, "overrides.json");
+		const target = join(root, "shared.json");
+		try {
+			symlinkSync(target, path, "file");
+		} catch (error) {
+			if (process.platform === "win32" && (error as NodeJS.ErrnoException).code === "EPERM") return skip();
+			throw error;
+		}
+		expect(() => setOverride(root, "two@test", true)).toThrow(path);
+		writeFileSync(target, '{"one@test":false}');
+		expect(readOverrides(root)).toEqual({ "one@test": false });
+	});
+
+	it.each(['{"one@test":false,}', '["one@test"]'])("preserves invalid plugin overrides until the file is repaired", (original) => {
+		const path = join(root, "overrides.json");
+		writeFileSync(path, original);
+		expect(() => setOverride(root, "two@test", true)).toThrow(path);
+		expect(readFileSync(path, "utf8")).toBe(original);
+		writeFileSync(path, JSON.stringify({ "one@test": false, version: 2 }));
+		setOverride(root, "two@test", true);
+		expect(readJsonFile(path)).toEqual({ "one@test": false, "two@test": true, version: 2 });
+	});
+
 	it("plugin overrides round-trip and drop non-boolean values", () => {
 		setOverride(root, "a@m", false);
 		setOverride(root, "b@m", true);

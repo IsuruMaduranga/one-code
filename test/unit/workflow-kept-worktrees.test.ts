@@ -73,6 +73,32 @@ describe("kept workflow worktrees", () => {
 		expect(detail).toContain("Worktree kept");
 		expect(detail.some((text) => text.includes("/tmp/cc-wt-a/tree (branch cc-subagent/a)"))).toBe(true);
 	});
+
+	it("reports both worktrees when the same child workflow runs twice", async () => {
+		const scriptPath = join(sessionDir, "child.js");
+		writeFileSync(scriptPath, META + "return await agent(args, {label: args, isolation: 'worktree'})");
+		const handle = manager.start({
+			script: META + "return await parallel(['works', 'fails'].map(prompt => () => workflow(args, prompt)))",
+			args: { scriptPath },
+			tokenBudget: null,
+			cwd: sessionDir,
+			sessionDir,
+			defaultModel: undefined,
+		});
+		await handle.finished;
+
+		expect(handle.result).toEqual(["ok", null]);
+		const rows = handle.agents.list();
+		expect(rows).toHaveLength(2);
+		expect(rows).toEqual(expect.arrayContaining([
+			expect.objectContaining({ label: "works", callIndex: 0, phase: "▸ kept", status: "done" }),
+			expect.objectContaining({ label: "fails", callIndex: 0, phase: "▸ kept", status: "failed" }),
+		]));
+		const report = buildRunReport(handle);
+		expect(report).toContain("/tmp/cc-wt-a/tree");
+		expect(report).toContain("/tmp/cc-wt-b/tree");
+	});
+
 	// Never truncated: a value too large to send whole is saved under the run's
 	// directory, inside the session's, and the report says where.
 	it("persists a script value too large for the report and names the file", async () => {

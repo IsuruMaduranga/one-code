@@ -21,7 +21,7 @@ import { feature } from "../../lib/profile/feature.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { linesComponent, safeThemePaint } from "../../lib/ui/tui-render.ts";
 import { formatModel, isRealModel } from "../../lib/rules/modes.ts";
-import { ULTRACODE_STATUS_KEY } from "../../lib/ui/effort-slider.ts";
+import { ULTRACODE_MODE_CHANNEL, ULTRACODE_STATUS_KEY } from "../../lib/ui/effort-slider.ts";
 import { USAGE_CHANNEL } from "../../lib/notify/usage-bus.ts";
 import { buildFooterLines, computeMainUsage, footerLocation, type FooterData } from "./footer-line.ts";
 import { WORKTREE_CHANNEL, type WorktreeLocation } from "../../lib/agents/worktree-channel.ts";
@@ -196,19 +196,20 @@ function footerExtension(pi: ExtensionAPI) {
 		});
 	});
 
-	// The main session's own entries changed: refresh the cached main-usage (the
-	// only place the O(n) transcript scan runs), then repaint.
-	pi.on("message_end", (_event, ctx) => {
+	// Compaction and tree navigation can change the displayed context and
+	// append a billed summary without another message arriving.
+	const refreshUsage = (_event: unknown, ctx: ExtensionContext) => {
 		recomputeMain(ctx);
 		repaint();
-	});
-	pi.on("agent_end", (_event, ctx) => {
-		recomputeMain(ctx);
-		repaint();
-	});
+	};
+	pi.on("message_end", refreshUsage);
+	pi.on("agent_end", refreshUsage);
+	pi.on("session_compact", refreshUsage);
+	pi.on("session_tree", refreshUsage);
 	// Model/effort switches change only the label; no main-usage recompute needed.
 	pi.on("model_select", () => repaint());
 	pi.on("thinking_level_select", () => repaint());
+	pi.events.on(ULTRACODE_MODE_CHANNEL, () => repaint());
 }
 
 /** Current effort/thinking level as a short label, or undefined if unavailable. */

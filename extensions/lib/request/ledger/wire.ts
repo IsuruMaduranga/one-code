@@ -585,6 +585,39 @@ export function appendPoint(list: readonly unknown[], api: string): number {
 	return end;
 }
 
+/** Restore the consecutive byte indices that stripMarkers writes into a JSON record. */
+function restoreBytes(container: unknown, field: string): void {
+	if (!isPlainObject(container)) return;
+	const saved = container[field];
+	if (!isPlainObject(saved) || ArrayBuffer.isView(saved)) return;
+	const bytes = new Uint8Array(Object.keys(saved).length);
+	for (let i = 0; i < bytes.length; i++) {
+		const byte = saved[i];
+		if (typeof byte !== "number" || !Number.isInteger(byte) || byte < 0 || byte > 255) return;
+		bytes[i] = byte;
+	}
+	container[field] = bytes;
+}
+
+/** pi's Bedrock adapter emits blobs in image sources and redacted reasoning. Tool input and JSON results are user data. */
+function restoreBedrockContent(content: unknown): void {
+	if (!Array.isArray(content)) return;
+	for (const block of content) {
+		if (!isPlainObject(block)) continue;
+		if (isPlainObject(block.image)) restoreBytes(block.image.source, "bytes");
+		restoreBytes(block.reasoningContent, "redactedContent");
+		if (isPlainObject(block.toolResult)) restoreBedrockContent(block.toolResult.content);
+	}
+}
+
+function cloneRecordedList(list: unknown[], api: string): unknown[] {
+	const copy = structuredClone(list);
+	if (api === "bedrock-converse-stream") {
+		for (const message of copy) if (isPlainObject(message)) restoreBedrockContent(message.content);
+	}
+	return copy;
+}
+
 /**
  * The request that extends `base` inside its epoch: the base's list up to its
  * append point, then pi's rendering of only the messages after the base's
@@ -597,7 +630,7 @@ export function spliceRequest(base: RecordedRequest, payload: WirePayload, api: 
 	const tail = list.slice(preludeLength(list, api, payload));
 	const at = appendPoint(base.list, api);
 	const ownTail = withTailEffort({ list: base.list, end: at, head: base.head, effortItems: base.identity.effortMarkers === true }, payload, tail, api);
-	const out = underRecordedHead(base, payload, api, [...structuredClone(base.list.slice(0, at)), ...ownTail]);
+	const out = underRecordedHead(base, payload, api, [...cloneRecordedList(base.list.slice(0, at), api), ...ownTail]);
 	return api.endsWith("-responses") && !Array.isArray(base.head.tools) ? withLiveDeclarations(out, payload, api, base, at) : out;
 }
 
@@ -706,7 +739,7 @@ function listMarker(list: readonly unknown[]): unknown {
  * put it.
  */
 export function recordedBody(base: RecordedRequest, payload: WirePayload, api: string): WirePayload {
-	const list = structuredClone(base.list);
+	const list = cloneRecordedList(base.list, api);
 	const mark = listMarker(payloadList(payload, api));
 	const last = list[appendPoint(list, api) - 1];
 	if (mark !== undefined && isPlainObject(last)) {

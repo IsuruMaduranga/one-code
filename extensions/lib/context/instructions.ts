@@ -187,23 +187,20 @@ function expandImportsInner(
 	if (!content.includes("@")) return content;
 
 	const out: string[] = [];
-	let inFence = false;
-	let fenceMarker = "";
+	let openFence = "";
 	for (const line of content.split("\n")) {
 		const fence = line.match(/^\s*(`{3,}|~{3,})/);
 		if (fence) {
-			const marker = fence[1][0];
-			if (!inFence) {
-				inFence = true;
-				fenceMarker = marker;
-			} else if (marker === fenceMarker) {
-				inFence = false;
-				fenceMarker = "";
+			const marker = fence[1];
+			const rest = line.slice(fence[0].length);
+			if (openFence) {
+				if (marker.startsWith(openFence) && /^[ \t]*\r?$/.test(rest)) openFence = "";
+			} else if (marker.startsWith("~") || !rest.includes("`")) {
+				// A backtick fence cannot have a backtick in its info string.
+				openFence = marker;
 			}
-			out.push(line);
-			continue;
 		}
-		out.push(inFence ? line : expandImportLine(line, baseDir, home, read, stack, depth, onResolve));
+		out.push(openFence ? line : expandImportLine(line, baseDir, home, read, stack, depth, onResolve));
 	}
 	return out.join("\n");
 }
@@ -223,7 +220,10 @@ function expandImportLine(
 	// delimiters can't occur in source text, so restoration never mis-fires on a
 	// real number that happens to be surrounded by spaces.
 	const spans: string[] = [];
-	const shielded = line.replace(/(`+)[\s\S]*?\1/g, (m) => {
+	// Consume escapes and unmatched backtick runs as literals. Only a span with two whole,
+	// equal-length delimiters captures an opening run.
+	const shielded = line.replace(/\\[\\`]|(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)|`+/g, (m, opening: string | undefined) => {
+		if (!opening) return m;
 		spans.push(m);
 		return `\u0000${spans.length - 1}\u0000`;
 	});

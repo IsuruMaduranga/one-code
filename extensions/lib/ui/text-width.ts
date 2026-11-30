@@ -76,11 +76,13 @@ function eastAsianWidth(codePoint: number): number {
 }
 
 // --- Grapheme classification (mirrors pi-tui dist/utils.js) ---
-// `Intl.Segmenter` is a V8 built-in; the ES2023 lib does not always type it.
-const Segmenter: new (locale?: string, options?: { granularity: string }) => {
-	segment(input: string): Iterable<{ segment: string }>;
-} = (Intl as unknown as { Segmenter: any }).Segmenter;
-const graphemeSegmenter = new Segmenter(undefined, { granularity: "grapheme" });
+const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/** Delete the last displayed character, including its combining marks and joined emoji. */
+export function removeLastGrapheme(text: string): string {
+	const last = graphemeSegmenter.segment(text).containing(text.length - 1);
+	return last ? text.slice(0, last.index) : text;
+}
 
 // Built via `new RegExp(…, "v")` so the `v` (Unicode sets) flag — needed for
 // `\p{RGI_Emoji}` and the set-subtraction below, and supported at runtime on

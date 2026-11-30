@@ -66,7 +66,7 @@ const DETAILED_CHANGE_REMINDERS_PER_TURN = 5;
 function statIfPresent(path: string): FileStamp | undefined {
 	try {
 		const stat = statSync(path);
-		return { mtimeMs: stat.mtimeMs, size: stat.size };
+		return stat.isFile() ? { mtimeMs: stat.mtimeMs, size: stat.size } : undefined;
 	} catch {
 		return undefined;
 	}
@@ -110,7 +110,6 @@ function shellReadSnapshot(command: string, cwd: string): Map<string, string> {
 	for (const path of shellReadPaths(command, cwd, homedir(), (dir) => readdirSync(dir))) {
 		// Regular files only: a device or FIFO (`head -c 1 /dev/zero`) reports size 0
 		// and a read of it never ends (found by a GPT-6 Astra review).
-		if (fileKind(path) !== "file") continue;
 		const stamp = statIfPresent(path);
 		if (!stamp || stamp.size > MAX_SHELL_READ_BYTES) continue;
 		const version = versionOf(path);
@@ -130,7 +129,7 @@ function observeShellReads(tracker: FileTracker, before: Map<string, string>, ou
 	if (!output) return observed;
 	for (const [path, version] of before) {
 		const stamp = statIfPresent(path);
-		if (!stamp || fileKind(path) !== "file" || versionOf(path) !== version) continue;
+		if (!stamp || versionOf(path) !== version) continue;
 		const content = readIfPresent(path);
 		if (content === undefined || versionOf(path) !== version) continue;
 		if (!shownInFull(output, content)) continue;
@@ -224,6 +223,7 @@ function restoreAllowed(ctx: ExtensionContext): (path: string) => boolean {
 
 /** A file read again through pi's own read tool, as the model would see it; undefined when gone, unreadable or an image. */
 async function readAgain(read: ReturnType<typeof createReadToolDefinition>, path: string, ctx: ExtensionContext): Promise<string | undefined> {
+	if (fileKind(path) !== "file") return undefined;
 	try {
 		const result = await read.execute("restore", { path }, undefined, undefined, ctx as never);
 		if (result.content.some((block) => block.type !== "text")) return undefined;

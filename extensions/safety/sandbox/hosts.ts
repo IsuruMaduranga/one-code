@@ -30,9 +30,8 @@ export interface HostGate {
 
 export function createHostGate(opts: { mode: () => string; notListed: string; prompt: (host: string, port: number | undefined) => Promise<HostAnswer> }): HostGate {
 	const session = new Set<string>();
-	const run = new Map<string, boolean>();
+	let currentRun = new Map<string, boolean>();
 	let queue: Promise<unknown> = Promise.resolve();
-	const known = (host: string): boolean | undefined => (session.has(host) ? true : run.get(host));
 	return {
 		ask: async ({ host, port }) => {
 			const mode = opts.mode();
@@ -40,9 +39,11 @@ export function createHostGate(opts: { mode: () => string; notListed: string; pr
 			if (mode === "auto") return { allow: false, reason: opts.notListed };
 			if (mode === "dontAsk") return false;
 			const name = host.toLowerCase();
+			// A background command's prompt can still be open when its run ends.
+			const run = currentRun;
 			// One prompt at a time; a connection that waited behind the same host's prompt takes its answer.
 			const answer = queue.then(async () => {
-				const earlier = known(name);
+				const earlier = session.has(name) ? true : run.get(name);
 				if (earlier !== undefined) return earlier;
 				const choice = await opts.prompt(host, port).catch(() => undefined);
 				if (choice === "session") session.add(name);
@@ -53,7 +54,7 @@ export function createHostGate(opts: { mode: () => string; notListed: string; pr
 			queue = answer.catch(() => undefined);
 			return answer;
 		},
-		endRun: () => run.clear(),
+		endRun() { currentRun = new Map(); },
 		sessionHosts: () => [...session],
 	};
 }

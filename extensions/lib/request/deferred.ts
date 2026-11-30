@@ -18,7 +18,7 @@ import { acceptsAnthropicWire, anthropicModelId } from "../models/model-policy.t
 import { isClaudeFamilyModel } from "../models/model-family.ts";
 import { parseClaudeId } from "../profile/claude-id.ts";
 import { leadingToolsItem, toolsItemFor } from "./ledger/wire.ts";
-import { RESPONSES_APIS } from "./system-role.ts";
+import { anthropicWireCallId, RESPONSES_APIS } from "./system-role.ts";
 import { normalizeToolName } from "../rules/matcher.ts";
 
 import { MCP_RESOURCE_TOOLS } from "./deferrable-tools.ts";
@@ -288,7 +288,7 @@ const TOOL_SEARCH_NAMES: ReadonlySet<string> = new Set([TOOL_SEARCH]);
 
 /**
  * The tools `entries` use: loaded by a `tool_search` result in them (`loads`,
- * their `toolSearchLoads`), or called by an assistant message in them. A call
+ * their `toolSearchLoads`), or called by an assistant reply pi keeps on the wire. A call
  * the dispatcher failed as "Tool <name> not found" does not count: the tool
  * was not loaded, and the miss steers the model to `tool_search` to load it.
  */
@@ -300,9 +300,9 @@ export function toolsInUse(entries: readonly SessionEntry[], loads: ToolSearchLo
 		if (message?.role === "toolResult" && message.isError === true && typeof message.toolCallId === "string" && toolNotFoundName(resultText(message))) missed.add(message.toolCallId);
 	}
 	for (const entry of entries) {
-		const message = entry.type === "message" ? (entry.message as { role?: string; content?: unknown }) : undefined;
-		if (message?.role !== "assistant" || !Array.isArray(message.content)) continue;
-		for (const block of message.content as Array<{ type?: string; id?: unknown; name?: unknown }>) {
+		const message = entry.type === "message" ? entry.message : undefined;
+		if (message?.role !== "assistant" || message.stopReason === "aborted" || message.stopReason === "error" || !Array.isArray(message.content)) continue;
+		for (const block of message.content) {
 			if (block?.type === "toolCall" && typeof block.name === "string" && !(typeof block.id === "string" && missed.has(block.id))) inUse.add(block.name);
 		}
 	}
@@ -489,17 +489,30 @@ export function stabilizeDeferredTools(
 		// reference is valid only ahead of every use of the tool.
 		const firstUse = new Map<string, number>();
 		const resultAt = new Map<string, number>();
+		const duplicateResults = new Set<string>();
+		const searchCalls = new Set<string>();
 		messages.forEach((message, index) => {
 			if (!Array.isArray(message?.content)) return;
 			for (const block of message.content as WireBlock[]) {
-				if (block?.type === "tool_use" && typeof block.name === "string" && !firstUse.has(block.name)) {
-					firstUse.set(block.name, index);
+				if (block?.type === "tool_use" && typeof block.name === "string") {
+					if (!firstUse.has(block.name)) firstUse.set(block.name, index);
+					if (block.name === TOOL_SEARCH && typeof block.id === "string") searchCalls.add(block.id);
 				} else if (block?.type === "tool_result" && typeof block.tool_use_id === "string") {
+					if (resultAt.has(block.tool_use_id)) duplicateResults.add(block.tool_use_id);
 					resultAt.set(block.tool_use_id, index);
 				}
 			}
 		});
-		const loaderOf = earliestLoads(loads, (callId) => resultAt.get(callId));
+		// A model switch can rewrite a stored load's id. Use its on-wire
+		// tool_search call only when the id identifies one load and one result.
+		const wireLoads = new Map(loads);
+		for (const [id, names] of loads) {
+			if (resultAt.has(id)) continue;
+			const wireId = anthropicWireCallId(id);
+			if (!searchCalls.has(wireId) || duplicateResults.has(wireId) || loads.has(wireId)) continue;
+			wireLoads.set(wireId, wireLoads.has(wireId) ? [] : names);
+		}
+		const loaderOf = earliestLoads(wireLoads, (callId) => resultAt.get(callId));
 		for (const tool of eager) {
 			if (!isDeferred(registryName(tool.name))) continue;
 			const loader = loaderOf.get(tool.name);
@@ -511,7 +524,7 @@ export function stabilizeDeferredTools(
 		}
 		// References in the order the query named them, as Claude Code lists them.
 		for (const [callId, names] of referencesAt) {
-			const order = loads.get(callId) ?? [];
+			const order = wireLoads.get(callId) ?? [];
 			referencesAt.set(callId, [...names].sort((a, b) => order.indexOf(a) - order.indexOf(b)));
 		}
 	}

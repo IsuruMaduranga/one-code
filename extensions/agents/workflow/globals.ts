@@ -166,17 +166,17 @@ export function createScriptGlobals(options: ScriptGlobalsOptions): { globals: S
 		if (admission.agentCount() >= admission.maxAgents) {
 			throw new WorkflowScriptError(workflowResultText.runStop({ kind: "agentLimit", max: admission.maxAgents }));
 		}
-		checkBudget();
+		// Journal hits need no new tokens, even if the original batch finished above its target.
+		const hash = hashAgentCall(prompt, opts);
+		const replayed = options.replay?.match(callSeq, hash);
+		if (replayed === undefined) checkBudget();
 
-		// Everything up to here — and the index/hash/phase capture — is
-		// synchronous, so invocation order fully determines replay identity.
+		// Capture the index and phase in invocation order, before the call can queue.
 		const callIndex = callSeq++;
 		admission.account({ agents: 1 });
-		const hash = hashAgentCall(prompt, opts);
 		const phase = opts.phase ?? currentPhase;
 		const label = opts.label ?? workflowResultText.defaultAgentLabel({ n: callIndex + 1 });
 
-		const replayed = options.replay?.match(callIndex, hash);
 		if (replayed !== undefined) {
 			admission.account({ outputTokens: replayed.tokens?.output ?? 0, cost: replayed.cost ?? 0 });
 			options.onEvent({
@@ -229,14 +229,6 @@ export function createScriptGlobals(options: ScriptGlobalsOptions): { globals: S
 					options.onEvent({ type: "agentEnd", callIndex, label, phase, text: workflowResultText.progress.agentAborted, ...keptWorktreeField(keptWorktreeOf(error)?.path, keptWorktreeOf(error)?.branch) });
 					throw new WorkflowScriptError(workflowResultText.runStop({ kind: "aborted" }));
 				}
-				// A script-authoring mistake (bad agentType/model, worktree without a
-				// git repo, malformed schema) must unwind the script, not vanish into
-				// a null the way a genuine agent failure does — same rule parallel()
-				// and pipeline() already apply. Otherwise a completed run reports a
-				// null hole with the real cause nowhere in the final report.
-				if (error instanceof WorkflowScriptError) throw error;
-				// A failed agent resolves to null (Claude Code semantics); the
-				// failure is surfaced as a progress event, not an exception.
 				options.onEvent({
 					type: "agentEnd",
 					callIndex,
@@ -245,6 +237,8 @@ export function createScriptGlobals(options: ScriptGlobalsOptions): { globals: S
 					text: workflowResultText.progress.agentFailed({ message: (error as Error).message }),
 					...keptWorktreeField(keptWorktreeOf(error)?.path, keptWorktreeOf(error)?.branch),
 				});
+				// Both failures close the row. A script error also unwinds the script.
+				if (error instanceof WorkflowScriptError) throw error;
 				return null;
 			}
 		});

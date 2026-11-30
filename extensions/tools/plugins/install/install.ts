@@ -90,52 +90,48 @@ export async function installPlugin(
 		throw new Error(`${id}: plugin dependencies are not supported yet — install the dependencies manually first`);
 	}
 
-	let sourceDir: string;
 	let cleanup: string | undefined;
-	let gitCommitSha: string | undefined;
-
-	const source = entry.source;
-	if (typeof source === "string") {
-		if (!contentRoot) throw new Error(`${id}: the marketplace's content is not available locally (refresh it first)`);
-		if (!withinBase(contentRoot, source)) {
-			throw new Error(`${id}: source path "${source}" escapes the marketplace directory — refusing to install`);
-		}
-		sourceDir = resolve(contentRoot, source);
-		if (!existsSync(sourceDir)) throw new Error(`${id}: source path "${source}" does not exist in the marketplace`);
-		if (!withinBase(realpathSync(contentRoot), realpathSync(sourceDir))) {
-			throw new Error(`${id}: source path "${source}" escapes the marketplace directory through a symlink — refusing to install`);
-		}
-	} else if (source.source === "github" || source.source === "url" || source.source === "git-subdir") {
-		if (source.sha) {
-			throw new Error(`${id}: commit-sha pinning is not supported yet — use a ref (branch/tag) instead`);
-		}
-		const url = source.source === "github" ? `https://github.com/${source.repo}.git` : source.url;
-		const temp = mkdtempSync(join(tmpdir(), `${brand.idPrefix}-plugin-`));
-		cleanup = temp;
-		const cloneDir = join(temp, "clone");
-		await gitClone(url, cloneDir, {
-			ref: source.ref,
-			subdir: source.source === "git-subdir" ? source.path : undefined,
-		});
-		gitCommitSha = await gitHeadSha(cloneDir);
-		sourceDir = source.source === "git-subdir" ? join(cloneDir, source.path) : cloneDir;
-		if (source.source === "git-subdir" && !withinBase(cloneDir, source.path)) {
-			rmSync(temp, { recursive: true, force: true });
-			throw new Error(`${id}: git-subdir path "${source.path}" escapes the repository — refusing to install`);
-		}
-		if (!existsSync(sourceDir)) {
-			rmSync(temp, { recursive: true, force: true });
-			throw new Error(`${id}: "${source.source === "git-subdir" ? source.path : url}" has no content at the expected path`);
-		}
-		if (source.source === "git-subdir" && !withinBase(realpathSync(cloneDir), realpathSync(sourceDir))) {
-			rmSync(temp, { recursive: true, force: true });
-			throw new Error(`${id}: git-subdir path "${source.path}" escapes the repository through a symlink — refusing to install`);
-		}
-	} else {
-		throw new Error(`${id}: source kind "${(source as { source: string }).source}" is not supported`);
-	}
-
 	try {
+		let sourceDir: string;
+		let gitCommitSha: string | undefined;
+
+		const source = entry.source;
+		if (typeof source === "string") {
+			if (!contentRoot) throw new Error(`${id}: the marketplace's content is not available locally (refresh it first)`);
+			if (!withinBase(contentRoot, source)) {
+				throw new Error(`${id}: source path "${source}" escapes the marketplace directory — refusing to install`);
+			}
+			sourceDir = resolve(contentRoot, source);
+			if (!existsSync(sourceDir)) throw new Error(`${id}: source path "${source}" does not exist in the marketplace`);
+			if (!withinBase(realpathSync(contentRoot), realpathSync(sourceDir))) {
+				throw new Error(`${id}: source path "${source}" escapes the marketplace directory through a symlink — refusing to install`);
+			}
+		} else if (source.source === "github" || source.source === "url" || source.source === "git-subdir") {
+			if (source.sha) {
+				throw new Error(`${id}: commit-sha pinning is not supported yet — use a ref (branch/tag) instead`);
+			}
+			const url = source.source === "github" ? `https://github.com/${source.repo}.git` : source.url;
+			cleanup = mkdtempSync(join(tmpdir(), `${brand.idPrefix}-plugin-`));
+			const cloneDir = join(cleanup, "clone");
+			await gitClone(url, cloneDir, {
+				ref: source.ref,
+				subdir: source.source === "git-subdir" ? source.path : undefined,
+			});
+			gitCommitSha = await gitHeadSha(cloneDir);
+			sourceDir = source.source === "git-subdir" ? join(cloneDir, source.path) : cloneDir;
+			if (source.source === "git-subdir" && !withinBase(cloneDir, source.path)) {
+				throw new Error(`${id}: git-subdir path "${source.path}" escapes the repository — refusing to install`);
+			}
+			if (!existsSync(sourceDir)) {
+				throw new Error(`${id}: "${source.source === "git-subdir" ? source.path : url}" has no content at the expected path`);
+			}
+			if (source.source === "git-subdir" && !withinBase(realpathSync(cloneDir), realpathSync(sourceDir))) {
+				throw new Error(`${id}: git-subdir path "${source.path}" escapes the repository through a symlink — refusing to install`);
+			}
+		} else {
+			throw new Error(`${id}: source kind "${(source as { source: string }).source}" is not supported`);
+		}
+
 		const version = entry.version ?? manifestVersion(sourceDir) ?? (gitCommitSha ? gitCommitSha.slice(0, 12) : "0.0.0");
 		const installPath = versionedCachePath(root, marketplaceName, entry.name, version);
 		// Defence in depth against a crafted version/name that escapes its own

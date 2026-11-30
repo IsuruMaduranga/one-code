@@ -6,14 +6,14 @@
  * a `one-code:pending` entry, and `load()` again on the same entries is a
  * reload (pi re-runs every extension factory).
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import fileTrackerExtension from "../../extensions/safety/file-tracker/index.ts";
 import { REMINDER_CHANNEL } from "../../extensions/lib/request/reminders.ts";
 import systemReminderExtension from "../../extensions/request/system-reminder/index.ts";
 import { createFakeCtx, createFakePi, type FakePi } from "./helpers/fake-pi.ts";
+import { tempHome } from "./helpers/temp-home.ts";
 import { fileTrackerText } from "../../extensions/safety/file-tracker/text.ts";
 
 type Entry = FakePi["branch"][number];
@@ -52,20 +52,45 @@ describe("file-tracker read state follows the branch", () => {
 		const results = await fake.fire<{ details?: unknown } | undefined>("tool_result", { toolName: name, toolCallId: id, input, isError: false, content: [{ type: "text", text: "ok" }] }, ctx(cwd));
 		const details = results.find((result) => result?.details)?.details;
 		push({ type: "message", message: { role: "toolResult", toolCallId: id, toolName: name, isError: false, content: [{ type: "text", text: "ok" }], ...(details ? { details } : {}) } });
+		return details;
 	};
 	const edit = (file: string, cwd = dir) => fake.fireOne<{ block?: boolean; reason?: string }>("tool_call", { toolName: "edit", toolCallId: "e", input: { path: file } }, ctx(cwd));
-	const compact = async () => {
+	const compact = async (cwd = dir) => {
 		push({ type: "compaction", firstKeptEntryId: null, timestamp: new Date().toISOString() } as never);
 		const compaction = fake.branch.at(-1)!;
-		await fake.fire("session_compact", { compactionEntry: compaction, fromExtension: true, reason: "manual", willRetry: false }, ctx());
+		await fake.fire("session_compact", { compactionEntry: compaction, fromExtension: true, reason: "manual", willRetry: false }, ctx(cwd));
 	};
 
 	beforeEach(async () => {
-		dir = mkdtempSync(join(tmpdir(), "file-tracker-lifecycle-"));
+		const { home, cwd } = tempHome("file-tracker-lifecycle-");
+		dir = cwd;
+		vi.stubEnv("PI_CODING_AGENT_DIR", join(home, "agent"));
 		entries = [];
 		await load("startup");
 	});
-	afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+	it.skipIf(process.platform === "win32")("forgets a tracked file replaced by a device on scan, resume and compaction", async () => {
+		const target = join(dir, "notes.txt");
+		const link = join(dir, "current");
+		writeFileSync(target, "notes\n");
+		symlinkSync(target, link);
+		await toolCall("read", { path: link });
+		expect(await edit(link)).toBeUndefined();
+		const saved = [...entries];
+
+		rmSync(link);
+		symlinkSync("/dev/null", link);
+		await fake.fire("agent_start", {}, ctx());
+		expect.soft(notices, "change scan").toEqual([words.deleted({ path: link })]);
+		entries = saved;
+		await load("resume");
+		expect.soft(notices, "replayed observation").toEqual([]);
+		notices.length = 0;
+		// Both the fixture and /dev/null are inside this workspace, so confinement alone cannot skip it.
+		await compact("/");
+		expect.soft(notices, "post-compaction restore").toEqual([]);
+		expect(await toolCall("read", { path: link }), "new observation").toBeUndefined();
+	});
 
 	describe("R3-M15: the replay keys on each result's recorded absolute path", () => {
 		it("after a reload inside a worktree, the worktree file the model read is read and its main-checkout twin is not", async () => {

@@ -3,6 +3,7 @@ import {
 	decodePickerKey,
 	filterEntries,
 	matchRank,
+	modelPickerComponent,
 	renderModelPicker,
 	windowStart,
 } from "../../extensions/lib/models/model-picker.ts";
@@ -57,6 +58,28 @@ describe("decodePickerKey", () => {
 	it("ignores unrelated escape sequences", () => {
 		expect(decodePickerKey("\x1b[C")).toBeUndefined();
 		expect(decodePickerKey("\x1b[1;5A")).toBeUndefined();
+	});
+});
+
+describe("modelPickerComponent", () => {
+	it("filters on a terminal paste before Enter confirms the matching model", () => {
+		const choices: unknown[] = [];
+		const picker = modelPickerComponent({ entries, ...header }, { requestRender() {} }, undefined, (choice) => choices.push(choice));
+		picker.handleInput("\x1b[200~\x1b[32mopenrouter/z-ai/glm-4.6\x1b[0m\r\n\x1b[201~");
+		expect(picker.render(80)).toContain("  filter: openrouter/z-ai/glm-4.6▏");
+		expect(choices).toEqual([]);
+		picker.handleInput("\r");
+		expect(choices).toEqual([entries[3]]);
+	});
+
+	it("erases a whole pasted character before confirming the filter", () => {
+		const choices: unknown[] = [];
+		const picker = modelPickerComponent({ entries, ...header }, { requestRender() {} }, undefined, (choice) => choices.push(choice));
+		picker.handleInput("\x1b[200~openrouter/z-ai/glm-4.6👍🏽\x1b[201~");
+		picker.handleInput("\x7f");
+		expect(picker.render(80)).toContain("  filter: openrouter/z-ai/glm-4.6▏");
+		picker.handleInput("\r");
+		expect(choices).toEqual([entries[3]]);
 	});
 });
 

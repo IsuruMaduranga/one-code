@@ -12,11 +12,11 @@ The first message of every session carries a context block built the same
 way Claude Code builds it, so the model reads your instructions exactly as
 it would there. The block contains, in order:
 
-1. **Project instructions.** Every `CLAUDE.md` from your home directory's
-   `~/.claude/CLAUDE.md` down through each ancestor directory to the
-   working directory. In a directory that has no `CLAUDE.md`, an
-   `AGENTS.md` is used instead. A `CLAUDE.local.md` next to either is
-   included as your private, uncommitted instructions.
+1. **Project instructions.** One Code reads your global `~/.claude/CLAUDE.md`
+   and the `CLAUDE.md` and `CLAUDE.local.md` files on the path to your
+   working directory. By default, it reads project `AGENTS.md` files when
+   that path contains no project `CLAUDE.md` or `CLAUDE.local.md`.
+   See [project instruction settings](bring-your-claude-code-setup.md#project-instructions-claudemd).
 2. **The auto-memory index.** The first 200 lines or 25,000 characters of
    `MEMORY.md` from the repository's memory folder. When the index is
    longer, a warning line after it tells the model how much was cut. See

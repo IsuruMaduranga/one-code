@@ -1,3 +1,4 @@
+import { getEventListeners } from "node:events";
 import { describe, expect, it } from "vitest";
 import { fetchWithTimeout } from "../../extensions/lib/core/fetch-timeout.ts";
 
@@ -30,5 +31,19 @@ describe("fetchWithTimeout", () => {
 	it("returns what the reader returns", async () => {
 		const impl = (async () => new Response(JSON.stringify({ ok: 1 }), { status: 200 })) as typeof fetch;
 		expect(await fetchWithTimeout("https://example.test/a.json", 1000, (response) => response.json(), { fetchImpl: impl })).toEqual({ ok: 1 });
+	});
+
+	it.each([true, false])("releases the abort listener when the reader settles (valid JSON: %s)", async (valid) => {
+		let requestSignal: AbortSignal | undefined;
+		const pending = fetchWithTimeout("https://example.test/catalog", 1000, (response) => response.json(), {
+			signal: new AbortController().signal,
+			fetchImpl: async (_url, init) => {
+				requestSignal = init?.signal ?? undefined;
+				return new Response(valid ? "{}" : "{");
+			},
+		});
+		if (valid) await expect(pending).resolves.toEqual({});
+		else await expect(pending).rejects.toBeInstanceOf(SyntaxError);
+		expect(getEventListeners(requestSignal!, "abort")).toHaveLength(0);
 	});
 });

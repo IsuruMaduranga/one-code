@@ -10,7 +10,7 @@ import {
 	persistSubagentModel,
 	type SubagentDefault,
 } from "../../extensions/lib/models/subagent-default.ts";
-import { crossesProvider, supportsImageInput } from "../../extensions/lib/models/model-policy.ts";
+import { crossesProvider, findConfigured, supportsImageInput } from "../../extensions/lib/models/model-policy.ts";
 import {
 	expensiveModelGate,
 	resolveSubagentModel,
@@ -93,6 +93,13 @@ beforeEach(() =>
 );
 
 describe("resolveSubagentModel: aliases", () => {
+	it("resolves a subagent family alias while a classifier choice uses the model ID", () => {
+		const [sessionModel, sonnet] = anthropic;
+		expect(resolveSubagentModel({ requested: "sonnet", available: anthropic, sessionModel }).model).toBe(sonnet);
+		expect(findConfigured(anthropic, "sonnet")).toBeUndefined();
+		expect(findConfigured(anthropic, "anthropic/claude-sonnet-5-5")).toBe(sonnet);
+	});
+
 	it("prefers the undated id over a -MMDD snapshot when an alias matches both", () => {
 		// Reverse-lexicographic order alone would pick the "-0731" snapshot; the undated alias must win.
 		const catalog = [

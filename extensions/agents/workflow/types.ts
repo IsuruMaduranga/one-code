@@ -118,9 +118,8 @@ export interface AgentEventBase {
  * A discriminated union so producers (globals.ts) and consumers (records.ts,
  * run-manager's formatEvent) agree on which fields each event carries.
  *
- * `source` marks nested-workflow provenance (the child workflow's name,
- * stamped by run-manager's runChild). A child restarts callIndex at 0, so
- * records must key on (source, callIndex), never callIndex alone.
+ * `source` identifies a nested workflow invocation. Its phase carries the
+ * workflow name for display. Each invocation restarts callIndex at zero.
  */
 export type RunProgressEvent = (
 	| { type: "log"; text: string; phase?: string }
@@ -147,7 +146,7 @@ export type RunProgressEvent = (
 /** Per-agent state folded from RunProgressEvents (viewer's detail source). */
 export interface AgentRecord {
 	callIndex: number;
-	/** Nested workflow() provenance: the child workflow's name, if any. */
+	/** The nested workflow invocation that produced this record, if any. */
 	source?: string;
 	label: string;
 	phase?: string;

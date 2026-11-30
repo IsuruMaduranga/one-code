@@ -10,6 +10,7 @@
 import { join } from "node:path";
 import { readJsonFile, writeJsonAtomic } from "../../../lib/core/atomic-write.ts";
 import { sanitizePathSegment } from "../../../lib/plugins/plugin-root.ts";
+import { readSettingsForWrite } from "../../../lib/profile/product-settings.ts";
 import { type KnownMarketplace, parseKnownMarketplace } from "./types.ts";
 
 const FILE = "known_marketplaces.json";
@@ -29,16 +30,25 @@ export function readKnownMarketplaces(root: string): Record<string, KnownMarketp
 	return marketplaces;
 }
 
+function readRegistryForWrite(path: string): Record<string, unknown> {
+	try {
+		return readSettingsForWrite(path);
+	} catch (error) {
+		if (error instanceof SyntaxError) throw new Error(`Fix the JSON in ${path} and retry. ${error.message}`, { cause: error });
+		throw error;
+	}
+}
+
 export function writeKnownMarketplace(root: string, name: string, entry: KnownMarketplace): void {
 	const path = knownMarketplacesPath(root);
-	const existing = readJsonFile<Record<string, unknown>>(path) ?? {};
+	const existing = readRegistryForWrite(path);
 	writeJsonAtomic(path, { ...existing, [name]: entry });
 }
 
 export function removeKnownMarketplace(root: string, name: string): void {
 	const path = knownMarketplacesPath(root);
-	const existing = readJsonFile<Record<string, unknown>>(path);
-	if (!existing || !(name in existing)) return;
+	const existing = readRegistryForWrite(path);
+	if (!Object.hasOwn(existing, name)) return;
 	const { [name]: _removed, ...rest } = existing;
 	writeJsonAtomic(path, rest);
 }

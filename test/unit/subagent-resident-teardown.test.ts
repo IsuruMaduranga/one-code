@@ -15,10 +15,12 @@ import { SubagentRuntime } from "../../extensions/agents/subagents/runner.ts";
 import { emptyUsage } from "../../extensions/lib/agents/usage.ts";
 import { createFakeCtx, createFakePi } from "./helpers/fake-pi.ts";
 import { initTestRepo } from "./helpers/git-repo.ts";
+import { stubHome } from "./helpers/home.ts";
 
 let agentDir: string;
 beforeEach(() => {
 	agentDir = mkdtempSync(join(tmpdir(), "resident-teardown-agent-"));
+	stubHome(agentDir);
 	vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
 });
 afterEach(() => {
@@ -38,6 +40,18 @@ function fakeSession() {
 }
 
 describe("blocking run startup cancellation", () => {
+	it("keeps the requested stop when the pending session build rejects", async () => {
+		const runtime = await SubagentRuntime.create(agentDir);
+		let rejectBuild!: (reason: Error) => void;
+		vi.spyOn(SubagentRuntime.prototype as never, "buildChildSession").mockImplementation(
+			() => new Promise<never>((_resolve, reject) => { rejectBuild = reject; }),
+		);
+		const handle = runtime.run({ cwd: agentDir, task: "must not run", onProgress: vi.fn() });
+		handle.kill();
+		rejectBuild(new Error("Model is unavailable"));
+		await expect(handle.result).resolves.toMatchObject({ failed: true, aborted: "stopped" });
+	});
+
 	it.each(["build", "prefix"])("does not prompt after kill() during the %s wait", async (wait) => {
 		const runtime = await SubagentRuntime.create(agentDir);
 		const session = { ...fakeSession(), prompt: vi.fn(async () => {}) };
@@ -60,6 +74,7 @@ describe("blocking run startup cancellation", () => {
 		expect(session.prompt).not.toHaveBeenCalled();
 		expect(session.dispose).toHaveBeenCalledOnce();
 		expect(result.failed).toBe(true);
+		expect(result.aborted).toBe("stopped");
 	});
 });
 

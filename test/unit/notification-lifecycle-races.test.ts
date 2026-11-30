@@ -53,6 +53,21 @@ describe("a notification steered just before an abort", () => {
 		expect(fake.sentMessages).toHaveLength(1);
 	});
 
+	it("keeps the queued completion when an RPC user aborts during provider retry backoff", async () => {
+		const fake = createFakePi();
+		const notify = createTaskNotifier(fake.pi as never, { coalesceMs: 0 });
+		await fake.fire("before_agent_start", {});
+		await fake.fire("agent_start", {});
+		await fake.fire("agent_end", { messages: [{ role: "assistant", stopReason: "error" }] });
+		notify("task-notification", completion("b1"), { taskId: "b1" });
+		// No further agent_end fires when the user cancels the retry.
+		await fake.fire("agent_settled", { aborted: true }, createFakeCtx({ mode: "rpc" }));
+		await fake.fire("before_agent_start", {});
+		await fake.fire("agent_start", {});
+		await drain(fake, 0);
+		expect(fake.sentMessages).toHaveLength(1);
+	});
+
 	it("RPC abort after the client cleared pi's queue: the next settle finds it undelivered and sends it once", async () => {
 		const fake = await steerThenAbort("rpc");
 		await fake.fire("before_agent_start", {});

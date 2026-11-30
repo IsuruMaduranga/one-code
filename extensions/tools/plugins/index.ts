@@ -27,7 +27,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { readFavorites, toggleFavorite } from "./favorites.ts";
 import { announceArgumentHint, type CommandHint, frontmatterCommandHint } from "../../lib/ui/argument-hints.ts";
 import { MCP_STATUS_CHANNEL, MCP_STATUS_REQUEST_CHANNEL, type McpStatusEvent } from "../../lib/plugins/mcp-status.ts";
-import { canShowCustomUi, notifyOrPrint, notifyRpcReadOnly } from "../../lib/notify/headless-output.ts";
+import { canShowCustomUi, notifyOrPrint, notifyRpcReadOnly, printAnswer } from "../../lib/notify/headless-output.ts";
 import { createUserMessageSender, sessionOutlivesTurn } from "../../lib/notify/notifications.ts";
 import { ONE_SHOT_COMMAND_FAILED_CHANNEL } from "../../lib/notify/interrupt.ts";
 import { persistIfLarge, sessionResultsDir } from "../../lib/request/persisted-output.ts";
@@ -374,13 +374,12 @@ function pluginsExtension(pi: ExtensionAPI) {
 					}
 				};
 
-				const runEffect = (effect: PanelEffect) => {
+				const runEffect = async (effect: PanelEffect) => {
 					switch (effect.kind) {
 						case "close":
 							return close();
 						case "installToggle":
-							void guarded(installToggle(effect.row));
-							return;
+							return installToggle(effect.row);
 						case "setPluginEnabled": {
 							if (effect.origin === "product") setInstalledEnabled(productRoot, effect.id, effect.enabled);
 							else setOverride(productRoot, effect.id, effect.enabled);
@@ -416,9 +415,8 @@ function pluginsExtension(pi: ExtensionAPI) {
 							};
 							writeKnownMarketplace(productRoot, name, entry);
 							known = { ...known, [name]: entry };
-							void guarded(syncOne(name, entry, false));
 							state.tab = "marketplaces";
-							return;
+							return syncOne(name, entry, false);
 						}
 						case "removeMarketplace": {
 							if (effect.name === OFFICIAL_MARKETPLACE_NAME) {
@@ -440,8 +438,7 @@ function pluginsExtension(pi: ExtensionAPI) {
 						}
 						case "refreshMarketplace": {
 							const entry = known[effect.name];
-							if (entry) void guarded(syncOne(effect.name, entry, true));
-							return;
+							return entry ? syncOne(effect.name, entry, true) : undefined;
 						}
 					}
 				};
@@ -475,7 +472,7 @@ function pluginsExtension(pi: ExtensionAPI) {
 						if (effect || key.kind === "text" || key.kind === "backspace" || key.kind === "back") {
 							viewCache = undefined;
 						}
-						if (effect) runEffect(effect);
+						if (effect) void guarded(runEffect(effect));
 						repaint();
 					},
 					invalidate: () => {
@@ -509,10 +506,6 @@ function pluginsExtension(pi: ExtensionAPI) {
 			}
 			notifyRpcReadOnly(ctx, "/plugins", "install or manage plugins and marketplaces");
 			// Non-interactive fallback: the old text listing.
-			if (discovered.plugins.length === 0) {
-				ctx.ui.notify("No plugins installed.", "info");
-				return;
-			}
 			const lines = discovered.plugins.map((plugin) => {
 				const summary = discovered.byPlugin.get(plugin.id);
 				const parts: string[] = [];
@@ -524,7 +517,9 @@ function pluginsExtension(pi: ExtensionAPI) {
 				const state = plugin.enabled ? "" : " (disabled)";
 				return `${plugin.name}${plugin.version && plugin.version !== "unknown" ? ` ${plugin.version}` : ""}${state} — ${parts.join(", ") || "nothing usable"}`;
 			});
-			ctx.ui.notify(lines.join("\n"), "info");
+			const listing = lines.length ? lines.join("\n") : "No plugins installed.";
+			if (ctx.hasUI) ctx.ui.notify(listing, "info");
+			else printAnswer(ctx, listing);
 		},
 	});
 }

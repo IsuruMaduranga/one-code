@@ -17,6 +17,7 @@
  */
 
 import { isPlainObject } from "../core/plain-object.ts";
+import { isEmptySystemMessage } from "../request/anthropic-payload.ts";
 
 /** The APIs whose standalone side-call payload this placement applies to. */
 export const SIDE_CALL_CACHE_APIS: ReadonlySet<string> = new Set(["anthropic-messages", "openai-completions", "bedrock-converse-stream"]);
@@ -39,7 +40,7 @@ export function isCachePoint(block: unknown): block is { cachePoint: unknown } {
 export function cacheSideCallConversation(payload: unknown): void {
 	if (!isPlainObject(payload) || !Array.isArray(payload.messages)) return;
 	const messages = payload.messages;
-	const questionIndex = messages.length - 1;
+	const questionIndex = messages.findLastIndex((message) => !isEmptySystemMessage(message));
 	const question = asMessage(messages[questionIndex]);
 	if (!question || question.role !== "user") return;
 	const questionBlocks = blocks(question.content);

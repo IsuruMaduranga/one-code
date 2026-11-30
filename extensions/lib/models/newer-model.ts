@@ -1,7 +1,7 @@
 /** Same-line upgrades at a comparable blended price. Selection only; never switches a model. */
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { catalogModelFor } from "./model-catalog.ts";
-import { baseModelId, isAliasOrVariantId, isDomainBuild, isExperimentalBuild, isMovingAlias, modelSpec, stripSnapshotDate } from "./model-policy.ts";
+import { baseModelId, isAliasOrVariantId, isDomainBuild, isExperimentalBuild, isMovingAlias, modelIdentity, modelSpec, stripSnapshotDate } from "./model-policy.ts";
 
 interface ModelLine {
 	line: string;
@@ -27,6 +27,15 @@ export function modelLine(id: string): ModelLine | undefined {
 		line: `${base.slice(0, slash + 1)}${name.slice(0, match.index)}#${name.slice(end)}`,
 		version: match[0].split(/[.-]/).map(Number),
 	};
+}
+
+function servedModelLine(model: Model<Api>): ModelLine | undefined {
+	if (model.provider === "amazon-bedrock") {
+		// Parse the vendor's version without Bedrock's revision, but compare only within the same geography and vendor.
+		const { confidence, containment, normalizedId } = modelIdentity(model);
+		if (confidence !== "opaque") return modelLine(`${containment}/${normalizedId}`);
+	}
+	return modelLine(model.id);
 }
 
 function compareVersion(a: number[], b: number[]): number {
@@ -66,7 +75,7 @@ export function newerModelSuggestion(
 	current: Model<Api> | undefined,
 ): NewerModelSuggestion | undefined {
 	if (!current) return undefined;
-	const currentLine = modelLine(current.id);
+	const currentLine = servedModelLine(current);
 	const currentDate = catalogModelFor(current)?.released;
 	const currentPrice = blendedPrice(current);
 	if (!currentLine || currentDate === undefined || currentPrice === undefined) return undefined;
@@ -76,7 +85,7 @@ export function newerModelSuggestion(
 		// Experimental endpoints and moving "latest" aliases have no stable
 		// upgrade identity, even when their catalog row includes a release date.
 		if (isExperimentalBuild(model.id) || isMovingAlias(model.id) || isDomainBuild(model.id)) continue;
-		const line = modelLine(model.id);
+		const line = servedModelLine(model);
 		if (!line || line.line !== currentLine.line || compareVersion(line.version, currentLine.version) <= 0) continue;
 		const entry = catalogModelFor(model);
 		const date = entry?.released;

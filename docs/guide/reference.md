@@ -206,7 +206,7 @@ The `CC_` prefix is historical; `ONECODE_`-prefixed aliases are planned.
 | `ONECODE_FEATURES_OFF=context-budget` | Remove the `<total_tokens>` budget line. |
 | `ONECODE_TOTAL_TOKENS_BUDGET` | The per-turn budget the line counts down from (default 15000000). |
 | `ONECODE_PROMPT_TIER=frontier\|workhorse\|cheap\|tiny` | Force a system-prompt tier. |
-| `ONECODE_HOOKS_DEBUG=1` | Print hook dispatches to stderr and log decisions. |
+| `ONECODE_HOOKS_DEBUG` | Set to `1` to print hook outcomes to standard error. Set to `2` to also save them in `~/.onecode/hooks/hooks-decisions.jsonl`. |
 | `ONECODE_AUTO_MODE_DEBUG=1` | Print classifier verdicts to stderr. `2` is more verbose. |
 | `ONECODE_VERSION` | The version shown in the banner (set by the app, and not passed on to the commands it runs). |
 | `ONECODE_PERMISSION_MODE` | Set by One Code to the live mode for child processes. Not an input; use `--permission-mode`. |
