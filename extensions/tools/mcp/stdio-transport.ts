@@ -54,6 +54,7 @@ export class ProcessGroupStdioTransport implements Transport {
 	/** The server's stderr, readable before `start()` so its first bytes are not lost. */
 	readonly stderr = new PassThrough();
 	private tree?: OwnedTree;
+	private closing?: Promise<void>;
 	private readonly readBuffer;
 
 	constructor(
@@ -136,8 +137,10 @@ export class ProcessGroupStdioTransport implements Transport {
 			// A server that exits on the closed stdin within the grace ends politely; then the group
 			// is TERMed, KILLed after the grace, and waited for, not only the leader. A launcher that
 			// exited during the wait already started that stop (endGroupWithLauncher), which is kept.
-			await tree.end(KILL_GRACE_MS, KILL_GRACE_MS);
+			this.closing = tree.end(KILL_GRACE_MS, KILL_GRACE_MS);
 		}
+		// The SDK can start a close before session shutdown asks for the same teardown.
+		await this.closing;
 		this.readBuffer.clear();
 	}
 }

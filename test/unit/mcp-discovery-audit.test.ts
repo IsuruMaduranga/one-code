@@ -77,6 +77,31 @@ async function serve(resultFor: (request: Request) => unknown, withNotifications
 const template = { uriTemplate: "notes://{id}", name: "Note by identifier", description: "Read a note by its identifier." };
 
 describe("MCP discovery with real HTTP transport", () => {
+	it("ends discovery on session shutdown while the server is still holding its tool list", async () => {
+		let release!: () => void;
+		const held = new Promise<void>((resolve) => { release = resolve; });
+		await serve(async ({ method }) => {
+			if (method === "tools/list") {
+				await held;
+				return { tools: [] };
+			}
+			return method === "resources/list" ? { resources: [] } : { resourceTemplates: [] };
+		});
+		const fake = createFakePi();
+		mcpExtension(fake.pi as never);
+		const ctx = createFakeCtx({ cwd: directory, hasUI: false });
+		let settled = false;
+		const starting = fake.fire("session_start", { reason: "startup" }, ctx).then(() => { settled = true; });
+		try {
+			await vi.waitFor(() => expect(requests.some((request) => request.method === "tools/list")).toBe(true));
+			await fake.fire("session_shutdown", {}, ctx);
+			await vi.waitFor(() => expect(settled).toBe(true));
+		} finally {
+			release();
+			await starting;
+		}
+	});
+
 	it("does not cancel successfully completed discovery requests", async () => {
 		const server = await serve(({ method }) => {
 			if (method === "tools/list") return { tools: [] };

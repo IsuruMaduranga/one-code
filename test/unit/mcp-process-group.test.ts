@@ -107,7 +107,7 @@ describe.skipIf(process.platform === "win32")("a stdio MCP server behind a launc
 		await closed;
 	}, 15_000);
 
-	it("gets one SIGTERM, and close() waits for it, when the launcher exits on the closed stdin", async () => {
+	it("gets one SIGTERM, and both close calls wait for it, when the launcher exits on the closed stdin", async () => {
 		// The launcher exits once its stdin closes and leaves the server, which
 		// takes half a second in its SIGTERM handler: the launcher's exit already
 		// stopped the group, so close() must not signal it again or return early.
@@ -124,8 +124,11 @@ describe.skipIf(process.platform === "win32")("a stdio MCP server behind a launc
 		await transport.start();
 		const pid = await readServerPid();
 
+		const firstClose = transport.close();
 		await transport.close();
-		expect(alive(pid)).toBe(false);
+		const aliveAfterSecondClose = alive(pid);
+		await firstClose;
+		expect(aliveAfterSecondClose).toBe(false);
 		expect(readFileSync(log, "utf8").trim().split("\n")).toEqual(["TERM"]);
 	}, 15_000);
 

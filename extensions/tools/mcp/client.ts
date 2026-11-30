@@ -105,8 +105,6 @@ export interface Connection {
 	closing?: boolean;
 }
 
-export type ClosableConnection = Pick<Connection, "server" | "client" | "closing">;
-
 const STDERR_TAIL_CAP = 8_000;
 
 /**
@@ -356,10 +354,11 @@ async function connectOrClose(
 export async function connect(
 	server: McpServer,
 	authProvider?: OAuthClientProvider,
-	onOpen?: (connection: ClosableConnection) => void,
+	onOpen?: (closeTransport: () => Promise<void>) => void,
 ): Promise<Connection> {
 	const { client, transport, stderrTail } = await openClient(server, authProvider);
-	onOpen?.({ server, client });
+	// A failed initialize can detach the SDK client while its transport is still closing.
+	onOpen?.(() => closeWithinTimeout(transport, server));
 	await connectOrClose(client, transport, server, stderrTail);
 	return finalizeConnection(client, server, stderrTail);
 }
@@ -484,11 +483,15 @@ export async function readResourceDir(connection: Connection, uri: string, signa
  */
 export const CLOSE_TIMEOUT_MS = STDIO_CLOSE_MAX_MS + 500;
 
-export async function close(connection: ClosableConnection): Promise<void> {
-	connection.closing = true;
+async function closeWithinTimeout(endpoint: Pick<Transport, "close">, server: McpServer): Promise<void> {
 	try {
-		await withTimeout(connection.client.close(), CLOSE_TIMEOUT_MS, "close", connection.server.name);
+		await withTimeout(endpoint.close(), CLOSE_TIMEOUT_MS, "close", server.name);
 	} catch {
 		// A server that won't close cleanly should not block shutdown.
 	}
+}
+
+export function close(connection: Connection): Promise<void> {
+	connection.closing = true;
+	return closeWithinTimeout(connection.client, connection.server);
 }

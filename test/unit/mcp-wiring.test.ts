@@ -65,13 +65,12 @@ vi.mock("../../extensions/tools/mcp/client.ts", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("../../extensions/tools/mcp/client.ts")>();
 	return {
 		...actual,
-		connect: vi.fn(async (server: { name: string }, _provider?: unknown, onOpen?: (connection: unknown) => void) => {
+		connect: vi.fn(async (server: { name: string }) => {
 			state.connectCalls.push(server.name);
 			const fixture = state.fixtures.get(server.name);
-			const client: { onclose?: () => void } = {};
-			onOpen?.({ server, client });
 			await fixture?.connectGate;
 			if (fixture?.connectError) throw fixture.connectError;
+			const client: { onclose?: () => void } = {};
 			return {
 				server,
 				client,
@@ -303,21 +302,6 @@ describe("mcp wiring", () => {
 
 		await fake.fire("session_shutdown", {}, createFakeCtx({ cwd, hasUI: false }));
 		expect(state.closeCalls).toEqual(["demo"]);
-	});
-
-	it("closes a starting server at shutdown while its tool list is pending", async () => {
-		writeUserServers({ demo: { command: "demo-server" } });
-		let release!: () => void;
-		state.fixtures.set("demo", { tools: [{ name: "foo" }], connectGate: new Promise<void>((resolve) => { release = resolve; }) });
-		const starting = boot();
-		await vi.waitFor(() => expect(state.connectCalls).toEqual(["demo"]));
-
-		await fake.fire("session_shutdown", {}, createFakeCtx({ cwd, hasUI: false }));
-		const closedAtShutdown = [...state.closeCalls];
-		release();
-		await starting;
-		expect(closedAtShutdown).toEqual(["demo"]);
-		expect(fake.tools.has("mcp__demo__foo")).toBe(false);
 	});
 
 	it("closes the connection a second connect replaces, so its server does not outlive the session", async () => {

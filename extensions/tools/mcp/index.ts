@@ -29,7 +29,6 @@ import { toolRenderers } from "../../lib/ui/tui-render.ts";
 import {
 	callTool,
 	close,
-	type ClosableConnection,
 	type Connection,
 	connect,
 	type FailedConnection,
@@ -313,19 +312,19 @@ function mcpExtension(pi: ExtensionAPI) {
 
 	/** Servers with a connect in flight (startup, a reconnect, an authenticate): not dropped while it runs. */
 	const connectingNames = new Set<string>();
-	// Shutdown owns the client from transport startup through discovery and adoption.
-	const openingConnections = new Set<ClosableConnection>();
+	// Keep each transport's close operation available through discovery and adoption.
+	const pendingCloses = new Set<() => Promise<void>>();
 	const connectOne = async (server: McpServer): Promise<void> => {
 		failures = failures.filter((f) => f.server.name !== server.name);
 		oauthNeeded.delete(server.name);
 		const provider = server.kind === "http" && hasStoredTokens(server) ? silentProvider(server) : undefined;
 		connectingNames.add(server.name);
-		let opening: ClosableConnection | undefined;
+		let closeOpening: (() => Promise<void>) | undefined;
 		try {
-			const connection = await connect(server, provider, (pending) => {
+			const connection = await connect(server, provider, (closeTransport) => {
 				if (!alive()) throw new Error("MCP session ended before connecting");
-				opening = pending;
-				openingConnections.add(pending);
+				closeOpening = closeTransport;
+				pendingCloses.add(closeTransport);
 			});
 			if (!alive()) {
 				await close(connection);
@@ -337,7 +336,7 @@ function mcpExtension(pi: ExtensionAPI) {
 			if (server.kind === "http" && isUnauthorized(error)) oauthNeeded.add(server.name);
 			else failures.push({ server, error: mcpResultText.failure(failureOf(error)) });
 		} finally {
-			if (opening) openingConnections.delete(opening);
+			if (closeOpening) pendingCloses.delete(closeOpening);
 			connectingNames.delete(server.name);
 		}
 	};
@@ -657,7 +656,7 @@ function mcpExtension(pi: ExtensionAPI) {
 	});
 
 	pi.on("session_shutdown", async () => {
-		await Promise.all([...openingConnections, ...connections.values()].map(close));
+		await Promise.all([...Array.from(pendingCloses, (end) => end()), ...Array.from(connections.values(), close)]);
 		connections.clear();
 	});
 
