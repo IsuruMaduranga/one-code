@@ -196,16 +196,16 @@ function footerExtension(pi: ExtensionAPI) {
 		});
 	});
 
-	// The main session's own entries changed: refresh the cached main-usage (the
-	// only place the O(n) transcript scan runs), then repaint.
-	pi.on("message_end", (_event, ctx) => {
+	// Compaction and tree navigation can change the displayed context and
+	// append a billed summary without another message arriving.
+	const refreshUsage = (_event: unknown, ctx: ExtensionContext) => {
 		recomputeMain(ctx);
 		repaint();
-	});
-	pi.on("agent_end", (_event, ctx) => {
-		recomputeMain(ctx);
-		repaint();
-	});
+	};
+	pi.on("message_end", refreshUsage);
+	pi.on("agent_end", refreshUsage);
+	pi.on("session_compact", refreshUsage);
+	pi.on("session_tree", refreshUsage);
 	// Model/effort switches change only the label; no main-usage recompute needed.
 	pi.on("model_select", () => repaint());
 	pi.on("thinking_level_select", () => repaint());
