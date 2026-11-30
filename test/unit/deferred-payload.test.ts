@@ -67,12 +67,12 @@ const request1Tools = [
 ];
 
 const breakpoint = { type: "ephemeral" };
-const loadMessages = (extra: unknown[] = []) => [
+const loadMessages = (extra: unknown[] = [], callId = "toolu_1") => [
 	{ role: "user", content: [{ type: "text", text: "hi" }] },
-	{ role: "assistant", content: [{ type: "tool_use", id: "toolu_1", name: "tool_search", input: { query: "select:web_fetch" } }] },
+	{ role: "assistant", content: [{ type: "tool_use", id: callId, name: "tool_search", input: { query: "select:web_fetch" } }] },
 	{
 		role: "user",
-		content: [{ type: "tool_result", tool_use_id: "toolu_1", content: loadedResult(["web_fetch"]), is_error: false, cache_control: breakpoint }],
+		content: [{ type: "tool_result", tool_use_id: callId, content: loadedResult(["web_fetch"]), is_error: false, cache_control: breakpoint }],
 	},
 	...extra,
 ];
@@ -156,6 +156,42 @@ describe("stabilizeDeferredTools", () => {
 		const noted = { ...payload, messages: payload.messages.map((m, i) => (i === 2 ? { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: loadedResult(["web_fetch"], ["x"]) }] } : m)) };
 		const kept = stabilizeDeferredTools(noted, registry, deferred, new Map([["toolu_1", ["web_fetch"]]]))!;
 		expect((kept.messages as Array<{ content: Array<{ text?: string }> }>)[2].content[1].text).toBe(loadedResult(["web_fetch"], ["x"]));
+	});
+
+	it("references a tool loaded on Responses when Anthropic rewrites and shortens the call id", () => {
+		const storedId = "call_1|fc_" + "a".repeat(64);
+		const wireId = "call_1_fc_" + "a".repeat(54);
+		const payload = {
+			tools: [{ name: "read", input_schema: {} }, { name: "tool_search", input_schema: {} }, { name: "web_fetch", input_schema: {}, cache_control: breakpoint }],
+			messages: loadMessages([], wireId),
+		};
+		const out = stabilizeDeferredTools(payload, registry, deferred, new Map([[storedId, ["web_fetch"]]]))!;
+		expect(out.tools).toEqual(request1Tools);
+		const native = stabilizeDeferredTools(payload, registry, deferred, new Map([[wireId, ["web_fetch"]]]))!;
+		expect(out.messages).toEqual(native.messages);
+	});
+
+	it("leaves ambiguous rewritten loads eager and prefers an exact call id", () => {
+		const wireId = "call_1_fc_1";
+		const payload = { tools: [{ name: "tool_search" }, { name: "web_fetch" }, { name: "lsp_diagnostics" }], messages: loadMessages([], wireId) };
+		const loads = new Map([["call_1|fc_1", ["web_fetch"]], ["call_1/fc_1", ["lsp_diagnostics"]]]);
+		const ambiguous = stabilizeDeferredTools(payload, registry, deferred, loads)!;
+		expect(ambiguous.messages).toBe(payload.messages);
+		expect(ambiguous.tools).toEqual([...payload.tools, deferredDef("mcp__s__t")]);
+		loads.set(wireId, ["web_fetch"]);
+		const exact = stabilizeDeferredTools(payload, registry, deferred, loads)!;
+		expect(exact.messages).toMatchObject([{}, {}, { content: [{ content: [{ type: "tool_reference", tool_name: "web_fetch" }] }, { type: "text" }] }]);
+	});
+
+	it("never attaches a rewritten load to an unrelated tool or duplicate results", () => {
+		const wireId = "call_1_fc_1";
+		const result = { role: "user", content: [{ type: "tool_result", tool_use_id: wireId, content: "text" }] };
+		const call = (name: string) => ({ role: "assistant", content: [{ type: "tool_use", id: wireId, name, input: {} }] });
+		const loads = new Map([["call_1|fc_1", ["web_fetch"]]]);
+		for (const messages of [[call("read"), result], [call("tool_search"), result, call("read"), result]]) {
+			const payload = { tools: [{ name: "tool_search" }, { name: "web_fetch" }], messages };
+			expect(stabilizeDeferredTools(payload, registry, deferred, loads)?.messages).toBe(messages);
+		}
 	});
 
 	it("keeps the rewritten result stable on later requests, where the breakpoint has moved on", () => {

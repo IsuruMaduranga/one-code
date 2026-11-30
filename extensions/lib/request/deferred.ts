@@ -18,7 +18,7 @@ import { acceptsAnthropicWire, anthropicModelId } from "../models/model-policy.t
 import { isClaudeFamilyModel } from "../models/model-family.ts";
 import { parseClaudeId } from "../profile/claude-id.ts";
 import { leadingToolsItem, toolsItemFor } from "./ledger/wire.ts";
-import { RESPONSES_APIS } from "./system-role.ts";
+import { anthropicWireCallId, RESPONSES_APIS } from "./system-role.ts";
 import { normalizeToolName } from "../rules/matcher.ts";
 
 import { MCP_RESOURCE_TOOLS } from "./deferrable-tools.ts";
@@ -489,17 +489,30 @@ export function stabilizeDeferredTools(
 		// reference is valid only ahead of every use of the tool.
 		const firstUse = new Map<string, number>();
 		const resultAt = new Map<string, number>();
+		const duplicateResults = new Set<string>();
+		const searchCalls = new Set<string>();
 		messages.forEach((message, index) => {
 			if (!Array.isArray(message?.content)) return;
 			for (const block of message.content as WireBlock[]) {
-				if (block?.type === "tool_use" && typeof block.name === "string" && !firstUse.has(block.name)) {
-					firstUse.set(block.name, index);
+				if (block?.type === "tool_use" && typeof block.name === "string") {
+					if (!firstUse.has(block.name)) firstUse.set(block.name, index);
+					if (block.name === TOOL_SEARCH && typeof block.id === "string") searchCalls.add(block.id);
 				} else if (block?.type === "tool_result" && typeof block.tool_use_id === "string") {
+					if (resultAt.has(block.tool_use_id)) duplicateResults.add(block.tool_use_id);
 					resultAt.set(block.tool_use_id, index);
 				}
 			}
 		});
-		const loaderOf = earliestLoads(loads, (callId) => resultAt.get(callId));
+		// A model switch can rewrite a stored load's id. Use its on-wire
+		// tool_search call only when the id identifies one load and one result.
+		const wireLoads = new Map(loads);
+		for (const [id, names] of loads) {
+			if (resultAt.has(id)) continue;
+			const wireId = anthropicWireCallId(id);
+			if (!searchCalls.has(wireId) || duplicateResults.has(wireId) || loads.has(wireId)) continue;
+			wireLoads.set(wireId, wireLoads.has(wireId) ? [] : names);
+		}
+		const loaderOf = earliestLoads(wireLoads, (callId) => resultAt.get(callId));
 		for (const tool of eager) {
 			if (!isDeferred(registryName(tool.name))) continue;
 			const loader = loaderOf.get(tool.name);
@@ -511,7 +524,7 @@ export function stabilizeDeferredTools(
 		}
 		// References in the order the query named them, as Claude Code lists them.
 		for (const [callId, names] of referencesAt) {
-			const order = loads.get(callId) ?? [];
+			const order = wireLoads.get(callId) ?? [];
 			referencesAt.set(callId, [...names].sort((a, b) => order.indexOf(a) - order.indexOf(b)));
 		}
 	}
