@@ -45,21 +45,20 @@ binary is ignored with a warning, as Claude Code does since 2.1.219.
 
 ## The PowerShell tool
 
-The tool the model sees is Claude Code's PowerShell tool: same parameters
-(`command`, `timeout` in milliseconds, `description`, `run_in_background`)
-and Claude Code's own description text, including the edition section. One
-Code picks that section from the executable it found: PowerShell 7 guidance
-for `pwsh`, Windows PowerShell 5.1 guidance for `powershell.exe`. Under the
-hood it is pi's `powershell` tool, run with `-NoProfile -NonInteractive
+The PowerShell tool accepts `command`, `timeout` in milliseconds,
+`description`, and `run_in_background`. One Code gives the model PowerShell 7
+guidance for `pwsh` and Windows PowerShell 5.1 guidance for `powershell.exe`.
+Under the hood it is pi's `powershell` tool, run with `-NoProfile -NonInteractive
 -ExecutionPolicy Bypass -Command`, output forced to UTF-8.
 
-`run_in_background` works like bash's: a task id comes back at once, output
-spools to the session directory, completion arrives as a notification, and
-the shell shows up in the panel below the editor. A foreground command that
-starts with `Start-Sleep` is refused with a pointer to background runs and
-the monitor tool, and `Read-Host`, `Get-Credential`, `Out-GridView`, `pause`
-and interactive git are refused because the shell has no console to prompt
-on.
+`run_in_background` returns a task id at once. Output goes to
+`tasks/<id>.output` in the session's temporary folder. The shell appears
+below the editor, and the model gets a notification when it finishes. A
+foreground command can start with a single `Start-Sleep` whose duration
+One Code can confirm is under two seconds. For longer or chained waits
+it points to background runs and the monitor tool. `Read-Host`, `Get-Credential`,
+`Out-GridView`, `pause`, and interactive git are refused because the shell
+has no console to prompt on.
 
 Inside a worktree session, every PowerShell command is prefixed with a
 `Set-Location` into the worktree, the way bash commands get a `cd`. The
@@ -141,8 +140,10 @@ applies. Any PowerShell line that names a permission settings file
 (`.claude/settings.json`, `~/.onecode/settings.json`, `.claude.json`,
 managed settings) stops for you, whether it reads or writes.
 
-Plan mode allows the read-only commands and refuses the rest, as it does for
-bash.
+In plan mode, PowerShell commands that One Code recognizes as read-only can
+run. A command that visibly writes outside the plan file is refused. A
+parsed command it can't confirm is read-only, such as `git status`, can
+ask for your approval. See [Plan mode](permissions-modes-and-auto-mode.md#plan-mode).
 
 ## Hooks
 

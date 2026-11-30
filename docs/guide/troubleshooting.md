@@ -12,8 +12,9 @@ Most setup problems show up in the report:
 onecode doctor
 ```
 
-Inside a session, `/doctor report` shows the same report and `/doctor` has
-the model fix what it finds. See [Check your setup with doctor](doctor.md).
+Inside a session, `/doctor report` includes the model, permission mode,
+and server connections in use there. Run `/doctor` for help fixing a
+finding. See [Check your setup with doctor](doctor.md).
 
 ## Installation and startup
 
@@ -56,7 +57,7 @@ footer badge names it.
 
 **Everything prompts, even in auto mode.** Auto mode pauses after several
 blocked actions in a row and prompts you once; approving resumes it. Also
-check `/permissions`: an `ask` rule prompts in every mode.
+check `/permissions` for an `ask` rule that covers the action.
 
 **An allow rule I wrote has no effect in auto mode.** Broad execution rules
 (`Bash(*)`, wildcarded shells, interpreters and wrappers, delegation rules)
@@ -65,12 +66,13 @@ grants from the approval prompt are also ignored there. Narrow the rule or switc
 accept-edits or manual mode.
 
 **A project's `defaultMode: "auto"` is ignored.** Project-scope settings
-may not select auto or bypass mode. Set it in `~/.claude/settings.json`
+may not select auto or bypass mode. Set the default in your user settings
 or pass `--permission-mode auto`.
 
-**`defaultMode` in `~/.onecode/settings.json` does nothing.** The
-permission loader doesn't read that key from One Code's file. Use a Claude
-Code settings file or the flag.
+**My default permission mode has no effect.** Put `defaultMode` inside
+`permissions` in `~/.claude/settings.json` for Claude-compatible mode or
+`~/.onecode/settings.json` for independent mode. Launch flags and a
+resumed branch's saved mode take precedence over that default.
 
 **The model is denied a write to `.claude/settings.json`.** The auto-mode
 safety floor never lets the model change the gate's own configuration
@@ -137,8 +139,10 @@ TypeScript file. That request retries the built-in server in the same session.
 **A server from `.mcp.json` is disabled.** Project servers run only after
 you approve them. Open `/mcp`, select the server, and choose Enable.
 
-**A server asks for approval again.** Its command or URL changed since you
-approved it. Approvals are tied to the configuration.
+**A server asks for approval again.** If you approved an individual
+configuration, a change to its command, arguments, or URL asks again.
+Pressing **Esc** at the approval prompt skips the server for one session.
+See [Approve a project's servers](skills-plugins-and-mcp.md#approve-a-projects-servers).
 
 **A server needs sign-in.** Open `/mcp`, select the server, and choose
 **Authenticate**. If a connected server's grant expired and the panel offers
@@ -148,9 +152,10 @@ approved it. Approvals are tied to the configuration.
 
 ## Hooks
 
-**A project's hooks don't run.** They need one-time approval at startup.
-Restart the session and accept, or check
-`~/.onecode/hooks/project-approvals.json`.
+**A project's hooks don't run.** One Code asks at startup for a
+`SessionStart` hook. For other hooks, send a prompt so you can review the
+project's commands. If you declined earlier in this session, restart to
+get the question again. See [Where hooks come from](hooks.md#where-hooks-come-from).
 
 **A hook blocks a call with no message.** A `PreToolUse` or
 `UserPromptSubmit` hook that times out blocks by design. Set
@@ -161,8 +166,10 @@ Restart the session and accept, or check
 **My background shells are gone after `/clear`.** Background work ends
 with the session. The new session lists what was stopped.
 
-**A resumed session is in a different permission mode.** Modes aren't
-saved with the session. Pass `--permission-mode` or set a default.
+**A resumed session is in a different permission mode.** One Code restores
+the branch's saved mode. A mode flag takes precedence when you launch the
+process, and a saved bypass mode needs separate authorization. See
+[Choose the starting mode](permissions-modes-and-auto-mode.md#choose-the-starting-mode).
 
 **The `/effort` level reset after a restart.** `/effort` saves `low`,
 `medium`, `high` and `xhigh` for the model you're on, so a level set on a

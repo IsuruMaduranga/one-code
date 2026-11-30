@@ -15,8 +15,9 @@ import { brand } from "./brand.mjs";
 import os from "node:os";
 import { join } from "node:path";
 import type { InstructionView } from "../context/instructions.ts";
+import { isPlainObject } from "../core/plain-object.ts";
 import { productStateDir } from "./paths.ts";
-import { sourceProvider } from "./profile.ts";
+import { activeProfile, failClosed, sourceProvider } from "./profile.ts";
 
 /** One session's view of the provider's sources. */
 export interface SourceView {
@@ -212,7 +213,14 @@ export function sourcesOff(): boolean {
 
 /** The active profile's view for `home`, or the base's own (an empty view) when it has no provider. */
 export function openSources(home: string): SourceView {
-	return sourceProvider()?.open({ home }) ?? {};
+	const provider = sourceProvider();
+	if (!provider) return {};
+	const view = provider.open({ home });
+	if (!isPlainObject(view) || typeof view.then === "function") {
+		const reason = "sources.open({ home }) must return a source view object synchronously. Return {} to use the base sources.";
+		failClosed(new Error(reason), `The profile's sources module ${activeProfile().sourcesModule}`);
+	}
+	return view;
 }
 
 /** The other tool whose files the session reads, by name, or undefined when it reads none (no provider, or one switched off). */

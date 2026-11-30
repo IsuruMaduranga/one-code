@@ -11,7 +11,7 @@ the findings.
 | Command | What it does |
 |---|---|
 | `/doctor` | The checkup. One Code builds the report and hands it to the model, which reviews the findings and proposes or applies fixes. With no model available, it falls back to showing the report. |
-| `/doctor report` | The report alone, in a scrollable panel, with no model call. Includes a network check for a newer version. |
+| `/doctor report` | Show the report in a scrollable panel without calling a model. It checks for a newer version when online and update checks are enabled. |
 | `onecode doctor` | The report from the shell, without starting a session. Bundled app only. |
 
 `/doctor presets` and `/doctor preset <name>` are described in
@@ -41,8 +41,8 @@ the findings.
    Code uses, ignores, and refuses; the instruction files in context with
    their sizes; the memory folder; agents, skills, and commands by origin;
    plugins; and hooks.
-6. **MCP servers.** Each configured server, its source, and its connection
-   status.
+6. **MCP servers.** Each configured server and its source. In a session,
+   the report also shows its connection status.
 7. **Dependencies.** `git` (required), `rg` (optional), the language
    servers for the languages detected in the project, the commands MCP
    servers need, and the route web search would take. Missing programs
@@ -67,9 +67,9 @@ preset never points you at a model the same report calls outdated.
 
 | Preset | Main model | Subagents | Classifier |
 |---|---|---|---|
-| `economical` | The cheapest cheap-tier model, else the cheapest workhorse or frontier one. | Inherit the main model. | Automatic. |
-| `balanced` | The cheapest workhorse- or frontier-tier model. | Chosen automatically (a cheaper model in the main model's tier or above when one exists, else the main model). | Automatic. |
-| `quality` | The most capable model available. | Inherit the main model. | Automatic. |
+| `economical` | The lowest input price in the first available tier, checking cheap, workhorse, frontier, then tiny. | Inherit the main model. | Automatic. |
+| `balanced` | The lowest input price across workhorse and frontier. If neither is available, the highest input price in the cheap tier, or the tiny tier if that's all the provider offers. | Use the automatic subagent choice, including measured pairings. | Automatic. |
+| `quality` | The highest tier available, choosing the highest input price within that tier. | Inherit the main model. | Automatic. |
 
 `/doctor presets` shows what each preset would pick. `/doctor preset balanced`
 applies one; the aliases `economy`, `cheap`, `balance`, `max`, `maximum`,
@@ -83,13 +83,12 @@ default. Undo the changes with `/model`, `/subagent clear` or `/auto-mode model`
 onecode doctor
 ```
 
-This prints the same report as text. It exits with:
+The shell command prints a text report from your saved settings. To see
+the model, permission mode, and server connections in a running session,
+use `/doctor report` there.
 
-| Code | Meaning |
+| Exit code | Meaning |
 |---|---|
 | 0 | No errors. |
 | 1 | At least one error-level finding, such as no provider ready. |
 | 2 | The doctor itself failed to run. |
-
-Because it registers the extension package in the isolated agent directory
-before reporting, the result matches what a real session would see.

@@ -8,7 +8,7 @@
  */
 import { type ToldFact } from "./records.ts";
 import { isPlainObject } from "../../core/plain-object.ts";
-import { contentHash, declaredToolNames, listKey, type WirePayload } from "./wire.ts";
+import { contentHash, DATA_FIELDS, declaredToolNames, listKey, type WirePayload } from "./wire.ts";
 
 export type Problem =
 	/** A tool_reference, tool_addition or tool_removal names a tool `tools` does not declare. */
@@ -23,13 +23,13 @@ function referenceName(block: Record<string, unknown>): string | undefined {
 	return typeof name === "string" ? name : undefined;
 }
 
-/** Every tool name a block references, at any depth: `tool_addition` and `tool_removal` wrap a `tool_reference`. */
+/** Every provider reference in a block. A lookalike in tool arguments or a schema is application data. */
 function referencedNames(value: unknown, into: Set<string>): Set<string> {
 	if (Array.isArray(value)) for (const item of value) referencedNames(item, into);
 	else if (isPlainObject(value)) {
 		const name = referenceName(value);
 		if (name !== undefined) into.add(name);
-		for (const item of Object.values(value)) referencedNames(item, into);
+		for (const [key, item] of Object.entries(value)) if (!DATA_FIELDS.has(key)) referencedNames(item, into);
 	}
 	return into;
 }
@@ -78,7 +78,7 @@ function withoutReferences(value: unknown, names: ReadonlySet<string>): unknown 
 	}
 	if (!isPlainObject(value)) return value;
 	const out: Record<string, unknown> = {};
-	for (const [key, item] of Object.entries(value)) out[key] = withoutReferences(item, names);
+	for (const [key, item] of Object.entries(value)) out[key] = DATA_FIELDS.has(key) ? item : withoutReferences(item, names);
 	return out;
 }
 

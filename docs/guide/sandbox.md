@@ -256,8 +256,10 @@ tells you which of your settings the lock ignored.
 
 ## Limits
 
-- The sandbox doesn't cover the file tools, hooks, or MCP servers. The
-  permission gate is what guards those.
+- The command sandbox covers the model's shell commands. The permission
+  gate checks the model's file and MCP tool calls. Hook commands and local
+  MCP server processes run with your account's access once enabled. See
+  [Trusting a project](permissions-modes-and-auto-mode.md#trusting-a-project).
 - A sandboxed command can read your files unless you list them in
   `filesystem.denyRead` or deny them with a `Read` rule.
 - The sandbox takes your deny rules when it starts. A deny rule you add

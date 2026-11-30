@@ -309,6 +309,12 @@ function compactionExtension(pi: ExtensionAPI) {
 					// A credential refusal carries its cause (completeThreadless).
 					return fallBack(result.credentialError ? { kind: "credentials", detail: result.credentialError } : replyFallback(result, COMPACTION_TIMEOUT_MS));
 				}
+				// A replay declares the session's tools. Text beside an unfinished call
+				// cannot replace the conversation, even when it contains summary tags.
+				if (result.stopReason === "toolUse" || result.content.some((block) => block.type === "toolCall")) {
+					if (call === calls.at(-1)) return fallBack({ kind: "toolUse" });
+					continue;
+				}
 				summary = extractSummary(answerText(result.content));
 				if (summary) break;
 			}

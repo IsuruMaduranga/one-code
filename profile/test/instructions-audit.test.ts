@@ -8,7 +8,7 @@ import systemReminderExtension from "../../extensions/request/system-reminder/in
 import { discoverProductFiles, openInstructions } from "../../extensions/lib/context/instructions.ts";
 import { resetConfigModeForTest } from "../claude-code/mode.ts";
 import { REMINDER_CHANNEL } from "../../extensions/lib/request/reminders.ts";
-import { createFakeCtx, createFakePi } from "../../test/unit/helpers/fake-pi.ts";
+import { createFakeCtx, createFakePi, renderRequest } from "../../test/unit/helpers/fake-pi.ts";
 import { stubHome } from "../../test/unit/helpers/home.ts";
 
 let root: string;
@@ -90,9 +90,10 @@ describe("instructions audit", () => {
 		expect(attached.filter((text) => text.includes("UNSEEN INSTRUCTION"))).toHaveLength(1);
 	});
 
-	it("does not attach an AGENTS.md already expanded from startup ONECODE.md", async () => {
+	it.each(["compaction", "smaller model"])("attaches a startup import on read once the new epoch omits it after %s", async (change) => {
 		mkdirSync(join(root, "src"), { recursive: true });
-		writeFileSync(join(root, "ONECODE.md"), "@src/AGENTS.md\n");
+		const product = join(root, "ONECODE.md");
+		writeFileSync(product, `@src/AGENTS.md\n${"x".repeat(8_000)}`);
 		writeFileSync(join(root, "src", "AGENTS.md"), "ONECODE-IMPORTED AGENT RULE\n");
 		writeFileSync(join(root, "src", "source.ts"), "export {};\n");
 
@@ -103,11 +104,24 @@ describe("instructions audit", () => {
 			if (!payload.placement && payload.text) attached.push(payload.text);
 		});
 		instructionsExtension(fake.pi as never);
-		const ctx = createFakeCtx({ cwd: root });
+		const ctx = createFakeCtx({ cwd: root, model: { contextWindow: 100_000 } });
+		const read = (toolCallId: string) => fake.fire("tool_result", { toolName: "read", toolCallId, input: { path: "src/source.ts" }, isError: false, content: [] }, ctx);
 		await fake.fireOne("session_start", {}, ctx);
-		await fake.fire("tool_result", { toolName: "read", input: { path: "src/source.ts" }, isError: false, content: [] }, ctx);
-
+		renderRequest(fake.events, { epoch: true });
+		await read("first");
 		expect(attached).toEqual([]);
+
+		if (change === "compaction") {
+			writeFileSync(product, "Project rules.\n");
+			await fake.fire("session_compact", {}, ctx);
+		} else {
+			await fake.fire("model_select", { model: { contextWindow: 2_000 } }, ctx);
+		}
+		renderRequest(fake.events, { epoch: true });
+		await read("second");
+		await read("third");
+		expect(attached).toHaveLength(1);
+		expect(attached[0]).toContain("ONECODE-IMPORTED AGENT RULE");
 	});
 
 	it.each([false, true])("keeps retained nested attachments deduped (persisted into next result: %s)", async (persisted) => {

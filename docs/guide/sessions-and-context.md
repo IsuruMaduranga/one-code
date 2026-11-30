@@ -8,22 +8,25 @@ sessions, and how to continue or branch a session.
 
 ## What the model sees at the start
 
-The first message of every session carries a context block built the same
-way Claude Code builds it, so the model reads your instructions exactly as
-it would there. The block contains, in order:
+One Code gives the model the following context when a session starts.
 
 1. **Project instructions.** One Code reads your global `~/.claude/CLAUDE.md`
-   and the `CLAUDE.md` and `CLAUDE.local.md` files on the path to your
-   working directory. By default, it reads project `AGENTS.md` files when
-   that path contains no project `CLAUDE.md` or `CLAUDE.local.md`.
+   and looks for `CLAUDE.md`, `.claude/CLAUDE.md`, and `CLAUDE.local.md`
+   on the path to your working directory. By default, it reads project
+   `AGENTS.md` files if it finds none of those project files.
    See [project instruction settings](bring-your-claude-code-setup.md#project-instructions-claudemd).
 2. **The auto-memory index.** The first 200 lines or 25,000 characters of
    `MEMORY.md` from the repository's memory folder. When the index is
    longer, a warning line after it tells the model how much was cut. See
    [Memory](#memory).
-3. **Your email**, from `git config user.email` (or `GIT_AUTHOR_EMAIL` or
-   `EMAIL`), for attribution.
-4. **Today's date**, as your own clock shows it. If a session runs past
+3. **Your email**, if available, from `git config user.email`,
+   `GIT_AUTHOR_EMAIL`, or `EMAIL`.
+4. **Git status.** In a Git repository, the main session takes a snapshot
+   on its first turn and refreshes it at compaction. It includes the
+   current branch, main branch, Git user name, working-tree status, and
+   up to five recent commits. If the status exceeds 2,000 characters, the model
+   gets the first 2,000 and a note to run `git status` for the rest.
+5. **Today's date**, as your own clock shows it. If a session runs past
    midnight, the model hears the new date on its next turn.
 
 `@path` references inside a `CLAUDE.md` load shared instructions recursively.
@@ -72,13 +75,8 @@ real Claude Code session on the same repository.
 
 ### The system prompt
 
-The system prompt is an adaptation of Claude Code's, chosen by the
-capability of the model in use. Stronger models receive a terse prompt;
-smaller models receive more guidance. It ends with a git status snapshot
-(branch, main branch, user, working-tree status, recent commits) taken once
-per session. A status
-longer than 2,000 characters is cut there, with a note telling the model
-to run `git status` itself, as Claude Code does. See
+One Code chooses the system prompt for the model you're using. Frontier
+models get a terse prompt. Smaller models get more guidance. See
 [Prompting adapts to the model](providers-and-models.md#prompting-adapts-to-the-model).
 
 ## Memory
@@ -116,9 +114,9 @@ at the top are settings, and both take effect from the next session:
 ### Compaction
 
 When the conversation approaches the context limit, One Code replaces the
-older part with a summary, using Claude Code's compaction instruction: the
-summary keeps the request and intent, key concepts, the files touched,
-errors and fixes, every user message, pending tasks, and the current work.
+older part with a summary. The model summarizes the request and intent,
+key concepts, the files touched, errors and fixes, every user message,
+pending tasks, and the current work.
 The summary also points the model at the session file so it can search the
 full transcript if it needs a detail.
 
@@ -191,10 +189,10 @@ needs.
 
 Three minutes after a turn ends, once you haven't typed for 30 seconds, One
 Code shows a short recap of what the model was doing and what comes next, prefixed with
-`※ recap:`. The recap reads the session's prompt cache on the session's
-model (or, when it can't, runs on a cheap model on your provider) using
-Claude Code's own recap prompt. It's display-only and never sent back to
-the model. Its cost is included in the footer's total.
+`※ recap:`. The recap uses the session model and its prompt cache when
+possible. Otherwise, One Code asks the [reader model](providers-and-models.md#automatic-model-selection)
+for a standalone recap. The recap stays in the transcript for display and
+out of the model's conversation. Its cost counts toward the footer total.
 
 A recap waits until it's worth it and cheap. It needs at least three user
 turns in the session, and two more since the last recap. It doesn't run
@@ -268,9 +266,9 @@ Code does. Commands that One Code cannot observe (pi's own `/compact`,
 
 ### The session title
 
-After your first real message, One Code names the session the way Claude
-Code does: a cheap model on your provider turns the message into a short
-title (Claude Code's own naming prompt), which shows in the terminal tab as
+After your first real message, One Code asks the
+[reader model](providers-and-models.md#automatic-model-selection) for a short
+title. It shows in the terminal tab as
 `One Code - <title> - <folder>` and in the session picker. A name you set
 with `/name` is never overwritten. The call's cost is included in the
 footer's total. Set `ONECODE_FEATURES_OFF=session-title` to turn it off.

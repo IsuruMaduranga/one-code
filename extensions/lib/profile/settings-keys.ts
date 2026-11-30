@@ -64,7 +64,11 @@ export const MCP_POLICY_KEYS = ["enableAllProjectMcpServers", "enabledMcpjsonSer
 const ROLE_KEYS: readonly string[] = ["hooks", "disableAllHooks", "env", ...MCP_POLICY_KEYS, "$schema"];
 
 /** Every key the base reads from the product's files: a profile cannot declare one of these. */
-export const BASE_PRODUCT_KEYS: ReadonlySet<string> = new Set([...PRODUCT_USER_KEYS, ...PRODUCT_LOCAL_KEYS, ...ROLE_KEYS]);
+export const BASE_PRODUCT_KEYS: ReadonlySet<string> = new Set([
+	...PRODUCT_USER_KEYS, ...PRODUCT_LOCAL_KEYS, ...ROLE_KEYS,
+	"featuresOff", // The profile loader reads the user's switches before it builds the settings ladder.
+	"sandbox", // The shell reads this block from every file in the ladder.
+]);
 
 /** One setting a profile declares for its own extensions (`Profile.settings`). */
 export interface ProductSetting {
@@ -86,6 +90,7 @@ export function productSettingProblems(settings: Readonly<Record<string, Product
 		else if (BASE_PRODUCT_KEYS.has(key)) problems.push(`the setting "${key}" is one the base reads from the product's settings files: declare it under another name`);
 		if (!SETTING_TYPES.has(setting?.type)) problems.push(`the setting "${key}" has type ${JSON.stringify(setting?.type)}: use "boolean", "string" or "number"`);
 		if (typeof setting?.description !== "string" || setting.description.trim() === "") problems.push(`the setting "${key}" needs a description: /doctor shows it`);
+		if (setting?.project !== undefined && typeof setting.project !== "boolean") problems.push(`settings.${key}.project must be true or false when set: omit it for a user-only setting`);
 	}
 	return problems;
 }

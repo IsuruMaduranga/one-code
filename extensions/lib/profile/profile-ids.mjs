@@ -15,9 +15,10 @@ export const PROFILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
  * pi's or the harness's own flags would hide that flag.
  */
 const RESERVED_FLAGS = new Set([
-	"profile", "help", "version", "print", "mode", "continue", "resume", "session", "session-dir", "fork", "no-session",
-	"model", "models", "provider", "api-key", "thinking", "tools", "no-tools", "extension", "no-extensions", "skill", "no-skills",
-	"theme", "no-themes", "prompt-template", "no-prompt-templates", "system-prompt", "append-system-prompt", "export", "list-models",
+	"profile", "help", "version", "print", "mode", "continue", "resume", "name", "session", "session-id", "session-dir", "agent-dir", "fork", "no-session",
+	"model", "models", "provider", "api-key", "thinking", "tools", "exclude-tools", "no-tools", "no-builtin-tools", "extension", "no-extensions",
+	"skill", "no-skills", "theme", "use-theme", "no-themes", "prompt-template", "no-prompt-templates", "no-context-files", "no-mcp",
+	"system-prompt", "append-system-prompt", "export", "list-models",
 	"offline", "verbose", "approve", "no-approve", "tui-mode", "permission-mode", "add-dir", "dangerously-skip-permissions",
 ]);
 

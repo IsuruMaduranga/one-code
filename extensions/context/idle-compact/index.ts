@@ -34,9 +34,10 @@ import { type ArmedRequest, IDLE_COMPACT_NOTICE, IdleCompactTimer, type IdleComp
 const ENTRY_TYPE = brandedId("idle-compact");
 const NOTICE_MARK = "●";
 
-/** pi's auto-compaction setting; unreadable settings mean pi's default, on. */
-function autoCompactionOn(cwd: string): boolean {
+/** pi's effective auto-compaction setting, with a file lookup for older hosts. */
+function autoCompactionOn(pi: ExtensionAPI, cwd: string): boolean {
 	try {
+		if (pi.getSettings) return pi.getSettings().compaction?.enabled ?? true;
 		return SettingsManager.create(cwd, getAgentDir()).getCompactionEnabled();
 	} catch {
 		return true;
@@ -61,7 +62,7 @@ function idleCompactExtension(pi: ExtensionAPI) {
 			now: Date.now(),
 			dueAt,
 			config,
-			compactionOn: featureEnabled("compaction") && autoCompactionOn(ctx.cwd),
+			compactionOn: featureEnabled("compaction") && autoCompactionOn(pi, ctx.cwd),
 			model: ctx.model ? modelSpec(ctx.model) : undefined,
 			thinking: pi.getThinkingLevel(),
 			warm,

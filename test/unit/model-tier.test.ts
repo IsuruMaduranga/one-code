@@ -186,6 +186,20 @@ describe("resolveModelTier", () => {
 		expect(resolveModelTier(model("claude-opus-5-5", "anthropic", 4), noEnv)).toBe("cheap");
 	});
 
+	it("prefers a provider-specific tier over the shared tier for a gateway model ID containing a slash", () => {
+		const id = "openai/gpt-6-astra";
+		const direct = model("gpt-6-astra", "openai");
+		const gateway = model(id, "openrouter");
+		setModelTierOverridesForTest({ [id]: "cheap" });
+		expect(resolveModelTier(direct, noEnv)).toBe("cheap");
+		expect(resolveModelTier(gateway, noEnv)).toBe("cheap");
+
+		setModelTierOverridesForTest({ [id]: "cheap", [`openrouter/${id}`]: "workhorse" });
+		expect(resolveModelTier(direct, noEnv)).toBe("cheap");
+		expect(resolveModelTier(gateway, noEnv)).toBe("workhorse");
+		expect(resolveModelTier(model(id, "vercel-ai-gateway"), noEnv)).toBe("cheap");
+	});
+
 	it("gives a model's capability, known when the user, a vendor rule or a catalog decided it, and never moved by the prompt-tier knob", () => {
 		pinCatalog([...ANTHROPIC, { id: "anthropic/claude-haiku-5-5", released: "2026-10-20", price: [1, 5] }]);
 		const haiku5 = model("claude-haiku-5-5", "anthropic", 1);

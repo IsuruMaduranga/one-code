@@ -92,7 +92,7 @@ These come from pi and are available in every One Code session.
 
 | Shortcut | What it does |
 |---|---|
-| **ctrl+q** (**alt+m** on Windows and WSL) | Cycle the permission mode: manual, accept edits, plan, auto. |
+| **ctrl+q** (**alt+m** on Windows and WSL) | Cycle through the [permission modes available in this session](permissions-modes-and-auto-mode.md#cycle-modes-with-ctrlq-altm-on-windows-and-wsl). |
 | **↓** (empty editor) | Focus the panel below the editor: background shells, then subagents, then workflows. |
 | **ctrl+x** then **ctrl+k**, twice | Stop every running background agent. Works from the prompt; the first press asks, a second within three seconds stops them. |
 | **x** | Stop the selected agent, shell, or workflow (in a panel). |
@@ -183,11 +183,10 @@ Set these before launching.
 | `ONECODE_AGENT_DIR` | pi's agent directory under the bundled app (default `~/.onecode/agent`). |
 | `ONECODE_NO_UPDATE_CHECK=1` | Skip the daily update check. |
 | `ONECODE_DEBUG=1` | Report when a pi-internal patch in the bundled app didn't apply. |
+| `ONECODE_OPENROUTER_IGNORE_HOSTS=1` | Skip hosts with measured cache misses for the main session too. Background calls skip them by default. Set it to `0` to turn off One Code's automatic exclusions. See [OpenRouter hosts and precision](providers-and-models.md#openrouter-hosts-and-precision). |
 | `BRAVE_SEARCH_API_KEY`, `TAVILY_API_KEY` | Web-search fallback keys. |
 
-### Claude Code compatibility toggles
-
-The `CC_` prefix is historical; `ONECODE_`-prefixed aliases are planned.
+### One Code features and display
 
 | Variable | Effect |
 |---|---|
@@ -200,7 +199,7 @@ The `CC_` prefix is historical; `ONECODE_`-prefixed aliases are planned.
 | `ONECODE_FEATURES_OFF=recap` | Turn off the "while you were away" recap. |
 | `ONECODE_FEATURES_OFF=session-title` | Turn off the automatic session title. |
 | `ONECODE_RECAP_IDLE_MS` | Idle time before a recap, in milliseconds (default 180000, never more than 0.8 of the prompt cache's lifetime). |
-| `ONECODE_FEATURES_OFF=compaction` | Use pi's compaction summary instead of Claude Code's. |
+| `ONECODE_FEATURES_OFF=compaction` | Use pi's built-in compaction summary. |
 | `ONECODE_FEATURES_OFF=idle-compact` | Turn off compaction of an idle session before its prompt cache expires. |
 | `ONECODE_CLEAR_THINKING=0`, `=1` | Force the thinking-preservation request off or on for Anthropic models. Default: on for `api.anthropic.com` only. |
 | `ONECODE_FEATURES_OFF=context-budget` | Remove the `<total_tokens>` budget line. |
@@ -216,7 +215,7 @@ The `CC_` prefix is historical; `ONECODE_`-prefixed aliases are planned.
 Each of these variables also works under Claude Code's name, with
 `CLAUDE_CODE_` in place of `ONECODE_`, so the ones you set for Claude Code
 keep working. One Code reads Claude Code's spelling only in Claude-compatible
-mode. When both spellings are set, One Code's wins.
+mode. When both have a nonblank value, One Code's spelling wins.
 
 | Variable | Effect |
 |---|---|
@@ -226,7 +225,6 @@ mode. When both spellings are set, One Code's wins.
 | `ONECODE_DISABLE_AUTO_MEMORY=1` | Turn auto-memory off, overriding the setting in `/memory`. `0` turns it on. |
 | `ONECODE_ENABLE_TODO_TOOLS=1` | Give the model the task tools, which every model runs without by default. |
 | `ONECODE_LOOP_KEEPALIVE=0` | Turn off the fallback wake-up of a self-paced `/loop`. |
-| `ONECODE_OPENROUTER_IGNORE_HOSTS=1` | Ask OpenRouter to skip the hosts One Code measured missing the prompt cache in your session too. Background calls skip them by default; `=0` turns that off. See [OpenRouter hosts and precision](providers-and-models.md#openrouter-hosts-and-precision). |
 | `ONECODE_TICKLISH_WHISPER_TIMEOUT_MS` | How long an unanswered auto-mode prompt waits before it denies the action, in milliseconds (default 120000). |
 
 ### pi and Claude Code variables honored
@@ -239,7 +237,7 @@ mode. When both spellings are set, One Code's wins.
 | `CLAUDE_CONFIG_DIR` | Where Claude Code's user configuration is read from. |
 | `ONECODE_CONFIG_MODE` | `claude-compatible` or `independent`, overriding the mode saved by `/memory`. See [Run One Code on its own setup](bring-your-claude-code-setup.md#run-one-code-on-its-own-setup). |
 | `EDITOR`, `VISUAL` | Editor used by `/memory` (and pi's **ctrl+g**). |
-| `SHELL` | Shell used for commands (default `/bin/sh`). |
+| `SHELL`, `COMSPEC` | One Code reports the shell name from `SHELL`, or from `COMSPEC` if `SHELL` is empty. To choose the executable for the `bash` tool, set `ONECODE_GIT_BASH_PATH`. |
 | Provider keys | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `OPENCODE_API_KEY`, and the rest pi supports. |
 
 Variables One Code sets for hooks and children: `CLAUDE_PROJECT_DIR` in a

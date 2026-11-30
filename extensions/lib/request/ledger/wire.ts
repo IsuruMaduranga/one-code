@@ -39,7 +39,7 @@ export function listKey(api: string): "messages" | "input" | "contents" {
  * Responses call's `arguments`) and a tool's schema. A `cache_control` key
  * inside one is content.
  */
-const DATA_FIELDS: ReadonlySet<string> = new Set(["input", "args", "arguments", "input_schema", "inputSchema", "parameters"]);
+export const DATA_FIELDS: ReadonlySet<string> = new Set(["input", "args", "arguments", "input_schema", "inputSchema", "parameters", "parametersJsonSchema"]);
 
 /** Remove cache markers outside `DATA_FIELDS`. A Bedrock wire tail keeps byte arrays. Records use numbered JSON properties. */
 export function stripMarkers<T>(value: T, preserveBytes = false): T {
@@ -297,6 +297,7 @@ export function toolName(tool: unknown): string | undefined {
 	if (!isPlainObject(tool)) return undefined;
 	if (typeof tool.name === "string") return tool.name;
 	if (isPlainObject(tool.function) && typeof tool.function.name === "string") return tool.function.name;
+	if (tool.type === "custom" && isPlainObject(tool.custom) && typeof tool.custom.name === "string") return tool.custom.name;
 	if (isPlainObject(tool.toolSpec) && typeof tool.toolSpec.name === "string") return tool.toolSpec.name;
 	return typeof tool.type === "string" && !("cachePoint" in tool) ? `type:${tool.type}` : undefined;
 }
@@ -347,9 +348,10 @@ export function declaredToolNames(payload: WirePayload, { eager = false } = {}):
 	return names;
 }
 
-/** A declaration's input schema, in any API's shape: what pi validates a call's arguments against. */
+/** A declaration's input schema or grammar, in the shape the provider receives. */
 function inputSchemaOf(tool: unknown): unknown {
 	if (!isPlainObject(tool)) return undefined;
+	if (tool.type === "custom") return (isPlainObject(tool.custom) ? tool.custom : tool).format;
 	if (isPlainObject(tool.function)) return tool.function.parameters;
 	if (isPlainObject(tool.toolSpec)) return tool.toolSpec.inputSchema;
 	return tool.input_schema ?? tool.parameters ?? tool.parametersJsonSchema;
@@ -361,6 +363,7 @@ const ROOT_KEYWORDS = ["additionalProperties", "$schema", "$defs", "definitions"
 /** A declaration's `strict` flag, wherever its API keeps it; absent reads as false. */
 function strictOf(tool: unknown): boolean {
 	if (!isPlainObject(tool)) return false;
+	if (isPlainObject(tool.toolSpec)) return tool.toolSpec.strict === true;
 	return (isPlainObject(tool.function) ? tool.function.strict : tool.strict) === true;
 }
 
@@ -380,10 +383,10 @@ function sameInput(a: unknown, b: unknown): boolean {
 	if (strictOf(a) !== strictOf(b)) return false;
 	const left = inputSchemaOf(a);
 	const right = inputSchemaOf(b);
-	if (!isPlainObject(left) || !isPlainObject(right)) return contentHash(left) === contentHash(right);
+	if (!isPlainObject(left) || !isPlainObject(right)) return canonical(left, true) === canonical(right, true);
 	const onOneSide: string[] = ROOT_KEYWORDS.filter((key) => (left[key] === undefined) !== (right[key] === undefined));
 	const without = (schema: Record<string, unknown>) => Object.fromEntries(Object.entries(schema).filter(([key]) => !onOneSide.includes(key)));
-	return contentHash(without(left)) === contentHash(without(right));
+	return canonical(without(left), true) === canonical(without(right), true);
 }
 
 /** The live declaration with the recorded one's `defer_loading`: a load or a deferral moves that flag, never the tool. */
@@ -631,7 +634,7 @@ export function spliceRequest(base: RecordedRequest, payload: WirePayload, api: 
 	const at = appendPoint(base.list, api);
 	const ownTail = withTailEffort({ list: base.list, end: at, head: base.head, effortItems: base.identity.effortMarkers === true }, payload, tail, api);
 	const out = underRecordedHead(base, payload, api, [...cloneRecordedList(base.list.slice(0, at), api), ...ownTail]);
-	return api.endsWith("-responses") && !Array.isArray(base.head.tools) ? withLiveDeclarations(out, payload, api, base, at) : out;
+	return api.endsWith("-responses") ? withLiveDeclarations(out, payload, api, base, at) : out;
 }
 
 /**
@@ -654,18 +657,23 @@ function underRecordedHead(base: RecordedRequest, payload: WirePayload, api: str
 			live = withoutTools;
 		}
 	}
-	const out = { ...withRecordedHead(live, base.head, api, loadedInList(base.list)), [listKey(api)]: list };
+	const declaredElsewhere = api.endsWith("-responses") && Array.isArray(base.head.tools) ? loadedInList(base.list) : undefined;
+	const out = { ...withRecordedHead(live, base.head, api, declaredElsewhere), [listKey(api)]: list };
 	// A model on effort items keeps the record's top-level effort: pi takes it from the tail it renders (withTailEffort).
 	const recordedTop = effortOf(base.head);
 	if (base.identity.effortMarkers === true && api.endsWith("-responses") && recordedTop !== undefined && isPlainObject(out.reasoning)) out.reasoning = { ...out.reasoning, effort: recordedTop };
 	return out;
 }
 
+function declaresTools(item: unknown): item is Record<string, unknown> & { tools: unknown[] } {
+	return isPlainObject(item) && (item.type === "additional_tools" || item.type === "tool_search_output") && Array.isArray(item.tools);
+}
+
 /** Every declaration a list's own items make (`additional_tools`, `tool_search_output`), by name in list order; a later one replaces an earlier one, as the API reads them. */
 function listDeclarations(list: readonly unknown[]): Map<string, unknown> {
 	const out = new Map<string, unknown>();
 	for (const item of list) {
-		if (!isPlainObject(item) || (item.type !== "additional_tools" && item.type !== "tool_search_output") || !Array.isArray(item.tools)) continue;
+		if (!declaresTools(item)) continue;
 		for (const tool of item.tools) {
 			const name = toolName(tool);
 			if (name !== undefined) out.set(name, tool);
@@ -686,29 +694,26 @@ export function responsesDeclarations(payload: WirePayload, api: string): Map<st
 }
 
 /**
- * `out` declaring every tool pi's own rendering (`live`) declares, for a
- * Responses record without a top-level `tools` array (one with an array gets
- * pi's tools through the head merge): a splice keeps the record's head and
- * drops pi's, so a tool pi added mid-epoch, or one whose input schema changed,
- * would otherwise go undeclared. It goes in an `additional_tools` item at the
- * append point `at`, after the cached prefix; a later item replaces an earlier
- * item's declaration of the same name.
+ * Reconcile Responses tools declared in the input, including loads alongside
+ * top-level tools. An `additional_tools` item can replace an earlier item's
+ * definition at the append point. A synthetic tool search can only add tools.
  */
 function withLiveDeclarations(out: WirePayload, live: WirePayload, api: string, base: RecordedRequest, at: number): WirePayload {
-	const recordItem = leadingToolsItem(base.head.tools, base.list);
+	const lastDeclaration = base.list.findLast(declaresTools);
 	const liveItem = leadingToolsItem(live.tools, payloadList(live, api));
-	// The usual request: pi's head item is the record's, and every other
-	// declaration pi made rides the tail it sends.
-	if (recordItem && liveItem && contentHash(liveItem) === base.hashes[0]) return out;
+	const item = liveItem ?? (isToolsItem(lastDeclaration) ? lastDeclaration : undefined);
+	if (Array.isArray(base.head.tools) && !item) return out;
+	// Matching heads suffice only while no later item in the record can override them.
+	if (liveItem && lastDeclaration && lastDeclaration === base.list[0] && contentHash(liveItem) === base.hashes[0]) return out;
 	const sent = responsesDeclarations(out, api);
 	const needed = [...responsesDeclarations(live, api)].filter(([name, tool]) => {
 		const current = sent.get(name);
-		return current === undefined || (recordItem !== undefined && !sameInput(current, tool));
+		return current === undefined || (item !== undefined && !sameInput(current, tool));
 	});
 	if (needed.length === 0) return out;
 	const tools = needed.map(([, tool]) => stripMarkers(tool));
 	const list = payloadList(out, api);
-	return { ...out, [listKey(api)]: [...list.slice(0, at), toolsItemFor(tools, liveItem ?? recordItem), ...list.slice(at)] };
+	return { ...out, [listKey(api)]: [...list.slice(0, at), toolsItemFor(tools, item), ...list.slice(at)] };
 }
 
 /**

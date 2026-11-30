@@ -11,6 +11,7 @@ import { createAgentSession, DefaultResourceLoader, ModelRuntime, parseArgs, Ses
 import { Type } from "typebox";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { parseToolFlags, piRegisters, piToolFilter, piToolFilterKey } from "../../extensions/lib/profile/pi-tool-flags.ts";
+import { checkBrand, productBrand } from "../../extensions/lib/profile/brand.mjs";
 import { withoutOff } from "../../extensions/lib/profile/live-tools.ts";
 import { activeProfile, launchToolFilter, PRODUCT_DIR, PROFILE_DIR, profileKey, resolveProfile, setActiveProfileForTest } from "../../extensions/lib/profile/profile.ts";
 import type { Profile } from "../../extensions/lib/profile/profile-contract.ts";
@@ -57,6 +58,13 @@ const piParsed = (args: string[]) => {
 	const { tools, noTools, excludeTools } = parseArgs(args);
 	return { ...(tools ? { tools } : {}), ...(noTools ? { noTools } : {}), ...(excludeTools ? { excludeTools } : {}) };
 };
+
+it("reserves pi's long launch flags when a product names a profile", () => {
+	// Pi takes --agent-dir before its argument parser runs.
+	for (const flag of ["--agent-dir", ...piFlags().filter((arg) => arg.startsWith("--") && arg !== "--")]) {
+		expect(() => checkBrand({ ...productBrand, profiles: [flag.slice(2)], defaultProfile: undefined }), flag).toThrow(`\`${flag}\` is already a launch flag`);
+	}
+});
 
 describe("pi's tool flags, as the arguments carry them", () => {
 	it("are read as pi's parser reads them, after every flag it knows", () => {

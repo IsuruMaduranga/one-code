@@ -136,13 +136,14 @@ npm or pip sources, and dependency resolution aren't implemented.
 The Model Context Protocol (MCP) lets external servers provide tools and
 resources to the model. One Code reads server definitions from:
 
-- `.mcp.json` in the project (the nearest one, walking up to the
-  repository root)
+- `.mcp.json` files from the repository root down to your working directory.
+  If two of these files define the same server name, the nearer file wins.
 - `~/.claude.json` (the `mcpServers` key)
 - `.claude/settings.local.json`
 - Installed plugins
-- pi's own `mcp.json` files: `~/.pi/agent/mcp.json` and the project's
-  `.pi/mcp.json`
+- The project's `.pi/mcp.json` and the `mcp.json` in pi's agent directory.
+  The user file defaults to `~/.onecode/agent/mcp.json` in the bundled app
+  and `~/.pi/agent/mcp.json` on your own pi.
 
 One Code takes the place of pi's built-in MCP, so it reads pi's files too.
 If a server has the same name in one of them and in a Claude Code file, the
@@ -161,17 +162,20 @@ servers (`url`), including servers that use server-sent events
 
 ### Approve a project's servers
 
-Servers listed in a project's `.mcp.json` or `.pi/mcp.json` run only after
-you approve them.
-On the first start in a project, One Code shows the servers found, with the
-command each one runs and the environment variables it sets, and offers to
-use this server, to use this and all future servers in the project, or to
-decline. Variables that change what runs, such as `NODE_OPTIONS`, `PATH`,
+One Code asks before it connects an unapproved server from `.mcp.json`,
+`.pi/mcp.json`, or `.claude/settings.local.json`. The prompt shows the
+server's command or URL and the environment variables it sets.
+Variables that change what runs, such as `NODE_OPTIONS`, `PATH`,
 `LD_PRELOAD` or `PYTHONPATH`, are shown with their values; for the rest
-only the name is shown, since they usually hold credentials. Approvals are stored in
-`~/.onecode/mcp/project-approvals.json`, tied to the server's
-configuration, so a changed command asks again. If you decline, the server
-appears as disabled in `/mcp`; choosing Enable there approves it.
+only the name is shown, since they usually hold credentials.
+
+Approving the listed servers covers their current configurations. A change
+to a command, its arguments, or a server URL asks again. **Use this and all
+future MCP servers in this project** also covers new and changed servers
+from the same configuration directory. One Code saves these approvals in
+`~/.onecode/mcp/project-approvals.json`. **No** keeps the listed servers
+disabled for this project until you enable them in `/mcp`. **Esc** skips
+them for this session.
 
 Claude Code's `enabledMcpjsonServers` and `enableAllProjectMcpServers`
 settings are honored from `~/.claude/settings.json` only.

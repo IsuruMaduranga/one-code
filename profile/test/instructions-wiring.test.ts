@@ -4,7 +4,7 @@ import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildClaudeMdBlock, buildContextBlock, dateBlock, buildProductBlock } from "../../extensions/context/instructions/instructions.ts";
-import { AGENTS_DESCRIPTOR, discoverProductFiles, expandImports, PRODUCT_DESCRIPTOR, PRODUCT_GLOBAL_DESCRIPTOR, openInstructions, PROJECT_DESCRIPTOR } from "../../extensions/lib/context/instructions.ts";
+import { AGENTS_DESCRIPTOR, discoverProductFiles, expandImports, LOCAL_DESCRIPTOR, PRODUCT_DESCRIPTOR, PRODUCT_GLOBAL_DESCRIPTOR, openInstructions, PROJECT_DESCRIPTOR } from "../../extensions/lib/context/instructions.ts";
 import { resetConfigModeForTest } from "../claude-code/mode.ts";
 import { discoverContextFilePaths, discoverContextFiles } from "../claude-code/instructions.ts";
 import { wrapReminder } from "../../extensions/lib/request/reminders.ts";
@@ -237,13 +237,17 @@ describe("ONECODE.md discovery", () => {
 		expect(paths.some((p) => p.path.includes("ONECODE"))).toBe(false);
 	});
 
-	it("claude-md-or-agents-md: a project with any CLAUDE.md loads no AGENTS.md (CC decides per project)", () => {
+	it.each([
+		["CLAUDE.md", PROJECT_DESCRIPTOR],
+		[".claude/CLAUDE.md", PROJECT_DESCRIPTOR],
+		["CLAUDE.local.md", LOCAL_DESCRIPTOR],
+	])("claude-md-or-agents-md skips project AGENTS.md when an ancestor has %s", (name, descriptor) => {
 		mkdirSync(join(root, "proj", "sub"), { recursive: true });
-		const ancestorClaude = write("proj/CLAUDE.md", "c\n");
+		const ancestorClaude = write(join("proj", name), "c\n");
 		write("proj/AGENTS.md", "ignored\n");
 		write("proj/sub/AGENTS.md", "also ignored\n");
 		const paths = discoverContextFilePaths({ cwd: join(root, "proj", "sub"), homeClaudeDir: join(root, "home-claude"), rule: "claude-md-or-agents-md" });
-		expect(paths.filter((p) => p.path.startsWith(join(root, "proj")))).toEqual([{ path: ancestorClaude, descriptor: PROJECT_DESCRIPTOR }]);
+		expect(paths.filter((p) => p.path.startsWith(join(root, "proj")))).toEqual([{ path: ancestorClaude, descriptor }]);
 	});
 
 	it("claude-md-or-agents-md: a project with no CLAUDE.md loads every AGENTS.md and .claude/AGENTS.md, keeping the global CLAUDE.md", () => {

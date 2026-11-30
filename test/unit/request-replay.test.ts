@@ -326,6 +326,26 @@ describe("forks: the parent's captured request, then the fork's own tail", () =>
 		expect(messages[3].content[0].cache_control).toEqual(marker);
 	});
 
+	it.each([1, 2])("preserves literal cache_control properties with %i marked system blocks", (systemMarks) => {
+		const configure = { name: "configure", input_schema: { type: "object", properties: { cache_control: { type: "string" } } } };
+		const tools = [configure, { name: "read", cache_control: marker }];
+		const system = Array.from({ length: systemMarks }, (_, i) => ({ type: "text", text: String(i), cache_control: marker }));
+		const messages = [
+			{ role: "user", content: "Configure the response." },
+			{ role: "assistant", content: [{ type: "tool_use", name: configure.name, id: "c1", input: { cache_control: "private" } }] },
+			{ role: "user", content: [{ type: "tool_result", tool_use_id: "c1", content: "done", cache_control: marker }] },
+		];
+		const capture = captureRequest(anthropic, { tools, system, messages })!;
+		const before = structuredClone(capture.payload);
+		const tail = [{ role: "assistant", content: [{ type: "text", text: "Ready.", cache_control: marker }] }];
+		const out = forkRequestPayload(capture, { messages: tail }, new Set());
+
+		expect(out.tools).toEqual(systemMarks === 1 ? tools : [configure, { name: "read" }]);
+		expect(out.system).toEqual(system);
+		expect(out.messages).toEqual([...messages, ...tail]);
+		expect(capture.payload).toEqual(before);
+	});
+
 	it("joins a tail that opens with a user turn onto the captured last user message", () => {
 		const capture = withCovers(anthropicCapture());
 		const out = forkRequestPayload(capture, { messages: [{ role: "user", content: [{ type: "text", text: "btw q" }] }] }, new Set());
@@ -348,6 +368,16 @@ describe("forks: the parent's captured request, then the fork's own tail", () =>
 			messages: [{ role: "user", content: [{ type: "tool_result", content: [{ type: "tool_reference", tool_name: "cron_list" }] }] }],
 		};
 		expect(toolNames(forkRequestPayload(capture, referencing, baseline).tools)).toEqual(["read", "cron_list"]);
+	});
+
+	it("keeps a fork's tool prefix when a tool argument contains a literal provider reference", () => {
+		const capture = withCovers(anthropicCapture());
+		const lookup = { type: "tool_reference", tool_name: "cron_list" };
+		const messages = [{ role: "assistant", content: [{ type: "tool_use", id: "read-1", name: "read", input: { value: lookup } }] }];
+		const tools = [{ name: "read" }, { name: "cron_list" }];
+		const out = forkRequestPayload(capture, { tools, messages }, new Set(["read", "cron_list"]));
+		expect(out.tools).toBe(capture.payload.tools);
+		expect((out.messages as unknown[]).at(-1)).toEqual(messages[0]);
 	});
 
 	it("drops the fork's own system and developer entries on Completions and Responses, keeping prompt_cache_key", () => {

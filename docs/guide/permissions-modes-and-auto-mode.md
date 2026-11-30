@@ -13,16 +13,16 @@ page before you rely on auto mode for unattended work.
 
 ## How a decision is made
 
-For each tool call, the gate checks the following in order:
+The gate uses your rules, the target of the call, and your permission mode.
 
-1. **Protected paths.** A write to a protected file or directory (see
-   [Protected paths](#protected-paths)) is never approved automatically. In
-   auto mode it goes to the classifier; in other modes it prompts you.
-   Allow rules don't cover protected paths.
-2. **`deny` rules.** A matching `deny` rule blocks the call. `deny` always
-   wins.
-3. **`ask` rules.** A matching `ask` rule prompts you, even in a mode that
-   would otherwise approve the call.
+1. **`deny` rules.** A matching `deny` rule blocks the call in every mode,
+   including bypass.
+2. **`ask` rules.** A matching `ask` rule requires approval for a call
+   that could otherwise run. Don't ask mode refuses it. Bypass skips this check.
+3. **Protected paths.** An `allow` rule alone can't approve a write to a
+   [protected path](#protected-paths). Manual and accept-edits modes ask,
+   auto mode screens the write, and don't ask mode refuses it. Bypass skips
+   the protected-path check.
 4. **`allow` rules.** A matching `allow` rule approves the call without a
    prompt. A shell rule doesn't cover the command's redirects outside the
    working directory: with `Bash(echo:*)`, `echo x >> ~/.zshrc` still
@@ -229,8 +229,8 @@ stops risky ones, so you're not prompted for every step.
 | Manual | `⏸ manual mode on` | Prompts for anything not already allowed. The `--permission-mode` value is `default`. |
 | Accept edits | `⏵⏵ accept edits on` | File edits inside the working directory run without a prompt. With a frontier or workhorse model, so do in-project `mkdir`, `touch`, `cp`, `mv`, `rm`, and `rmdir` commands. Everything else still prompts. The flag value is `acceptEdits`. |
 | Plan | `⏸ plan mode on` | Read-only investigation plus one plan file. See [Plan mode](#plan-mode). The flag value is `plan`. |
-| Auto | `⏵⏵ auto mode on` | A classifier screens each action. See [Auto mode](#auto-mode). The flag value is `auto`. |
-| Bypass permissions | `⏵⏵ bypass permissions on` | Runs everything without prompts, including writes to protected paths. The flag value is `bypassPermissions`; `--dangerously-skip-permissions` also selects it. |
+| Auto | `⏵⏵ auto mode on` | A classifier screens actions that rules and automatic checks haven't decided. See [Auto mode](#auto-mode). The flag value is `auto`. |
+| Bypass permissions | `⏵⏵ bypass permissions on` | Skips approval prompts and protected-path checks. Matching `deny` rules still block calls. The flag value is `bypassPermissions`. |
 | Don't ask | `⏵⏵ don't ask on` | Never prompts. Anything that would have prompted is denied instead. The flag value is `dontAsk`. |
 
 The current badge appears in the banner and is announced when the mode
@@ -268,8 +268,10 @@ For a reusable shortcut, add an alias to your shell configuration:
 alias onecode-manual='onecode --permission-mode default'
 ```
 
-For a persistent default, One Code reads `permissions.defaultMode` from your
-Claude Code settings files. Merge this into the existing object:
+For a persistent default, set `permissions.defaultMode` in your user
+settings. In Claude-compatible mode the file is `~/.claude/settings.json`.
+In independent mode it's `~/.onecode/settings.json`. For example, this
+starts new sessions in manual mode.
 
 ```json
 {
@@ -279,7 +281,7 @@ Claude Code settings files. Merge this into the existing object:
 }
 ```
 
-The scopes aren't equal:
+In Claude-compatible mode, project and managed settings also count.
 
 - **User scope** (`~/.claude/settings.json`) and **managed settings** can
   set any mode.
@@ -287,7 +289,6 @@ The scopes aren't equal:
   can set `default`, `acceptEdits`, `plan`, or `dontAsk`. It can't set
   `auto` or `bypassPermissions`; a checked-in file must not be able to turn
   off approvals for whoever clones it.
-- A `defaultMode` in `~/.onecode/settings.json` has no effect.
 
 At startup, a mode flag overrides the branch's saved mode. If neither
 supplies a mode, One Code uses the configured default.
@@ -425,16 +426,16 @@ by an environment variable.
 
 ## Trusting a project
 
-Some project-provided configuration can run code or widen permissions, so
-One Code asks you once per project before using it. Each approval is
-remembered under `~/.onecode` together with a hash of the configuration, so
-a change to the configuration asks again. Declining is remembered for the
-current session only.
+One Code asks before using project configuration that can run code or
+widen permissions. It remembers approved hooks, allow rules, and workspace
+directories under `~/.onecode` and asks again when their configuration
+changes. For MCP servers, you choose whether approval covers the listed
+configurations or also future servers from the same configuration directory.
 
 | What | When you are asked | Stored in |
 |---|---|---|
-| Hooks in `.claude/settings.json` or `.claude/settings.local.json` | At startup: "Run this project's hooks?", listing each command. | `~/.onecode/hooks/project-approvals.json` |
-| MCP servers in `.mcp.json` | At startup, for each new server. See [MCP servers](skills-plugins-and-mcp.md#mcp-servers). | `~/.onecode/mcp/project-approvals.json` |
+| Hooks in `.claude/settings.json` or `.claude/settings.local.json` | At startup for a `SessionStart` hook, otherwise when you send a prompt or a background turn needs the hook. See [Where hooks come from](hooks.md#where-hooks-come-from). | `~/.onecode/hooks/project-approvals.json` |
+| MCP servers in `.mcp.json`, `.pi/mcp.json`, or `.claude/settings.local.json` | Before connecting unapproved servers. See [Approve a project's servers](skills-plugins-and-mcp.md#approve-a-projects-servers). | `~/.onecode/mcp/project-approvals.json` |
 | `permissions.allow` rules in the project's settings files | The first time such a rule would decide a call: "Trust this repository's allow rules?" | `~/.onecode/permissions/project-allow-approvals.json` |
 | `permissions.additionalDirectories` in the project's settings files | The first time a read inside one of them would skip a prompt. The same question covers the project's allow rules. | `~/.onecode/permissions/project-allow-approvals.json` |
 
@@ -502,8 +503,8 @@ refuses and the session stays in plan mode with the plan on disk.
 ## Auto mode
 
 Auto mode removes routine approval prompts without removing the boundary.
-It combines a deterministic first pass with Claude Code's own two-stage
-classifier.
+It checks rules first and uses a two-stage classifier for actions that need
+a model's judgment.
 
 ### What is approved without a classifier call
 
@@ -574,7 +575,7 @@ You can also set it yourself in any settings file. Reading a credential
 file outside the working directories, such as a key under `~/.ssh`, still
 goes to the classifier.
 
-The classifier is Claude Code's two-stage ruleset, embedded verbatim:
+The classifier looks at potential harm first and user intent second.
 
 1. **Stage 1** grades harm only, on a 0 to 100 scale. Below 50 the action
    is allowed and nothing more runs.
@@ -702,8 +703,8 @@ The configuration keys, under `autoMode`, follow Claude Code's own schema:
 
 | Key | Type | Effect |
 |---|---|---|
-| `environment` | string array | Describes your environment to the classifier, replacing Claude Code's default description. Include `"$defaults"` to keep the defaults and add to them. |
-| `hard_deny` | string array | Extra rules that always block. Appended to Claude Code's built-in list; the built-ins cannot be removed. |
+| `environment` | string array | Describes your environment to the classifier. Include `"$defaults"` to keep the default description alongside yours. |
+| `hard_deny` | string array | Adds rules that always block. The built-in rules stay in effect. |
 | `soft_deny` | string array | Extra rules that block unless you explicitly asked for the action. |
 | `allow` | string array | Extra rules that approve. |
 | `classifyAllShell` | boolean | Send every shell command to the classifier, even ones a narrow allow rule covers. |
@@ -732,9 +733,9 @@ session unattended:
   [command sandbox](sandbox.md), nothing constrains what an approved command
   can touch. The sandbox covers shell commands on macOS and Linux; for a
   wall around the whole agent, run One Code inside a container.
-- **Bypass mode bypasses everything**, including protected paths. Claude
-  Code keeps its protected-path checks active even under
-  `--dangerously-skip-permissions`; One Code doesn't.
+- **Bypass mode skips protected-path checks.** A matching `deny` rule
+  still blocks the call. The `--dangerously-skip-permissions` flag selects
+  this mode.
 - **Auto mode is the default without a first-run consent step**, and
   with the [command sandbox](sandbox.md) off unless you turn it on.
 - **A weak classifier is a weaker boundary.** Automatic selection applies a

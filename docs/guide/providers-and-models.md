@@ -10,10 +10,9 @@ search API.
 
 ## Connect your first provider
 
-You need one provider API key to start. On the first run there is no
-provider yet, so the banner shows `model none` and points you at `/login`.
-Start One Code and run `/login` to pick a provider and paste a key, or sign
-in through the browser where the provider supports it:
+If you haven't connected a provider yet, the banner shows `model none`
+and points you at `/login`. Run it to sign in with a supported account,
+such as ChatGPT, or enter a provider's API key.
 
 ```bash
 cd your-project
@@ -133,8 +132,9 @@ role has its own rule, built on the model tiers that
   If your provider serves an eligible model from the same vendor released
   after the table's date, this rule applies to that vendor until the next
   table update. If nothing qualifies, your own model does the job.
-- **The reader** (web fetch answers, recaps) uses the cheapest model that
-  isn't tiny.
+- **The reader** picks the lowest-priced eligible non-tiny alternative on
+  your provider, or your session model if none qualifies. One Code uses
+  this choice for web fetch answers, standalone recaps, and session titles.
 
 You can choose the subagent and classifier models yourself with `/subagent`
 and `/auto-mode model`. Naming a model is choosing it, even on another
@@ -165,6 +165,10 @@ non-tiny model, `sonnet` the cheapest workhorse or frontier model, and
 `opus` and `fable` your main model. For the classifier, select a model
 with `/auto-mode model` or give its full ID, such as
 `/auto-mode model anthropic/claude-sonnet-5-5`.
+
+In the subagent and classifier model settings, a name with a slash means
+`provider/model-id`. To use a gateway, include its name before the full
+model ID, as in `openrouter/meta-llama/llama-3.3-70b-instruct`.
 
 An automatic pick is always a model the public catalogs know and consider
 current. It skips a model that a newer one from the same vendor replaces at
@@ -248,9 +252,11 @@ start a session or switch models. To turn off catalog downloads, set
 `PI_OFFLINE=1`.
 
 If you disagree with a tier, set it yourself in `~/.onecode/settings.json`.
-Key it by `provider/id`, or by the model id alone, spelled exactly as the
-provider spells it (on OpenRouter that includes the vendor, as in
-`z-ai/glm-5.3-flash`). An id alone applies on every provider that uses it:
+For each model, One Code first looks up `provider/model-id`, then the
+exact model ID, including any slashes. For example, `openai/gpt-6-astra`
+matches the direct OpenAI model and OpenRouter's model with that ID.
+Set `openrouter/openai/gpt-6-astra` to give the OpenRouter model a
+different tier.
 
 ```json
 {

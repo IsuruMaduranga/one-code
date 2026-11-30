@@ -17,13 +17,14 @@ One Code loads `CLAUDE.md` files and includes them in the model's context
 exactly as Claude Code does: your global `~/.claude/CLAUDE.md`, then the
 `CLAUDE.md` in every directory from the filesystem root down to the working
 directory, plus any `CLAUDE.local.md` beside them for private instructions.
+Below the filesystem root, it also looks for `.claude/CLAUDE.md` in each
+directory on that path.
 `@path` imports are expanded in place.
 
-If the project has no `CLAUDE.md` or `CLAUDE.local.md` anywhere on that
-path, One Code loads its `AGENTS.md` files instead, in the same places, plus
-any `.claude/AGENTS.md`. So a repository that standardized on `AGENTS.md`
-works too. Once a `CLAUDE.md` exists, the `AGENTS.md` files are left out,
-the same rule Claude Code follows.
+If One Code finds none of those three project files anywhere on that path,
+it loads `AGENTS.md` and `.claude/AGENTS.md` files along the path instead.
+If your checkout is under your home directory, `~/.claude/CLAUDE.md`
+also counts because it's on that path.
 
 Claude Code's `instructionFiles` option changes that rule, and One Code
 honours it: `claude-md` never loads `AGENTS.md`, `claude-md-and-agents-md`
@@ -33,8 +34,8 @@ project's instruction files.
 To give One Code instructions that Claude Code shouldn't read, add an
 `ONECODE.md`. See [ONECODE.md](sessions-and-context.md#onecodemd).
 
-To generate a `CLAUDE.md` for a project that lacks one, run `/init`. It sends
-the prompt Claude Code's `/init` sends: the model reads the project and writes
+To generate a `CLAUDE.md` for a project that lacks one, run `/init`.
+The model reads the project and writes
 down how to build, lint, and test it and the big-picture architecture, folding
 in your README and any Cursor, Copilot, or `AGENTS.md` rules. If the project
 already has a `CLAUDE.md`, it suggests improvements instead.
@@ -64,8 +65,8 @@ One Code installs goes to its own plugin directory. See
 
 Servers in `.mcp.json`, in `~/.claude.json`, and in
 `.claude/settings.local.json` are connected at startup, after a one-time
-approval for project servers. Only the `mcpServers` key of `~/.claude.json`
-is read; the rest of that file is left alone. See
+approval for project servers. In `~/.claude.json`, server definitions go
+under `mcpServers`. See
 [MCP servers](skills-plugins-and-mcp.md#mcp-servers).
 
 ## Settings files
@@ -78,7 +79,7 @@ One Code reads these Claude Code files and never writes them:
 | `.claude/settings.json` | Project |
 | `.claude/settings.local.json` | Project, local |
 | Managed settings (`/Library/Application Support/ClaudeCode/managed-settings.json` on macOS, the Linux equivalent elsewhere) | Organization |
-| `~/.claude.json` | User, `mcpServers` only |
+| `~/.claude.json` | User. One Code reads `mcpServers` and whether you've already answered the auto-mode prompt about reads outside the working directories. |
 
 `CLAUDE_CONFIG_DIR` relocates the user-scope files, as it does in Claude
 Code.
@@ -94,7 +95,8 @@ The keys One Code honors:
 | `permissions.additionalDirectories` | All | Project directories need one-time approval. See [Workspace directories](permissions-modes-and-auto-mode.md#workspace-directories). |
 | `autoMode.*` | User, managed | Never read from project files. See [Configure auto mode](permissions-modes-and-auto-mode.md#configure-auto-mode). |
 | `hooks` | All | Project hooks need one-time approval. See [Hooks](hooks.md). |
-| `env.CLAUDE_CODE_SUBAGENT_MODEL` | User, managed | The only `env` key read, with One Code's `ONECODE_SUBAGENT_MODEL`. |
+| `env.CLAUDE_CODE_SUBAGENT_MODEL` | User, managed | Sets the default subagent model for a Claude session. One Code also reads `env.ONECODE_SUBAGENT_MODEL`. |
+| `env.CLAUDE_CODE_GIT_BASH_PATH` | User | Selects the executable for Bash. One Code also reads `env.ONECODE_GIT_BASH_PATH`. |
 | `enabledPlugins` | All | Later scope wins per plugin. |
 | `enabledMcpjsonServers`, `enableAllProjectMcpServers` | User | Never from a project file, local included. |
 | `disabledMcpjsonServers` | User, local | |
@@ -116,8 +118,9 @@ verbatim and mapped to the matching tool. See
 ## Hooks
 
 Claude Code command hooks run unchanged, with the same standard-input JSON,
-exit-code meaning, and output format. Eight events are supported. A
-project's hooks run only after you approve them once. See [Hooks](hooks.md).
+exit-code meaning, and output format. One Code supports nine events,
+including `Notification`. A project's hooks run after you approve them.
+See [Hooks](hooks.md).
 
 ## Memory
 

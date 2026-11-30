@@ -80,6 +80,14 @@ describe("mergeDeclarations", () => {
 		expect(mergeDeclarations([recorded], [live])).toEqual([{ ...live, defer_loading: true }]);
 	});
 
+	it("merges Chat Completions custom tools by name and updates their grammars", () => {
+		const tool = (name: string, definition: string) => ({
+			type: "custom", custom: { name, format: { type: "grammar", grammar: { syntax: "regex", definition } } },
+		});
+		const live = [tool("label", "[0-9]+"), tool("color", "red|blue")];
+		expect(mergeDeclarations([tool("label", "[a-z]+")], live)).toEqual(live);
+	});
+
 	// pi 1.6 sends the root `additionalProperties` on Anthropic; a deferred
 	// declaration and one recorded on an earlier pi lack it. A load must not
 	// move the tools array for that keyword alone.
@@ -113,6 +121,14 @@ describe("mergeDeclarations", () => {
 		const open = { name: "lookup", description: "text", input_schema: { type: "object", properties: {}, additionalProperties: true } };
 		const closed = { name: "lookup", description: "text", input_schema: { type: "object", properties: {}, additionalProperties: false } };
 		expect(mergeDeclarations([open], [closed])).toEqual([closed]);
+	});
+
+	it("keeps the Bedrock adapter's strict-tool fallback when the schema is already closed", () => {
+		const inputSchema = { json: { type: "object", properties: { key: { type: "string" } }, required: ["key"], additionalProperties: false } };
+		const fallback = { toolSpec: { name: "lookup", inputSchema } };
+		const strict = { toolSpec: { ...fallback.toolSpec, strict: true } };
+		expect(mergeDeclarations([strict], [fallback])).toEqual([fallback]);
+		expect(mergeDeclarations([fallback], [strict])).toEqual([strict]);
 	});
 
 	// A flat schema with every property required is the same strict or not, but for the root keyword the merge ignores.

@@ -2,11 +2,13 @@
  * The profile in force (lib/profile/profile.ts), the feature() wrapper's view of pi
  * (lib/profile/feature.ts), and the permission gate's use of the tool switches.
  */
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { sourceFiles } from "./helpers/import-graph.ts";
+import { tempHome } from "./helpers/temp-home.ts";
 import { childExtensionPaths } from "../../extensions/lib/agents/child-extensions.ts";
 import { feature, profiledPi } from "../../extensions/lib/profile/feature.ts";
 import { activeProfile, resolveProfile, setActiveProfileForTest, TEXT_GROUP_READERS } from "../../extensions/lib/profile/profile.ts";
@@ -35,6 +37,37 @@ afterEach(() => setActiveProfileForTest(undefined));
 
 const endsWith = (paths: string[], entry: string) => paths.some((p) => p.replaceAll("\\", "/").endsWith(entry));
 const tool = (name: string) => ({ name, label: name, description: name, parameters: {}, execute: async () => ({ content: [], details: {} }) });
+
+describe("a profile's source provider", () => {
+	const exportError = 'export a named "sources" object with an open({ home }) method';
+	const viewError = "sources.open({ home }) must return a source view object synchronously";
+	it.each([
+		["export const sources = { open: () => ({ name: 'Fixture source' }) };", "Fixture source", ""],
+		["export const sources = { open: () => ({}) };", "undefined", ""],
+		["export default { open: () => ({ name: 'Fixture source' }) };", "", exportError],
+		["export const sources = {};", "", exportError],
+		["export const sources = { async open() { return { name: 'Fixture source' }; } };", "", viewError],
+		["export const sources = { open: () => undefined };", "", viewError],
+	])("opens a source view or names the invalid part of the provider (%s)", (source, name, error) => {
+		const { cwd } = tempHome("profile-sources-");
+		const path = join(cwd, "provider.mjs");
+		writeFileSync(path, source);
+		const profileModule = new URL("../../extensions/lib/profile/profile.ts", import.meta.url).href;
+		const sourcesModule = new URL("../../extensions/lib/profile/sources.ts", import.meta.url).href;
+		const script = `
+			import { setActiveProfileForTest } from ${JSON.stringify(profileModule)};
+			import { openSources } from ${JSON.stringify(sourcesModule)};
+			setActiveProfileForTest({ sourcesModule: process.argv[1] });
+			console.log(openSources(process.cwd()).name);
+		`;
+		const run = spawnSync(process.execPath, ["--input-type=module", "-e", script, path], { cwd, encoding: "utf8" });
+		expect(run.status, run.stderr).toBe(error ? 1 : 0);
+		if (error) {
+			expect(run.stderr).toContain(path);
+			expect(run.stderr).toContain(error);
+		} else expect(run.stdout.trim()).toBe(name);
+	});
+});
 
 describe("resolveProfile", () => {
 	it("ONECODE_TOOLS_OFF only turns tools off", () => {
@@ -228,7 +261,10 @@ describe("resolveProfile", () => {
 			// Before the secret redaction, which loads last of all (secrets.test.ts).
 			expect(paths.at(-2)).toBe(join(dir, "extensions", "sample", "child.ts"));
 			expect(endsWith(paths, "tools/notebook/index.ts")).toBe(true);
-			expect(() => resolveProfile({ ...empty, childExtensions: ["extensions/sample/chlid.ts"] }, {}, dir, dir)).toThrow(/child extension "extensions\/sample\/chlid.ts" does not exist/);
+			mkdirSync(join(dir, "extensions", "sample", "empty-child"));
+			for (const entry of ["extensions/sample/chlid.ts", "extensions/sample/empty-child"]) {
+				expect(() => resolveProfile({ ...empty, childExtensions: [entry] }, {}, dir, dir)).toThrow(`child extension "${entry}" must name an existing entry file`);
+			}
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

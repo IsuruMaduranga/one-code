@@ -46,8 +46,10 @@ model. You can also supply an API key through an environment variable such as
 `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `OPENROUTER_API_KEY`.
 
 One Code reads an existing `CLAUDE.md` and `.claude/` configuration directly.
-If a directory has no `CLAUDE.md`, it falls back to `AGENTS.md`. For a new
-project, run `/init` to draft a `CLAUDE.md`.
+By default, it loads project `AGENTS.md` files when it finds no project
+`CLAUDE.md`, `.claude/CLAUDE.md`, or `CLAUDE.local.md` on the path to your
+working directory.
+For a new project, run `/init` to draft a `CLAUDE.md`.
 
 To check your setup, run `onecode doctor` or `/doctor report` inside a session.
 The report lists provider credentials, model assignments, detected configuration,
@@ -85,7 +87,9 @@ The [`@one-ai/one-code`](https://www.npmjs.com/package/@one-ai/one-code)
 app package bundles a pinned version of pi and provides the `onecode` command.
 The [`one-code-extension`](https://www.npmjs.com/package/one-code-extension)
 package uses your existing pi installation and is tested against pi versions
-1.0.0 through 1.7. For the extension package, use `pi` in place of `onecode`.
+1.0.0 through 1.7. Start an extension session with `pi`. The shell
+commands `onecode doctor` and `onecode peers` come with the bundled app.
+You can run `/doctor report` inside either kind of session.
 
 The app opens in a full-screen terminal interface by default. See the
 [installation guide](docs/guide/installation.md) for display settings and more
@@ -191,7 +195,7 @@ tools share it.
 
 | Configuration | How One Code uses it |
 |---|---|
-| `CLAUDE.md` | Project instructions, including nested files and `@path` imports. Falls back to `AGENTS.md` when a directory has no `CLAUDE.md`. |
+| `CLAUDE.md` | Project instructions, including nested files and `@path` imports. See [how the project-wide fallback to AGENTS.md works](docs/guide/bring-your-claude-code-setup.md#project-instructions-claudemd). |
 | `.claude/skills/` and `.claude/commands/` | Discoverable skills and slash commands. |
 | `.claude/agents/` | Subagent definitions with model, tool, and instruction settings. |
 | `.claude/settings.json` | `allow`, `deny`, and `ask` permission rules, plus supported command hooks. |
@@ -221,8 +225,9 @@ reads its parent's prompt cache, so it doesn't pay for the conversation
 twice. The model waits for a background agent's notification instead of
 polling it, and **ctrl+x** then **ctrl+k** stops every background agent.
 
-One Code includes three agent definitions: `general-purpose`, `explore`,
-and `plan`.
+The built-in agents include `general-purpose`, `explore`, `plan`, and
+`one-code-guide` for questions about One Code. Frontier and workhorse
+sessions also offer `web-fetch` when web delegation is enabled.
 
 For parallel edits, give agents separate Git worktrees. You can also move
 the whole session into a worktree with `enter_worktree` and leave it with
@@ -250,8 +255,8 @@ controls. `deny` rules take precedence over `allow` rules.
 
 Project-provided hooks, MCP servers, and allow rules require trust approval.
 
-Press **ctrl+q**, or **alt+m** on Windows and WSL, to cycle through manual,
-accept-edits, plan, and auto modes. In plan mode, the agent investigates and
+Press **ctrl+q**, or **alt+m** on Windows and WSL, to cycle through the
+permission modes available in your session. In plan mode, the agent investigates and
 writes a plan file before you approve implementation.
 
 When a call needs your answer, a numbered dialog shows the command or path

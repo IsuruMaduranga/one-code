@@ -93,11 +93,11 @@ function instructionsExtension(pi: ExtensionAPI) {
 	let blockDate = "";
 	/**
 	 * Instruction files in context, by real path: the startup block's files and
-	 * their imports (`startupShown`, fixed for the session), plus nested files
+	 * their imports (`startupShown`, fixed for the epoch), plus nested files
 	 * attached, their imports, and files the model read itself.
 	 */
 	let startupShown = new Set<string>();
-	let attachedNested = new Set<string>();
+	const attachedNested = new Set<string>();
 	/**
 	 * Where a nested instruction actually landed (a persisted result or a pinned
 	 * request tail), and the tokens of the instruction text it attached.
@@ -136,7 +136,7 @@ function instructionsExtension(pi: ExtensionAPI) {
 		keepRetainedAttachments(ctx);
 	};
 	const keepRetainedAttachments = (ctx: ExtensionContext) => {
-		attachedNested = new Set(startupShown);
+		attachedNested.clear();
 		const kept = new Set(inContextEntries(ctx.sessionManager.getBranch()).flatMap((entry) =>
 			entry.type === "message" && entry.message.role === "toolResult" ? [entry.message.toolCallId] : [],
 		));
@@ -199,7 +199,6 @@ function instructionsExtension(pi: ExtensionAPI) {
 		startupShown = new Set([...current.contextFiles, ...current.productFiles].flatMap((file) =>
 			skippedPaths.has(file.path) ? [file.path] : [file.path, ...(file.imported ?? collectImportedPaths(readOrEmpty(file.path), dirname(file.path), { home: os.homedir() }))],
 		).map((path) => tryRealpath(path) ?? path));
-		for (const path of startupShown) attachedNested.add(path);
 	};
 	/** The shell tool the snapshot's clip note names: PowerShell only without bash. */
 	const shellTool = () => {
@@ -398,7 +397,6 @@ function instructionsExtension(pi: ExtensionAPI) {
 		refreshInstructions(ctx.cwd);
 		toldPaths = new Set();
 		announceFit(ctx);
-		attachedNested = new Set();
 		if (files) adoptShown(files);
 		restoreAttachments(ctx);
 		// /clear and a resume re-fire session_start: this process takes its own snapshot.
@@ -537,7 +535,7 @@ function instructionsExtension(pi: ExtensionAPI) {
 		const before = liveLoaded + nestedLoaded();
 		let used = before;
 		for (const file of nested) {
-			if (attachedNested.has(file.key)) continue;
+			if (startupShown.has(file.key) || attachedNested.has(file.key)) continue;
 			attachedNested.add(file.key);
 			shown.push(file.key);
 			// Past what the loaded top-level files and the nested ones in context (this

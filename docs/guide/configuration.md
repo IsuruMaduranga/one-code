@@ -111,7 +111,7 @@ appear in `projects/<slug>/settings.json`.
 | `subagentModel` | string | `/subagent` | Default model for subagents and workflow agents: `provider/model-id`, a short alias, `inherit`, or `auto`. |
 | `preferredNotifChannel` | string | By hand | How a desktop notification reaches you: `auto` (the default: iTerm2, kitty or Ghostty, picked from the terminal), `iterm2`, `iterm2_with_bell`, `kitty`, `ghostty`, `terminal_bell`, or `notifications_disabled`. See [Desktop notifications](terminal-interface.md#desktop-notifications). |
 | `suggestNewerModels` | boolean | By hand | Suggest a newer model in the same line at a similar or lower price. Defaults to `true`; `false` turns off notices and the `/doctor` suggestion. |
-| `modelTiers` | object | By hand (user settings only) | Your own tier for a model, keyed by `provider/id` or by the provider's model id alone: `frontier`, `workhorse`, `cheap` or `tiny`. See [Prompting adapts to the model](providers-and-models.md#prompting-adapts-to-the-model). |
+| `modelTiers` | object | By hand (user settings only) | Set a model's tier to `frontier`, `workhorse`, `cheap`, or `tiny`. One Code checks `provider/model-id` first, then the exact model ID, including any slashes. See [Prompting adapts to the model](providers-and-models.md#prompting-adapts-to-the-model). |
 | `refreshModelCatalog` | boolean | By hand | `false` stops the daily refresh of the model catalogs behind the tiers; the copy on disk stays in use. Defaults to `true`. |
 | `permissions.allow` | string array | `/allow` (per repository) or `/allow … global` | Allow rules in Claude Code's format. |
 | `autoMode.environment` | string array | `/auto-mode setup` | Describes your environment to the classifier. |
@@ -205,8 +205,8 @@ start a session in a given mode:
 onecode --permission-mode plan
 ```
 
-A persistent default goes in a Claude Code settings file, not in
-`~/.onecode/settings.json`. See
+Set `permissions.defaultMode` in `~/.claude/settings.json` for
+Claude-compatible mode or `~/.onecode/settings.json` for independent mode. See
 [Choose the starting mode](permissions-modes-and-auto-mode.md#choose-the-starting-mode).
 
 ## Language-server diagnostics

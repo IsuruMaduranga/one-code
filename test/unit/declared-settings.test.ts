@@ -72,6 +72,11 @@ describe("a declared product setting", () => {
 		expect(() => productSetting("quiet", cwd, home)).toThrow(/declared: none/);
 	});
 
+	it("refuses a non-boolean project scope before a project value can override the user setting", () => {
+		const setting = { type: "string", description: "The notice text" } as const;
+		expect(() => useProfile({ settings: { notice: { ...setting, project: "false" as never } } })).toThrow("settings.notice.project must be true or false when set: omit it for a user-only setting");
+	});
+
 	it("reads only a key the file holds itself, never one from Object.prototype", () => {
 		const proto = Object.fromEntries<ProductSetting>([
 			["constructor", { type: "boolean", description: "d" }],
@@ -88,7 +93,7 @@ describe("a declared product setting", () => {
 	it("refuses the source provider's switch key, which the base reads from the product's user file", () => {
 		useProfile({ settings: { savedMode: { type: "string", description: "d" } } });
 		const provider = join(import.meta.dirname, "declared-settings-switch-provider");
-		shareModuleForTest(profileModuleKey(provider), { sources: { switch: { key: "savedMode" } } });
+		shareModuleForTest(profileModuleKey(provider), { sources: { open: () => ({}), switch: { key: "savedMode" } } });
 		setActiveProfileForTest({ ...activeProfile(), sourcesModule: provider });
 		const { home, cwd } = tempHome("declared-settings-switch-");
 		write(productSettingsPath(home), { savedMode: "independent" });
@@ -96,7 +101,7 @@ describe("a declared product setting", () => {
 	});
 
 	it("is refused at load when the base reads the key, or when it lacks a type or a description", () => {
-		for (const key of ["permissions", "autoMode", "env", "subagentModel", "hooks", "disableAllHooks", "enableAllProjectMcpServers", "hasSeenAutoModeOutsideReadPrompt", "preferredNotifChannel"]) {
+		for (const key of ["permissions", "autoMode", "env", "subagentModel", "hooks", "disableAllHooks", "enableAllProjectMcpServers", "hasSeenAutoModeOutsideReadPrompt", "preferredNotifChannel", "featuresOff", "sandbox"]) {
 			expect(BASE_PRODUCT_KEYS.has(key), key).toBe(true);
 			expect(() => useProfile({ settings: { [key]: { type: "boolean", description: "d" } } }), key).toThrow(new RegExp(`the setting "${key}" is one the base reads`));
 		}

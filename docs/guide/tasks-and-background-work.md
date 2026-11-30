@@ -43,9 +43,9 @@ detached and the model gets a task id at once. A background command has no
 time limit: it runs until it exits or is stopped, even if the model passed a
 `timeout`, so a dev server started this way keeps running. (In a `-p` or
 `--mode json` run, the command runs in the foreground instead and stops at
-its timeout; see [Non-interactive runs](#non-interactive-runs).) Output spools to a log file
-under the session directory. When the command finishes, the model is
-notified with the result. While it runs, the model can read the log file
+its timeout; see [Non-interactive runs](#non-interactive-runs).) The log
+is `tasks/<id>.output` in the session's temporary folder. When the command
+finishes, the model gets the result. While it runs, the model can read the log file
 with `read` or stop the command with `task_stop`. There's no separate tool
 for fetching a task's output: the notification brings the result.
 
@@ -96,9 +96,9 @@ A monitor runs until its command exits or its timeout passes (five minutes
 by default, 30 minutes at most). When the timeout passes, the model gets one
 notice with the number of events it delivered, and it starts the monitor
 again if it still needs the watch. The model can stop a monitor early with
-`task_stop`. The whole stream is also written to a log file under the
-session directory, like a background shell's, and a batch too long to show
-whole names that file.
+`task_stop`. The whole stream goes to the same temporary `tasks` folder
+as a background shell's log. When a batch is too long to show in full,
+the notification names the file.
 
 A monitor isn't auto-approved, because it runs a shell command; the
 permission gate treats it like `bash`.
@@ -120,12 +120,17 @@ period late (at most 30 minutes), and a one-shot set for :00 or :30 fires
 up to 90 seconds early. A prompt that's a slash command, such as
 `/babysit-prs`, runs that skill when it fires. When it fires, the transcript shows a dim
 `Running scheduled task` line and the model gets the prompt as its next
-input. Recurring jobs expire after seven days: they fire one last time and
-are deleted. Nothing is written to disk, so jobs end with the session;
-`/clear` asks before cancelling them, then tells you which ones it cancelled.
+input. Once a recurring job reaches seven days, its next fire is its last.
 
-`/loop` runs a task repeatedly. It's Claude Code's `/loop` skill: One Code
-hands your input to the model, and the model sets up the loop itself.
+The session transcript records the scheduled prompts. When you run `/reload`,
+the scheduler restores the jobs on the selected branch of the same running
+session. It drops any recurring job that has reached seven days, even if its
+final fire is still pending. A fork, a new session, or reopening the
+transcript starts with no scheduled jobs. `/clear` asks before cancelling
+active jobs.
+
+`/loop` runs a task repeatedly. One Code hands your input to the model,
+which sets up the loop.
 
 - **Fixed interval.** `/loop 5m check whether the deploy finished`, or
   `/loop check the deploy every 20m`, makes the model convert the interval

@@ -22,7 +22,7 @@
 
 import { brandedId, envName, productBrand, profileDirName, profileSelection, userProfilesDir } from "./brand.mjs";
 import { describeUserProfile, loadUserProfile, type UserProfile } from "./user-profile.ts";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { isRelativeInside, tildify } from "./paths.ts";
@@ -265,6 +265,15 @@ function envList(env: NodeJS.ProcessEnv, name: string): string[] {
 		.filter(Boolean);
 }
 
+function isEntryFile(path: string): boolean {
+	try {
+		return statSync(path, { throwIfNoEntry: false })?.isFile() === true;
+	} catch {
+		// An inaccessible entry or a link loop cannot supply an extension.
+		return false;
+	}
+}
+
 /**
  * The product's extension folders the manifest's glob loads: every real
  * folder with an `index.ts`. A linked folder is none: pi expands the entry
@@ -278,7 +287,7 @@ export function productExtensionFolders(productDir: string): string[] {
 	const root = resolve(productDir, PRODUCT_EXTENSIONS_DIR);
 	if (!existsSync(root)) return [];
 	return readdirSync(root, { withFileTypes: true })
-		.filter((entry) => entry.isDirectory() && isProductExtensionFolder(entry.name) && existsSync(join(root, entry.name, "index.ts")))
+		.filter((entry) => entry.isDirectory() && isProductExtensionFolder(entry.name) && isEntryFile(join(root, entry.name, "index.ts")))
 		.map((entry) => entry.name)
 		.sort();
 }
@@ -314,8 +323,8 @@ function childExtensionProblems(entries: readonly string[], productDir: string, 
 		const folder = inside.split(/[\\/]/)[0];
 		if (!isRelativeInside(inside)) {
 			problems.push(`child extension "${entry}" must be a file under ${PRODUCT_EXTENSIONS_DIR}/ in the profile folder`);
-		} else if (!existsSync(path)) {
-			problems.push(`child extension "${entry}" does not exist (${path})`);
+		} else if (!isEntryFile(path)) {
+			problems.push(`child extension "${entry}" must name an existing entry file: check the path ${path}`);
 		} else if (!choice.has(folder)) {
 			// A child-only folder was legal before each profile chose its extensions (decisions/bi-fork.md): name the move.
 			const fix = folder !== inside && isProductExtensionFolder(folder) ? `give ${PRODUCT_EXTENSIONS_DIR}/${folder}/ an index.ts (one exporting productExtension("${folder}", () => {}) registers nothing in the main session) or move the file into a folder that has one` : `move it into a folder that has one`;
@@ -641,7 +650,14 @@ export function profileModuleKey(absolutePath: string): string {
  */
 export function sourceProvider(): SourceProvider | undefined {
 	const path = activeProfile().sourcesModule;
-	return path ? sharedModule<{ sources: SourceProvider }>(profileModuleKey(path), path).sources : undefined;
+	if (!path) return undefined;
+	try {
+		const module = sharedModule<{ sources?: SourceProvider } | null>(profileModuleKey(path), path);
+		if (typeof module?.sources?.open !== "function") throw new Error('export a named "sources" object with an open({ home }) method.');
+		return module.sources;
+	} catch (error) {
+		failClosed(error, `The profile's sources module ${path}`);
+	}
 }
 
 /** Test seam: use `resolved` as the active profile (`undefined` resolves the shipped one again). */

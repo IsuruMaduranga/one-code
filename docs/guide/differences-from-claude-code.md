@@ -12,9 +12,8 @@ so nothing surprises you.
 - Your `CLAUDE.md`, skills, commands, agents, plugins, hooks, permission
   rules, and MCP configuration are read from the same files, in the same
   formats. See [Bring your Claude Code setup](bring-your-claude-code-setup.md).
-- The system prompt, the context block, the compaction instruction, the
-  auto-mode classifier ruleset, and the recap prompt are Claude Code's own,
-  adapted where a provider requires it.
+- The model gets your project instructions and memory at the start. One Code
+  also summarizes long conversations and can show a recap while you're away.
 - Memory lives in Claude Code's own folder, so both tools share it.
 - Auto mode is the default permission mode, with Claude Code's two-stage
   classifier.
@@ -39,7 +38,7 @@ so nothing surprises you.
 | Approving a call auto mode denied | `/permissions` tells the model permission was granted; the retry is judged again. | The approval lets that exact call run once without the classifier. |
 | Auto-mode built-in rules | A section's built-in rules can be switched off. | Always in effect; your rules only add to them. |
 | Workspace directories | Reads, edits in accept-edits mode, and auto-mode writes. | The same, except that credential files there still prompt. With cheap and tiny models, auto-mode writes there go to the classifier. |
-| Bypass mode | Protected paths stay protected. | Bypass mode bypasses everything, including protected paths. |
+| Bypass mode | Protected paths stay protected. | Bypass skips protected-path checks. Matching `deny` rules still block calls. |
 | First-run consent for auto mode | Asked once. | Not asked. Auto mode is on from the first session. |
 | OS sandbox | Paired with auto mode. | The same sandbox for shell commands, off until you turn it on. A project's settings can only tighten it, and changes apply from the next start. On macOS and Linux, a sandboxed PowerShell command runs through Bash, so the sandbox needs a Bash on your `PATH`. See [The command sandbox](sandbox.md). |
 | Cost display | Main conversation. | All-in: subagents, classifier, reader, and recap calls included. |
@@ -67,9 +66,10 @@ The `Agent` tool's remote isolation option isn't implemented.
 ## Commands that are not provided
 
 Claude Code commands with no One Code or pi counterpart: `/cost` (the
-footer shows cost instead), `/status`, `/vim`, `/terminal-setup`, `/bug`,
-`/help`, `/rewind`, `/hooks`, `/ide`, `/install-github-app`,
-`/statusline`, `/privacy-settings`, and `/upgrade`. pi's `/changelog` and
+footer shows cost instead), `/status`, `/vim`, `/terminal-setup`, `/rewind`,
+`/hooks`, `/ide`, `/install-github-app`, `/statusline`, `/privacy-settings`,
+and `/upgrade`. One Code's `/help` lists shortcuts and commands. pi's
+`/bug` reports a problem to the pi developers. pi's `/changelog` and
 `/settings` cover part of `/release-notes`, and pi's settings (theme, editor) live in `/settings`, not `/config`. `/review` is
 available through the `commit-commands` plugin when installed.
 
@@ -96,8 +96,10 @@ action but never pre-approve one. See [Hooks](hooks.md).
 
 ## Settings keys that are ignored
 
-The `env` block is read only for `CLAUDE_CODE_SUBAGENT_MODEL` (or One Code's
-`ONECODE_SUBAGENT_MODEL`), and only from user and managed scope. `includeCoAuthoredBy`, `apiKeyHelper`, `forceLoginMethod`,
+In the `env` block, One Code reads the subagent model from user or managed
+settings and the Bash executable path from user settings. See
+[Settings files](bring-your-claude-code-setup.md#settings-files) for both
+spellings. `includeCoAuthoredBy`, `apiKeyHelper`, `forceLoginMethod`,
 `cleanupPeriodDays`, and `spinnerTipsEnabled` aren't read. Run
 `/doctor report` to see, per file, which keys were used, ignored, or
 refused.
@@ -120,8 +122,7 @@ Haiku. The content is the same either way; only the placement differs.
   optional, PowerShell is the primary shell tool when it is enabled (on by
   default on Windows, `CLAUDE_CODE_USE_POWERSHELL_TOOL=0` turns it off), and
   your `PowerShell(...)` rules, `CLAUDE_CODE_GIT_BASH_PATH`, and per-hook
-  `shell` field work unchanged. The PowerShell tool's description is Claude
-  Code's own text. PowerShell commands are judged from PowerShell's own
+  `shell` field work unchanged. PowerShell commands are judged from PowerShell's own
   parse, as in Claude Code. What differs: native commands run from
   PowerShell (`git status`, `npm test`) always go to the classifier in auto
   mode, where Claude Code approves some of them itself. Read-only uses of

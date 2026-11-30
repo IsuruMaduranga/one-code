@@ -33,6 +33,19 @@ describe("parseNotebook", () => {
 		expect(failureOf(() => parseNotebook('{"foo":1}'))).toEqual({ kind: "notANotebook" });
 		expect(failureOf(() => parseNotebook("not json")).kind).toBe("invalidJson");
 	});
+
+	it("preserves numeric data in metadata and existing outputs when editing another cell", () => {
+		const values = "[9007199254740993,1.00000000000000001,1e400,1e-400,-0]";
+		const notebook = parseNotebook(`{
+			"nbformat": 4e0, "nbformat_minor": 5.0, "metadata": {"values": ${values}},
+			"cells": [{"cell_type": "code", "id": "results", "source": [], "metadata": {}, "execution_count": 1,
+				"outputs": [{"output_type": "display_data", "metadata": {}, "data": {"application/json": ${values}}}]}]
+		}`);
+		const { notebook: updated } = applyEdit(notebook, { editMode: "append", cellType: "markdown", newSource: "Notes" }, ids);
+		expect(JSON.stringify(updated.metadata)).toContain(values);
+		expect(JSON.stringify(updated.cells[0].outputs)).toContain(values);
+		expect(updated.cells[1].id).toBe("new1");
+	});
 });
 
 describe("toSourceLines", () => {
