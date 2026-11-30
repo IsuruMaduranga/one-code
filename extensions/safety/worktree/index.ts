@@ -95,11 +95,20 @@ async function git(args: string[], cwd: string): Promise<string> {
 }
 
 async function listWorktreePaths(cwd: string): Promise<string[]> {
-	const out = await git(["worktree", "list", "--porcelain"], cwd);
+	const args = ["worktree", "list", "--porcelain"];
+	const out = await git([...args, "-z"], cwd).catch((error) => {
+		if (error.code !== 129) throw error;
+		return git(args, cwd); // Git before 2.36 supports only the line-based listing.
+	});
 	return out
-		.split("\n")
-		.filter((line) => line.startsWith("worktree "))
-		.map((line) => line.slice("worktree ".length));
+		.split(out.includes("\0") ? "\0" : "\n")
+		.filter((field) => field.startsWith("worktree "))
+		.map((field) => field.slice("worktree ".length));
+}
+
+async function commonGitDir(cwd: string): Promise<string> {
+	const dir = resolve(cwd, await git(["rev-parse", "--git-common-dir"], cwd));
+	return tryRealpath(dir) ?? dir;
 }
 
 /** The `one-code:state` key of the worktree paths the branch was already told are gone. */
@@ -396,9 +405,18 @@ function worktreeExtension(pi: ExtensionAPI) {
 				}
 			}
 
-			const gitCwd = current.physicalCwd ?? current.originalCwd;
+			let gitCwd: string;
 			try {
-				await git(["worktree", "remove", ...(params.discard_changes ? ["--force"] : []), current.path], gitCwd);
+				// Both mutations use the same repository even if the entry subdirectory is gone.
+				const checkout = findProjectRoot(current.sharedRoot) ?? current.physicalCwd ?? current.originalCwd;
+				gitCwd = await commonGitDir(checkout);
+				const known = await listWorktreePaths(checkout);
+				const target = canonicalPath(current.path);
+				const registered = known.some((path) => canonicalPath(path) === target);
+				if (!registered || (existsSync(current.path) && comparablePath(await commonGitDir(current.path)) !== comparablePath(gitCwd))) {
+					throw new Error(worktreeResultText.enter.failed({ kind: "notListed", path: current.path, known }));
+				}
+				await git(["--git-dir=.", "worktree", "remove", ...(params.discard_changes ? ["--force"] : []), current.path], gitCwd);
 			} catch (error) {
 				return {
 					content: [{ type: "text", text: worktreeResultText.exit.removeFailed((error as Error).message) }],
@@ -411,7 +429,7 @@ function worktreeExtension(pi: ExtensionAPI) {
 				try {
 					// The commit check above (or discard consent) already cleared the branch;
 					// -d would also refuse a tip the original checkout's current HEAD lacks.
-					await git(["branch", "-D", current.branch], gitCwd);
+					await git(["--git-dir=.", "branch", "-D", current.branch], gitCwd);
 				} catch (error) {
 					return {
 						content: [{ type: "text", text: worktreeResultText.exit.branchDeleteFailed({ session: current, branch: current.branch, osMessage: (error as Error).message }) }],

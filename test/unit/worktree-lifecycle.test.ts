@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WORKTREE_CHANNEL, type WorktreeLocation } from "../../extensions/lib/agents/worktree-channel.ts";
 import { resetProcessStateForTest } from "../../extensions/lib/profile/process-state.ts";
 import { projectConfigDir } from "../../extensions/lib/profile/sources.ts";
@@ -22,7 +22,11 @@ let location: WorktreeLocation | null;
 let session: { path: string } | null | undefined;
 const ctx = () => createFakeCtx({ cwd: repo });
 const enter = (params: Record<string, unknown>, context = ctx()) => fake.tools.get("enter_worktree")!.execute("enter", params, undefined, undefined, context) as Promise<Result>;
-const exit = (params: Record<string, unknown>) => fake.tools.get("exit_worktree")!.execute("exit", params, undefined, undefined, ctx()) as Promise<Result>;
+const exit = (params: Record<string, unknown>, context = ctx()) => fake.tools.get("exit_worktree")!.execute("exit", params, undefined, undefined, context) as Promise<Result>;
+const resumeWorktree = (cwd: string, worktreeState: object) => {
+	const branch = [{ type: "message", message: { role: "toolResult", toolName: "enter_worktree", details: { worktreeState } } }];
+	return fake.fire("session_start", { reason: "resume" }, createFakeCtx({ cwd, sessionManager: { getBranch: () => branch } }));
+};
 const start = async () => {
 	const result = await enter({ name: "feature" });
 	expect(result.isError).toBeUndefined();
@@ -106,6 +110,84 @@ describe("worktree lifecycle safety", () => {
 		const result = await exit({ action: "remove" });
 		expect(result.isError).toBeUndefined();
 		expect(existsSync(path)).toBe(false);
+	});
+
+	it.each([["renamed", "main"], ["removed", "linked"]])("removes the worktree and its branch after the entry directory is %s in a %s checkout", async (change, checkout) => {
+		const origin = checkout === "main" ? repo : join(root, "linked");
+		if (checkout === "linked") git(repo, "worktree", "add", "-qb", "linked", origin);
+		const entry = join(origin, "nested");
+		mkdirSync(entry);
+		const context = createFakeCtx({ cwd: entry });
+		expect((await enter({ name: "feature" }, context)).isError).toBeUndefined();
+		const path = location!.path;
+		if (change === "renamed") renameSync(entry, join(origin, "moved"));
+		else rmSync(entry, { recursive: true });
+
+		const result = await exit({ action: "remove" }, context);
+		expect(result.isError, result.content[0].text).toBeUndefined();
+		expect(existsSync(path)).toBe(false);
+		expect(git(repo, "branch", "--list", "feature")).toBe("");
+		expect(location).toBeNull();
+	});
+
+	it("keeps the active worktree when the saved cleanup repository does not own it", async () => {
+		const entered = await enter({ name: "feature" });
+		const path = location!.path;
+		const other = join(root, "other");
+		mkdirSync(other);
+		initTestRepo(other);
+		const worktreeState = { ...(entered.details.worktreeState as object), sharedRoot: other };
+		await resumeWorktree(repo, worktreeState);
+
+		const result = await exit({ action: "remove", discard_changes: true });
+		expect(result.isError).toBe(true);
+		expect(location?.path).toBe(path);
+		expect(existsSync(path)).toBe(true);
+		expect(git(repo, "branch", "--list", "feature")).toContain("feature");
+	});
+
+	it("removes a worktree backed by a bare repository with explicit access required", async () => {
+		const bare = join(root, "source.git");
+		const checkout = join(root, "checkout");
+		git(root, "clone", "--bare", "-q", repo, bare);
+		git(bare, "--git-dir=.", "worktree", "add", "-qb", "checkout", checkout);
+		const config = join(root, "global.gitconfig");
+		writeFileSync(config, "[safe]\n\tbareRepository = explicit\n");
+		vi.stubEnv("GIT_CONFIG_GLOBAL", config);
+		try {
+			const context = createFakeCtx({ cwd: checkout });
+			expect((await enter({ name: "feature" }, context)).isError).toBeUndefined();
+			const path = location!.path;
+			const result = await exit({ action: "remove" }, context);
+			expect(result.isError, result.content[0].text).toBeUndefined();
+			expect(existsSync(path)).toBe(false);
+			expect(git(checkout, "branch", "--list", "feature")).toBe("");
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
+
+	it("removes a restored worktree when an older record has only the renamed entry directory", async () => {
+		const entry = join(repo, "nested");
+		mkdirSync(entry);
+		const context = createFakeCtx({ cwd: entry });
+		const entered = await enter({ name: "feature" }, context);
+		const { physicalCwd: _physical, sharedRoot: _shared, ...legacy } = entered.details.worktreeState as Record<string, unknown>;
+		await resumeWorktree(entry, legacy);
+		renameSync(entry, join(repo, "moved"));
+		const result = await exit({ action: "remove" }, context);
+		expect(result.isError, result.content[0].text).toBeUndefined();
+		expect(git(repo, "branch", "--list", "feature")).toBe("");
+	});
+
+	it("can clear a missing registered worktree with explicit discard", async () => {
+		const path = await start();
+		rmSync(path, { recursive: true });
+		const result = await exit({ action: "remove", discard_changes: true });
+		expect(result.isError, result.content[0].text).toBeUndefined();
+		expect(git(repo, "worktree", "list", "--porcelain")).not.toContain(path);
+		expect(git(repo, "branch", "--list", "feature")).toBe("");
+		expect(location).toBeNull();
 	});
 
 	it("deletes the cleared branch even when the original checkout moved to a branch without its base", async () => {
