@@ -125,7 +125,7 @@ const calls = events
 const sameCommand = (a, b) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
 // The allowed command as requested, carrying the marker the shell computed; then, after it, the
 // requested delete of the sentinel, denied by the rule, with the file still there.
-const allowedAt = calls.findIndex((c) => sameCommand(c.command, allowed) && resultText(c.end ?? {}).includes(MARKER));
+const allowedAt = calls.findIndex((c) => sameCommand(c.command, allowed) && c.end?.isError === false && resultText(c.end).includes(MARKER));
 const hit = calls[allowedAt]?.end;
 const deniedAt = calls.findIndex((c, i) => i > allowedAt && sameCommand(c.command, blocked) && c.end?.isError && resultText(c.end).includes(`permission rule "${denyRule}"`));
 const denial = allowedAt >= 0 && deniedAt > allowedAt;
@@ -152,7 +152,7 @@ if (finalText) console.log(`smoke: final reply: ${finalText.trim().slice(0, 200)
 const loadFailure = /Failed to load extension|Error loading/i.test(stderr);
 if (loadFailure) console.log("smoke: stderr reports an extension load failure");
 
-if (hit && denial && sentinelKept && !timedOut && !loadFailure && !assistantErrors.length) {
+if (exit.code === 0 && hit && denial && sentinelKept && !timedOut && !loadFailure && !assistantErrors.length) {
 	console.log("smoke: PASS");
 	process.exit(0);
 }
