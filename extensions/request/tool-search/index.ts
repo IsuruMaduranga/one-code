@@ -453,14 +453,17 @@ function toolSearchExtension(pi: ExtensionAPI) {
 		currentModel = event.model;
 		reconcileNow();
 	});
-	// Every turn's tools are fixed right after this (pi's prepareRequest): the
-	// tools the request announces callable must be active by then. The listing
-	// follows the turn's model: unchanged text while it stays in one family, and
-	// inside an epoch message 1 is the record either way.
-	pi.on("turn_start", (_event, ctx) => {
+	const prepareTools = (model: typeof currentModel) => {
 		freshLoads.clear();
-		if (ctx?.model) currentModel = ctx.model;
+		if (model) currentModel = model;
 		reconcileNow();
+	};
+	// A registration after session_start can reactivate explicitly selected tools.
+	// Pi records the opening declarations before turn_start, then snapshots the
+	// executable tools at prepareRequest. Both must see the reconciled loadout.
+	pi.on("before_agent_start", (_event, ctx) => prepareTools(ctx.model));
+	pi.on("turn_start", (_event, ctx) => {
+		prepareTools(ctx?.model);
 		publishListing();
 	});
 
