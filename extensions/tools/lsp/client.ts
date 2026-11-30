@@ -206,7 +206,7 @@ export class LspClient {
 				capabilities: {
 					textDocument: {
 						synchronization: { dynamicRegistration: false, didSave: false },
-						publishDiagnostics: { relatedInformation: false },
+						publishDiagnostics: { relatedInformation: false, versionSupport: true },
 					},
 					// Static support only: a server that sees dynamic registration
 					// may hand its file watching to the client, and this client
@@ -223,8 +223,11 @@ export class LspClient {
 
 	private handle(message: JsonRpcMessage): void {
 		if (message.method === "textDocument/publishDiagnostics") {
-			const params = message.params as { uri: string; diagnostics: LspDiagnostic[] };
+			const params = message.params as { uri: string; version?: number; diagnostics: LspDiagnostic[] };
 			this.publishes++;
+			const document = this.open.get(params.uri);
+			// A reply for text we already replaced cannot satisfy a fresh read.
+			if (document && typeof params.version === "number" && params.version < document.version) return;
 			this.diagnostics.set(params.uri, { items: params.diagnostics ?? [], awaitingPublish: false });
 			const waiting = this.waiters.get(params.uri);
 			if (waiting) {

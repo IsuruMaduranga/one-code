@@ -10,6 +10,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LspClient, pathToUri } from "../../extensions/tools/lsp/client.ts";
+import type { LspDiagnostic } from "../../extensions/tools/lsp/format.ts";
+import { diag } from "./helpers/lsp-diagnostics.ts";
 import { RECORDING_SERVER } from "./helpers/recording-lsp-server.ts";
 
 interface Recorded {
@@ -21,6 +23,8 @@ describe("files changed on disk", () => {
 	let dir: string;
 	let client: LspClient;
 	const received = async () => (await client.request("test/received", null)) as Recorded;
+	const publish = (uri: string, diagnostics: LspDiagnostic[], version?: number) =>
+		client.request("test/publishDiagnostics", { uri, diagnostics, version });
 
 	beforeEach(async () => {
 		dir = mkdtempSync(join(tmpdir(), "lsp-disk-"));
@@ -91,6 +95,25 @@ describe("files changed on disk", () => {
 	});
 
 	const messages = (list: Array<{ message: string }>) => list.map((diagnostic) => diagnostic.message);
+
+	it.each([2, 3, undefined])("ignores an older publication while waiting for a refreshed file (reply version %s)", async (version) => {
+		const file = join(dir, "refreshed.src");
+		const uri = pathToUri(file);
+		write(file, "first revision");
+		await client.getDiagnostics(file, "src");
+		await client.request("test/holdDiagnostics", null);
+
+		write(file, "second revision", 5);
+		expect(client.refreshOpenFiles()).toEqual([uri]);
+		const read = client.getDiagnostics(file, "src");
+		await publish(uri, [diag("delayed first revision")], 1);
+		const visibleAfterOldReply = client.allDiagnostics().has(uri);
+		const fresh = [diag("second revision")];
+		await publish(uri, fresh, version);
+
+		expect(await read).toEqual(fresh);
+		expect(visibleAfterOldReply).toBe(false);
+	});
 
 	it("withholds the previous publication after a refresh and keeps it for an explicit timeout", async () => {
 		const file = join(dir, "refreshed.src");
