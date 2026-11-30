@@ -29,6 +29,7 @@ describe("fallbackNotice", () => {
 
 	it("stays quiet about the model's own variance", () => {
 		expect(fallbackNotice({ kind: "length" }, model)).toBeUndefined();
+		expect(fallbackNotice({ kind: "toolUse" }, model)).toBeUndefined();
 		expect(fallbackNotice({ kind: "noSummary" }, model)).toBeUndefined();
 	});
 });
@@ -40,6 +41,7 @@ describe("fallbackReason", () => {
 		expect(fallbackReason({ kind: "timeout", seconds: 120 })).toBe("no reply within 120 seconds");
 		expect(fallbackReason(thrownFallback("odd"))).toBe("error: odd");
 		expect(fallbackReason({ kind: "length" })).toBe("the summary ran past its output cap");
+		expect(fallbackReason({ kind: "toolUse" })).toBe("the summarizer requested a tool");
 		expect(fallbackReason({ kind: "noSummary" })).toBe("the reply held no <summary> block");
 	});
 });

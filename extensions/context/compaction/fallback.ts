@@ -19,6 +19,8 @@ export type CompactionFallback =
 	| { kind: "error"; detail: string }
 	/** The summary ran past its output cap. */
 	| { kind: "length" }
+	/** The summarizer requested a tool and has not finished its answer. */
+	| { kind: "toolUse" }
 	/** The reply held no `<summary>` block. */
 	| { kind: "noSummary" };
 
@@ -47,6 +49,8 @@ export function fallbackReason(fallback: CompactionFallback): string {
 			return `error: ${fallback.detail}`;
 		case "length":
 			return "the summary ran past its output cap";
+		case "toolUse":
+			return "the summarizer requested a tool";
 		case "noSummary":
 			return "the reply held no <summary> block";
 	}
@@ -68,6 +72,7 @@ export function fallbackNotice(fallback: CompactionFallback, model: string): str
 		case "timeout":
 			return `Compaction on ${model} got no reply within ${fallback.seconds} seconds. ${after}`;
 		case "length":
+		case "toolUse":
 		case "noSummary":
 			return undefined;
 	}

@@ -111,6 +111,24 @@ describe("compaction summarizer failures", () => {
 		expect(complete).toHaveBeenCalledTimes(2);
 	});
 
+	it.each(["toolUse", "stop"])("retries a tagged summary accompanied by a tool call with stop reason %s", async (stopReason) => {
+		const { fake, ctx, event } = setup();
+		const partial = response(stopReason, "<summary>Only the first task survived.</summary>");
+		const unfinished = { ...partial, content: [...partial.content, { type: "toolCall", id: "pending", name: "read", arguments: { path: "notes" } }] };
+		complete.mockResolvedValueOnce(unfinished as never);
+		const result = await fake.fireOne<{ compaction: { summary: string } }>("session_before_compact", event, ctx);
+		expect(complete).toHaveBeenCalledTimes(2);
+		expect(result?.compaction.summary).toContain("Preserved context.");
+		expect(result?.compaction.summary).not.toContain("Only the first task");
+	});
+
+	it("leaves compaction to pi when the retry also requests a tool", async () => {
+		const { fake, ctx, event } = setup();
+		complete.mockResolvedValue(response("toolUse", "<summary>Still gathering information.</summary>") as never);
+		expect(await fake.fireOne("session_before_compact", event, ctx)).toBeUndefined();
+		expect(complete).toHaveBeenCalledTimes(2);
+	});
+
 	it("keeps a successful summary and manual instructions", async () => {
 		const { fake, ctx, event } = setup();
 		const result = await fake.fireOne<{ compaction: { summary: string } }>("session_before_compact", { ...event, customInstructions: "Keep the test failures" }, ctx);
