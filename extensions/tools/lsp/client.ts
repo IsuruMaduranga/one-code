@@ -399,8 +399,12 @@ export class LspClient {
 		}
 		if (moved.length === 0) return [];
 		const updated = this.applyDiskChanges(moved);
-		// Even with unchanged text, the requested file's diagnostics can depend on a refreshed peer.
-		if (skipUri !== undefined && updated.length > 0) this.markDiagnosticsPending(skipUri);
+		if (updated.length > 0) {
+			// Any open file can depend on a refreshed peer.
+			for (const uri of this.open.keys()) this.markDiagnosticsPending(uri);
+			// The server may also have published for the requested file before its first didOpen.
+			if (skipUri !== undefined) this.markDiagnosticsPending(skipUri);
+		}
 		return updated;
 	}
 

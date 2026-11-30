@@ -145,6 +145,46 @@ describe("files changed on disk", () => {
 		expect(client.allDiagnostics().get(uri)).toEqual(fresh);
 	});
 
+	it("waits for both open importers after the first check refreshes their dependency", async () => {
+		const dependency = join(dir, "dep.ts");
+		const first = join(dir, "first.ts");
+		const second = join(dir, "second.ts");
+		await client.request("test/holdDiagnostics", null);
+		write(dependency, "export const value = 1;");
+		const dependencyUri = client.syncFile(dependency, "typescript");
+		for (const file of [first, second]) {
+			write(file, 'import { value } from "./dep";');
+			await publish(client.syncFile(file, "typescript"), [], 1);
+		}
+
+		write(dependency, "export const renamed = 1;", 5);
+		expect(client.refreshOpenFiles(first)).toEqual([dependencyUri]);
+		const firstRead = client.getDiagnostics(first, "typescript");
+		expect(client.refreshOpenFiles(second)).toEqual([]);
+		const secondRead = client.getDiagnostics(second, "typescript");
+
+		const missingExport = [diag("Module has no exported member 'value'.")];
+		for (const file of [first, second]) await publish(pathToUri(file), missingExport, 1);
+		expect(await Promise.all([firstRead, secondRead])).toEqual([missingExport, missingExport]);
+		// With no further change, the second importer can use this publication again.
+		expect(await client.getDiagnostics(second, "typescript")).toEqual(missingExport);
+	});
+
+	it("withholds workspace diagnostics for a requested importer that has not opened yet", async () => {
+		const dependency = join(dir, "dep.ts");
+		const importer = join(dir, "importer.ts");
+		write(dependency, "export const value = 1;");
+		const dependencyUri = client.syncFile(dependency, "typescript");
+		write(importer, 'import { value } from "./dep";');
+		const importerUri = pathToUri(importer);
+		await publish(importerUri, []);
+		expect(client.allDiagnostics().has(importerUri)).toBe(true);
+
+		write(dependency, "export const renamed = 1;", 5);
+		expect(client.refreshOpenFiles(importer)).toEqual([dependencyUri]);
+		expect(client.allDiagnostics().has(importerUri)).toBe(false);
+	});
+
 	it("rejects a diagnostic read after an unreported deletion and closes the open copy", async () => {
 		const file = join(dir, "dead.src");
 		write(file, "old error");
