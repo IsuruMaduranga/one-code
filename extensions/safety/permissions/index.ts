@@ -1301,6 +1301,9 @@ function permissionsExtension(pi: ExtensionAPI) {
 	const gatePrompt = <T>(ctx: ExtensionContext, attention: string | undefined, signal: AbortSignal | undefined, open: () => Promise<T>): Promise<T | undefined> =>
 		serializePrompt(() => bindGatePrompt(pi.events, ctx)(attention, signal, open), signal);
 
+	const denialFeedback = (ctx: ExtensionContext, choice: string | undefined, signal: AbortSignal | undefined) =>
+		choice === undefined ? undefined : gatePrompt(ctx, undefined, signal, () => ctx.ui.input("What should the agent do instead?", "Optional — press Esc to skip", { signal }));
+
 	// A prompt another extension raises (the sandbox's host question) takes its turn in the same queue.
 	pi.events.on(GATE_PROMPT_REQUEST_CHANNEL, (data) => {
 		const request = data as GatePromptRequest;
@@ -1333,9 +1336,7 @@ function permissionsExtension(pi: ExtensionAPI) {
 		logDecision(ctx, { tool: toolName, subject, outcome: allowed ? "allow" : "block", source: "user", transcriptTooLong: true, reason });
 		if (allowed) return undefined;
 		if (!signal?.aborted && choice === NO) {
-			const feedback = await gatePrompt(ctx, undefined, signal, () =>
-				ctx.ui.input("What should the agent do instead?", "Optional — press Esc to skip", { signal }),
-			);
+			const feedback = await denialFeedback(ctx, choice, signal);
 			return { block: true, reason: userDenialText(feedback) };
 		}
 		return { block: true, reason: refusalText({ kind: "manualApprovalWithheld" }) };
@@ -1730,10 +1731,7 @@ function permissionsExtension(pi: ExtensionAPI) {
 		// The "tell the agent what to do differently" option has to actually carry
 		// the user's words, or the model is left guessing why it was stopped. Esc
 		// on the prompt (no choice) rejects without asking.
-		const feedback =
-			choice === undefined
-				? undefined
-				: await gatePrompt(ctx, undefined, ctx.signal, () => ctx.ui.input("What should the agent do instead?", "Optional — press Esc to skip", { signal: ctx.signal }));
+		const feedback = await denialFeedback(ctx, choice, ctx.signal);
 		// Claude Code's cancelAndAbort: a rejection without the user's words stops
 		// the turn and waits for them; with words, the model acts on them. pi reads
 		// an abort before the block (the result would say "Operation aborted"), so
@@ -1934,7 +1932,7 @@ function permissionsExtension(pi: ExtensionAPI) {
 			sessionAllows.push(grant.rule);
 			return undefined;
 		}
-		const feedback = await gatePrompt(ctx, undefined, call.signal, () => ctx.ui.input("What should the agent do instead?", "Optional — press Esc to skip", { signal: call.signal }));
+		const feedback = await denialFeedback(ctx, choice, call.signal);
 		return {
 			block: true,
 			reason: userDenialText(feedback),

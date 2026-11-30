@@ -3,6 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { classify } from "../../extensions/safety/permissions/auto-mode/classifier.ts";
+import { userDenialText } from "../../extensions/lib/consent/user-denial.ts";
 import { MODE_CHANNEL } from "../../extensions/lib/rules/plan-mode-channels.ts";
 import { productSettingsPath } from "../../extensions/lib/profile/product-settings.ts";
 import permissionsExtension from "../../extensions/safety/permissions/index.ts";
@@ -65,6 +66,20 @@ describe("subagent permission bridge lifecycle", () => {
 	});
 
 	const writeCall = () => ({ toolName: "write", input: { path: "output.txt", content: "child" }, cwd });
+
+	it.each(["dismiss", "give feedback"])("respects the user's choice to %s a child permission request", async (action) => {
+		const select = vi.fn(async (_title: string, choices: string[]) => action === "dismiss" ? undefined : choices.at(-1));
+		const input = vi.fn(async () => "Leave the file alone.");
+		ctx = createFakeCtx({ ...ctx, mode: "rpc", hasUI: true, ui: { select, input } });
+		await fake.fire("session_start", { reason: "reload" }, ctx);
+		fake.events.emit(MODE_CHANNEL, { mode: "default" });
+
+		const blocked = await bridge(writeCall());
+		expect(select).toHaveBeenCalledOnce();
+		expect(input).toHaveBeenCalledTimes(action === "dismiss" ? 0 : 1);
+		expect(blocked).toEqual({ block: true, reason: userDenialText(action === "dismiss" ? undefined : "Leave the file alone.") });
+		expect(ctx.abort).not.toHaveBeenCalled();
+	});
 
 	it("applies Agent(type) deny rules to both main and bridged delegations before classification", async () => {
 		// The product's own settings file, which every profile reads.
