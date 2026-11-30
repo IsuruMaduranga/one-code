@@ -255,14 +255,18 @@ export function extendPayload(capture: RequestCapture, tail: Record<string, unkn
 	const base = capture.payload[key] as unknown[];
 	// The tail's own markers are dropped: the capture's mark the entry the session wrote.
 	const extra = stripMarkers(Array.isArray(tail[key]) ? (tail[key] as unknown[]) : [], capture.api === "bedrock-converse-stream");
-	// On Responses the reply's historical effort replaces the capture's trailing effort item.
-	const replacesEffort = key === "input" && isTrailer(extra[0], capture.api) && isTrailer(base.at(-1), capture.api);
-	const list =
-		capture.api === "anthropic-messages"
-			? settleSystemMessages(appendAnthropic(base, extra), capture.api, base.length)
-			: capture.api === "bedrock-converse-stream" || capture.api.startsWith("google-")
-				? joinTurns(base, extra, capture.api.startsWith("google-") ? "parts" : "content")
-				: (replacesEffort ? base.slice(0, appendPoint(base, capture.api)) : base).concat(extra);
+	let list: readonly unknown[];
+	if (capture.api === "anthropic-messages") {
+		list = settleSystemMessages(appendAnthropic(base, extra), capture.api, base.length);
+	} else if (capture.api === "bedrock-converse-stream" || capture.api.startsWith("google-")) {
+		list = joinTurns(base, extra, capture.api.startsWith("google-") ? "parts" : "content");
+	} else {
+		// On Responses the reply's historical effort replaces the capture's trailing effort item.
+		const replacesEffort = key === "input" && isTrailer(extra[0], capture.api) && isTrailer(base.at(-1), capture.api);
+		const joined = (replacesEffort ? base.slice(0, appendPoint(base, capture.api)) : base).concat(extra);
+		if (capture.api === "openai-completions") moveReplyMarker(joined, base.length - 1, base.length, capture.api);
+		list = joined;
+	}
 	let out: Record<string, unknown> = { ...capture.payload, [key]: list };
 	// Google's config carries the request's live abort signal: the side call's own, never the session's.
 	if (capture.api.startsWith("google-") && isPlainObject(out.config)) {
@@ -565,17 +569,37 @@ function appendAnthropic(base: unknown[], extra: unknown[]): unknown[] {
 	// the capture's trailing one, which still supplies the effort if pi omitted it.
 	const keep = replyIndex > 0 ? end : base.length;
 	const list = base.slice(0, keep).concat(extra);
-	const last = base[end - 1] as WireMessage | undefined;
-	if (!last) return list;
+	moveReplyMarker(list, end - 1, keep + replyIndex, "anthropic-messages");
+	return list;
+}
+
+/** Move the conversation breakpoint onto the appended reply, copying only those messages. */
+function moveReplyMarker(list: unknown[], previousIndex: number, replyIndex: number, api: "anthropic-messages" | "openai-completions"): void {
+	const reply = list[replyIndex] as WireMessage | undefined;
+	if (reply?.role !== "assistant") return;
+	const chat = api === "openai-completions";
+	if (chat) {
+		if (reply.content === "") return;
+		// Pi marks the newest conversation text, which can precede an image-only turn.
+		// An unmarked model stops at that same message without scanning its history.
+		for (; previousIndex >= 0; previousIndex--) {
+			const message = list[previousIndex] as WireMessage | undefined;
+			if (message?.role !== "user" && message?.role !== "assistant" && message?.role !== "tool") continue;
+			const content = message.content;
+			if (typeof content === "string" ? content.length > 0 : Array.isArray(content) && content.some((part) => part?.type === "text")) break;
+		}
+	}
+	const last = list[previousIndex] as WireMessage | undefined;
+	if (!last) return;
 	const blocks = blocksOf(last.content);
-	const marker = blocks.findLast((block) => block.cache_control !== undefined)?.cache_control;
+	const source = blocks.findLastIndex((block) => block.cache_control !== undefined);
+	if (source === -1) return;
 	const replyBlocks = blocksOf(reply.content);
 	const anchor = replyBlocks.findLastIndex((block) => block.type === "text");
-	if (marker !== undefined && anchor !== -1) {
-		list[end - 1] = { ...last, content: blocks.map(({ cache_control: _, ...rest }) => rest) };
-		list[keep + replyIndex] = { ...reply, content: replyBlocks.with(anchor, { ...replyBlocks[anchor], cache_control: marker }) };
-	}
-	return list;
+	if (anchor === -1) return;
+	const { cache_control: marker, ...unmarked } = blocks[source];
+	list[previousIndex] = { ...last, content: chat ? blocks.with(source, unmarked) : blocks.map(({ cache_control: _, ...rest }) => rest) };
+	list[replyIndex] = { ...reply, content: replyBlocks.with(anchor, { ...replyBlocks[anchor], cache_control: marker }) };
 }
 
 /** Whether the list, past its trailing directives, ends in a system message with content. */

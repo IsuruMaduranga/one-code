@@ -10,10 +10,14 @@ import type { Model } from "@earendil-works/pi-ai";
 import { stream as bedrockStream } from "@earendil-works/pi-ai/api/bedrock-converse-stream";
 import { stream as completionsStream } from "@earendil-works/pi-ai/api/openai-completions";
 import { stream as responsesStream } from "@earendil-works/pi-ai/api/openai-responses";
+import { getBuiltinModel } from "@earendil-works/pi-ai/providers/all";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import { cacheClassifierHistory, classifierCarriesBreakpoints, classifierDropsBreakpoints, dropClassifierBreakpoints } from "../../extensions/safety/permissions/auto-mode/cache.ts";
 import { withOpenRouterCacheMarks } from "../../extensions/lib/request/openrouter-cache-marks.ts";
+import { recordedRequest, spliceRequest } from "../../extensions/lib/request/ledger/wire.ts";
+import { captureRequest, extendPayload } from "../../extensions/lib/side-calls/request-replay.ts";
 import { cacheSideCallConversation } from "../../extensions/lib/side-calls/side-call-cache.ts";
+import { TINY_PNG } from "./helpers/tiny-images.ts";
 
 const base = { reasoning: false, input: ["text"], contextWindow: 200_000, maxTokens: 4000, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } };
 const openrouterClaude = { ...base, id: "anthropic/claude-sonnet-5", name: "Claude via OpenRouter", api: "openai-completions", provider: "openrouter", baseUrl: "https://openrouter.ai/api/v1" } as Model<"openai-completions">;
@@ -130,6 +134,60 @@ describe("classifier history breakpoints", () => {
 const user = (content: string, timestamp: number) => ({ role: "user" as const, content, timestamp });
 const assistant = (content: unknown[], timestamp: number, stopReason = "stop") => ({
 	role: "assistant" as const, content, api: "openai-completions", provider: "openrouter", model: openrouterClaude.id, usage: {}, stopReason, timestamp,
+});
+
+describe("a side call replaying OpenRouter Chat Completions", () => {
+	const original = user("Initial question", 1);
+	const reply = assistant([{ type: "text", text: "Reusable reply" }], 2);
+	const side = user("Side question", 3);
+	const render = (model: Model<"openai-completions">, messages: unknown[]) => payloadOf(model, "", messages, () => {});
+
+	it.each([openrouterClaude, withOpenRouterCacheMarks(openrouterOther)])("moves the captured marker onto the reply for $id", async (model) => {
+		const initial = await render(model, [original]);
+		const captured = captureRequest(model, initial)!;
+		const tail = await render(model, [reply, side]);
+		const replay = extendPayload(captured, tail).messages as Wire[];
+		const main = spliceRequest(recordedRequest(initial, { api: model.api, provider: model.provider, model: model.id, auth: "key" }),
+			await render(model, [reply, user("Next main question", 4)]), model.api).messages as Wire[];
+
+		expect(replay.slice(0, 1)).toEqual(main.slice(0, 1));
+		expect(replay[1]).toEqual({ ...main[1], content: [{ type: "text", text: main[1].content, cache_control: initial.messages[0].content[0].cache_control }] });
+		expect(markers(replay[2])).toBe(0);
+		expect(markers(initial)).toBe(1);
+	});
+
+	it("keeps a marked conversation without a reply and leaves an unmarked model's reply as a string", async () => {
+		const initial = await render(openrouterClaude, [original]);
+		const noReply = extendPayload(captureRequest(openrouterClaude, initial)!, await render(openrouterClaude, [side])).messages as Wire[];
+		expect(noReply[0]).toEqual(initial.messages[0]);
+		expect(markers(noReply[1])).toBe(0);
+		const plain = await render(openrouterOther, [original]);
+		const tail = await render(openrouterOther, [reply, side]);
+		expect(extendPayload(captureRequest(openrouterOther, plain)!, tail).messages).toEqual([...plain.messages, ...tail.messages]);
+	});
+
+	it("moves the conversation marker past an image-only user message, leaving the system marker in place", async () => {
+		const qwen = withOpenRouterCacheMarks(getBuiltinModel("openrouter", "qwen/qwen3-vl-8b-instruct")!);
+		const image = { role: "user", content: [{ type: "image", mimeType: "image/png", data: TINY_PNG }], timestamp: 3 };
+		const history = [original, assistant([{ type: "text", text: "Show me the image." }], 2), image];
+		const initial = await payloadOf(qwen, "Instructions", history, () => {});
+		const before = structuredClone(initial);
+		const tail = await payloadOf(qwen, "", [reply, side], () => {});
+		const replay = extendPayload(captureRequest(qwen, initial)!, tail).messages as Wire[];
+		const [system, firstUser, previousReply, imageMessage] = before.messages;
+		const { cache_control: marker, ...originalText } = previousReply.content[0];
+		expect(marker).toEqual({ type: "ephemeral", ttl: "1h" });
+		expect(markers(system)).toBe(1);
+		expect(replay.slice(0, 4)).toEqual([system, firstUser, { ...previousReply, content: [originalText] }, imageMessage]);
+		expect(replay[4].content).toEqual([{ type: "text", text: "Reusable reply", cache_control: marker }]);
+		expect(markers(replay[5])).toBe(0);
+		expect(initial).toEqual(before);
+
+		const firstImage = await payloadOf(qwen, "Instructions", [image], () => {});
+		const onlySystemMark = extendPayload(captureRequest(qwen, firstImage)!, tail).messages as Wire[];
+		expect(onlySystemMark.slice(0, 2)).toEqual(firstImage.messages);
+		expect(markers(onlySystemMark.slice(2))).toBe(0);
+	});
 });
 
 describe("standalone side-call breakpoints on OpenRouter's Anthropic format", () => {
