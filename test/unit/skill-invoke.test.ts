@@ -122,6 +122,27 @@ describe("substituteSkillArguments (Claude Code's rule)", () => {
 		expect(substituteSkillArguments("first $0, second $ARGUMENTS[1]", "a b")).toBe("first a, second b");
 	});
 
+	it("groups quoted slots, including empty strings, and keeps the raw arguments", () => {
+		const args = `  "Release notes.md"  'in progress'\t""  `;
+		expect(substituteSkillArguments("[$0]|[$ARGUMENTS[1]]|[$2]|[$ARGUMENTS]", args)).toBe(`[Release notes.md]|[in progress]|[]|[${args}]`);
+	});
+
+	it("joins adjacent pieces and preserves backslashes inside quoted groups", () => {
+		const args = String.raw`pre"two words"post example\ file "say \"yes\"" 'C:\one two'`;
+		expect(substituteSkillArguments("[$0]|[$1]|[$2]|[$3]", args)).toBe(String.raw`[pretwo wordspost]|[example file]|[say \"yes\"]|[C:\one two]`);
+	});
+
+	it("reads unquoted escapes and discards a trailing backslash when it has parsed a word", () => {
+		const args = "C:\\Work\\Build tail\\";
+		expect(substituteSkillArguments("[$0]|[$1]|[$ARGUMENTS]", args)).toBe(`[C:WorkBuild]|[tail]|[${args}]`);
+		expect(substituteSkillArguments("[$0]|[$1]", "x \\")).toBe("[x]|[$1]");
+		expect(substituteSkillArguments("[$0]", "\\")).toBe("[\\]");
+	});
+
+	it("retains an unmatched quote with the rest of its argument", () => {
+		expect(substituteSkillArguments("[$0]|[$1]|[$2]", 'before "open two words')).toBe('[before]|["open two words]|[$2]');
+	});
+
 	it("keeps a missing index and an escaped dollar literal, and never substitutes inside an argument", () => {
 		expect(substituteSkillArguments("$3 and $ARGUMENTS[4]", "a")).toBe("$3 and $ARGUMENTS[4]\n\nARGUMENTS: a");
 		expect(substituteSkillArguments("cost \\$1 for $ARGUMENTS", "x")).toBe("cost $1 for x");

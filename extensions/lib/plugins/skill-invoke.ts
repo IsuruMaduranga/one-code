@@ -70,6 +70,38 @@ export function commandDisplayLine(text: string): string | undefined {
 	return match[2] ? `${match[1]} ${match[2]}` : match[1];
 }
 
+/** A positional slot joins adjacent pieces. Quoted contents keep their backslashes. */
+function positionalSkillArguments(args: string): string[] {
+	const words: string[] = [];
+	let word: string | undefined;
+	for (let i = 0; i < args.length; i++) {
+		const char = args[i];
+		if (/\s/.test(char)) {
+			if (word !== undefined) words.push(word);
+			word = undefined;
+			continue;
+		}
+		if (char === "\\" && i + 1 === args.length) break;
+		word ??= "";
+		if (char === '"' || char === "'") {
+			let end = i + 1;
+			while (end < args.length && args[end] !== char) {
+				if (char === '"' && args[end] === "\\" && end + 1 < args.length) end++;
+				end++;
+			}
+			// Without a closing quote the opening quote stays in the value.
+			word += args.slice(end === args.length ? i : i + 1, end);
+			i = end;
+		} else if (char === "\\") {
+			word += args[++i];
+		} else {
+			word += char;
+		}
+	}
+	if (word !== undefined) words.push(word);
+	return words.length ? words : [args.trim()];
+}
+
 /**
  * Claude Code's argument substitution in a skill's text: `$ARGUMENTS`,
  * `$ARGUMENTS[n]` and `$n` (both counted from 0) take the arguments, and a
@@ -78,7 +110,7 @@ export function commandDisplayLine(text: string): string | undefined {
  */
 export function substituteSkillArguments(text: string, args: string): string {
 	if (!args.trim()) return text;
-	const parts = args.trim().split(/\s+/);
+	let parts: string[] | undefined;
 	let used = false;
 	// One pass, so an argument holding `$0` is never substituted again.
 	const out = text.replace(/\\\$(?=\d|ARGUMENTS)|\$ARGUMENTS\[(\d+)\]|\$ARGUMENTS|\$(\d+)(?!\w)/g, (match, listed?: string, positional?: string) => {
@@ -87,6 +119,7 @@ export function substituteSkillArguments(text: string, args: string): string {
 			used = true;
 			return args;
 		}
+		parts ??= positionalSkillArguments(args);
 		const part = parts[Number(listed ?? positional)];
 		if (part === undefined) return match;
 		used = true;
