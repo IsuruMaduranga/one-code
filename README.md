@@ -47,7 +47,8 @@ model. You can also supply an API key through an environment variable such as
 
 One Code reads an existing `CLAUDE.md` and `.claude/` configuration directly.
 By default, it loads project `AGENTS.md` files when it finds no project
-`CLAUDE.md` or `CLAUDE.local.md` on the path to your working directory.
+`CLAUDE.md`, `.claude/CLAUDE.md`, or `CLAUDE.local.md` on the path to your
+working directory.
 For a new project, run `/init` to draft a `CLAUDE.md`.
 
 To check your setup, run `onecode doctor` or `/doctor report` inside a session.

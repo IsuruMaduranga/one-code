@@ -11,9 +11,9 @@ sessions, and how to continue or branch a session.
 One Code gives the model the following context when a session starts.
 
 1. **Project instructions.** One Code reads your global `~/.claude/CLAUDE.md`
-   and the `CLAUDE.md` and `CLAUDE.local.md` files on the path to your
-   working directory. By default, it reads project `AGENTS.md` files when
-   that path contains no project `CLAUDE.md` or `CLAUDE.local.md`.
+   and looks for `CLAUDE.md`, `.claude/CLAUDE.md`, and `CLAUDE.local.md`
+   on the path to your working directory. By default, it reads project
+   `AGENTS.md` files if it finds none of those project files.
    See [project instruction settings](bring-your-claude-code-setup.md#project-instructions-claudemd).
 2. **The auto-memory index.** The first 200 lines or 25,000 characters of
    `MEMORY.md` from the repository's memory folder. When the index is

@@ -17,13 +17,14 @@ One Code loads `CLAUDE.md` files and includes them in the model's context
 exactly as Claude Code does: your global `~/.claude/CLAUDE.md`, then the
 `CLAUDE.md` in every directory from the filesystem root down to the working
 directory, plus any `CLAUDE.local.md` beside them for private instructions.
+Below the filesystem root, it also looks for `.claude/CLAUDE.md` in each
+directory on that path.
 `@path` imports are expanded in place.
 
-If the project has no `CLAUDE.md` or `CLAUDE.local.md` anywhere on that
-path, One Code loads its `AGENTS.md` files instead, in the same places, plus
-any `.claude/AGENTS.md`. So a repository that standardized on `AGENTS.md`
-works too. Once a `CLAUDE.md` exists, the `AGENTS.md` files are left out,
-the same rule Claude Code follows.
+If One Code finds none of those three project files anywhere on that path,
+it loads `AGENTS.md` and `.claude/AGENTS.md` files along the path instead.
+If your checkout is under your home directory, `~/.claude/CLAUDE.md`
+also counts because it's on that path.
 
 Claude Code's `instructionFiles` option changes that rule, and One Code
 honours it: `claude-md` never loads `AGENTS.md`, `claude-md-and-agents-md`
