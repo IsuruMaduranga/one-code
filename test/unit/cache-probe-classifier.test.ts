@@ -46,6 +46,12 @@ describe("cache-probe-classifier on history breakpoints", () => {
 		expect(out).toContain("FAIL  classifier call 2 read 0 cached tokens");
 	});
 
+	it("rejects a missing or invalid tolerance before checking the classifier", () => {
+		const miss = [row(first, 0, 2), row(second, 0, 2)];
+		expect(probe(miss, "--slack").status).toBe(2);
+		expect(probe(miss, "--slack", "typo").status).toBe(2);
+	});
+
 	it("checks a request its own hook left unmarked as an implicit cache, with a WARN", () => {
 		const { status, out } = probe([row(first, 0, 2), row(second, 0, 0)]);
 		expect(out).not.toContain("FAIL");

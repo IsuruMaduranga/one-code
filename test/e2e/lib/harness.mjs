@@ -15,6 +15,41 @@ import { withReplacedBuiltinsOff } from "../../../extensions/lib/app/replaced-bu
 /** This repository's root. */
 export const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 
+/** pi encodes a project's path under sessions/ by replacing separators and colons. */
+export function piSessionDirectoryName(project) {
+	return `--${project.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
+}
+
+/** Select a gate's named cases in declaration order. A typo must not skip a requested check. */
+export function selectCases(cases, only, nameOf) {
+	if (only === undefined) return cases;
+	const requested = new Set(only.split(","));
+	const available = cases.map(nameOf);
+	for (const name of requested) {
+		if (!available.includes(name)) {
+			console.error(`Unknown --only name ${JSON.stringify(name)}. Choose from ${available.join(", ")}.`);
+			process.exit(2);
+		}
+	}
+	return cases.filter((entry) => requested.has(nameOf(entry)));
+}
+
+/** The first differing field in two serialized JSON values, including a change in key order. */
+export function firstJsonDifference(actual, expected, path = "$") {
+	if (actual === expected) return undefined;
+	if (!actual || !expected || typeof actual !== "object" || typeof expected !== "object" || Array.isArray(actual) !== Array.isArray(expected)) {
+		return { path, expected, actual };
+	}
+	const keys = Object.keys(actual);
+	const expectedKeys = Object.keys(expected);
+	for (const key of new Set([...keys, ...expectedKeys])) {
+		const diff = firstJsonDifference(actual[key], expected[key], `${path}.${key}`);
+		if (diff) return diff;
+	}
+	const index = keys.findIndex((key, i) => key !== expectedKeys[i]);
+	return index < 0 ? undefined : { path: `${path} (key ${index + 1})`, expected: expectedKeys[index], actual: keys[index] };
+}
+
 const STEERING_PREFIXES = ["PI_", "CC_", "ONECODE_", "ONE_CODE_", "CLAUDE_", "ANTHROPIC_", "OPENAI_", "OPENROUTER_", "OPEN_ROUTER_", "BRAVE_", "TAVILY_", "EXA_"];
 
 /** The parent's environment without anything that steers pi or One Code, nor any variable starting with one of `extraPrefixes`. */

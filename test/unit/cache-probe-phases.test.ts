@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
@@ -11,6 +11,37 @@ import { appendFileSync } from 'node:fs';
 if (process.argv.includes('--version')) { console.log('offline-probe-cli'); }
 else { appendFileSync(process.env.PROBE_INVOCATIONS, JSON.stringify({args:process.argv.slice(2),log:process.env.ONECODE_SIDE_CALL_LOG,autoModeLog:process.env.ONECODE_AUTO_MODE_LOG})+'\\n'); }
 `;
+
+describe("cache-probe process status", () => {
+	it.each(["project", "classifier-project", "review-project", "fork-project", "none"])("preserves the pi exit status when the failing phase is %s", (failingProject) => {
+		const root = mkdtempSync(join(tmpdir(), "cache-probe-status-"));
+		try {
+			// Each checker accepts the evidence. Only the pi process in the selected project fails.
+			const e2e = join(root, "test", "e2e");
+			mkdirSync(e2e, { recursive: true });
+			const script = join(e2e, "cache-probe.sh");
+			copyFileSync(resolve("test/e2e/cache-probe.sh"), script);
+			for (const checker of ["cache-probe.mjs", "cache-probe-classifier.mjs", "cache-probe-fork.mjs"]) {
+				writeFileSync(join(e2e, checker), "console.log('checked evidence');\n");
+			}
+			const cli = join(root, "pi.mjs");
+			writeFileSync(cli, `
+				import { basename } from "node:path";
+				if (process.argv.includes("--version")) console.log("offline");
+				else if (basename(process.cwd()) === process.env.FAILING_PROJECT) process.exitCode = 23;
+			`);
+			const result = spawnSync("bash", [script, "openai/probe", "--no-reader"], {
+				encoding: "utf8", timeout: 20_000,
+				env: { ...process.env, PI_BIN: cli, CACHE_PROBE_WORK_DIR: join(root, "probe"), FAILING_PROJECT: failingProject },
+			});
+			expect(result.error).toBeUndefined();
+			expect(result.stdout.match(/checked evidence/g)).toHaveLength(4);
+			expect(result.status).toBe(failingProject === "none" ? 0 : 1);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+});
 
 describe("cache-probe reader phase wiring (offline CLI)", () => {
 	it.each([true, false])("runs reader by default, opt-out=%s", (skip) => {

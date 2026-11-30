@@ -12,13 +12,12 @@
  * after a tool added mid-conversation. CI runs it against the oldest pi in the
  * tested range too: ONE_CODE_PI_AI names another pi-ai package directory.
  */
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { preludeLength, responsesDeclarations } from "../../extensions/lib/request/ledger/wire.ts";
 
 const root = process.env.ONE_CODE_PI_AI;
-const load = (subpath: string) => import(root ? pathToFileURL(join(root, "dist", `${subpath}.js`)).href : `@earendil-works/pi-ai/${subpath}`);
+const load = (subpath: string) => import(root ? resolve(root, "dist", `${subpath}.js`) : `@earendil-works/pi-ai/${subpath}`);
 const { streamSimple } = await load("api/openai-responses");
 const { normalizeContext } = await load("utils/transcript");
 

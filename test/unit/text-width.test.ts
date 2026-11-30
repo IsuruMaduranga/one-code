@@ -1,4 +1,3 @@
-import { pathToFileURL } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
 	alignRight,
@@ -17,7 +16,7 @@ import { resolvePiTuiEntry } from "../../extensions/lib/ui/prose.ts";
 let piVisibleWidth: (s: string) => number;
 
 beforeAll(async () => {
-	const mod = (await import(pathToFileURL(resolvePiTuiEntry()).href)) as { visibleWidth?: (s: string) => number };
+	const mod = (await import(resolvePiTuiEntry())) as { visibleWidth?: (s: string) => number };
 	if (typeof mod.visibleWidth !== "function") throw new Error("pi-tui exports no visibleWidth");
 	piVisibleWidth = mod.visibleWidth;
 });

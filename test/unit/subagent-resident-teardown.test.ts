@@ -24,6 +24,7 @@ beforeEach(() => {
 	vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
 });
 afterEach(() => {
+	vi.useRealTimers();
 	vi.restoreAllMocks();
 	vi.unstubAllEnvs();
 	rmSync(agentDir, { recursive: true, force: true });
@@ -200,6 +201,7 @@ describe("a kill as the turn ends on its own", () => {
 	function scriptedSession() {
 		let listener: Listener = () => {};
 		let finishPrompt!: () => void;
+		let rejectPrompt!: (error: Error) => void;
 		const session = {
 			...fakeSession(),
 			isIdle: true,
@@ -209,8 +211,9 @@ describe("a kill as the turn ends on its own", () => {
 			},
 			prompt: vi.fn(
 				() =>
-					new Promise<void>((resolve) => {
+					new Promise<void>((resolve, reject) => {
 						finishPrompt = resolve;
+						rejectPrompt = reject;
 					}),
 			),
 		};
@@ -228,7 +231,7 @@ describe("a kill as the turn ends on its own", () => {
 			listener({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Halfway" }], stopReason: "aborted", usage: emptyUsage() } });
 		/** pi's settle event for the run that ended. */
 		const settle = () => listener({ type: "agent_settled" });
-		return { session, run, abortedReply, settle, finishPrompt: () => finishPrompt() };
+		return { session, run, abortedReply, settle, finishPrompt: () => finishPrompt(), rejectPrompt: (error: Error) => rejectPrompt(error) };
 	}
 
 	async function resident() {
@@ -243,14 +246,39 @@ describe("a kill as the turn ends on its own", () => {
 		return { handle, outcomes, ...scripted };
 	}
 
-	it("reports a resident turn pi already ended as it ended", async () => {
+	it.each(["handle", "deadline"])("preserves a finished resident turn when its %s stops it", async (source) => {
+		vi.useFakeTimers();
 		const { handle, outcomes, run } = await resident();
 		run("The integration is built.", true);
-		await handle.kill();
+		if (source === "deadline") await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+		else await handle.kill();
 		expect(outcomes).toHaveLength(1);
 		expect(outcomes[0].output).toBe("The integration is built.");
 		expect(outcomes[0].failed).toBeUndefined();
 		expect(outcomes[0].aborted).toBeUndefined();
+		await handle.kill();
+	});
+
+	it.each([true, false])("keeps messages sent during settle when the deadline has fired: %s", async (expired) => {
+		vi.useFakeTimers();
+		const { handle, outcomes, run, settle, session } = await resident();
+		run("First finished", true);
+		if (expired) await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+		expect(handle.busy()).toBe(!expired);
+		expect(await handle.send("Second task")).toBe("started");
+		expect(await handle.send("One more detail")).toBe("started");
+		expect(handle.busy()).toBe(true);
+		handle.release();
+		expect(handle.exited()).toBe(false);
+		// pi defers prompts sent while its settle handlers run. The previous
+		// settle reaches subscribers before the next run begins.
+		settle();
+		run("Second finished", true);
+		settle();
+		await handle.kill();
+		expect(session.prompt).toHaveBeenCalledTimes(2);
+		expect(session.prompt).toHaveBeenNthCalledWith(2, "Second task\n\nOne more detail", { expandPromptTemplates: false });
+		expect(outcomes.map((outcome) => outcome.output)).toEqual(["First finished", "Second finished"]);
 	});
 
 	it("still reports a resident turn the kill cut short as stopped", async () => {
@@ -260,6 +288,24 @@ describe("a kill as the turn ends on its own", () => {
 		expect(outcomes).toHaveLength(1);
 		expect(outcomes[0].failed).toBe(true);
 		expect(outcomes[0].aborted).toBe("stopped");
+	});
+
+	it("runs an accepted follow-up when the first prompt fails before starting", async () => {
+		const { handle, outcomes, run, settle, session, rejectPrompt } = await resident();
+		try {
+			expect(await handle.send("Second task")).toBe("started");
+			rejectPrompt(new Error("First prompt failed to start"));
+			await vi.waitFor(() => expect(outcomes).toHaveLength(1));
+			expect(outcomes[0]).toMatchObject({ failed: true, output: expect.stringContaining("First prompt failed to start") });
+			expect(session.prompt).toHaveBeenNthCalledWith(2, "Second task", { expandPromptTemplates: false });
+			run("Second finished", true);
+			settle();
+			expect(outcomes).toHaveLength(2);
+			expect(outcomes[1].output).toBe("Second finished");
+			expect(handle.busy()).toBe(false);
+		} finally {
+			await handle.kill();
+		}
 	});
 
 	it("drives the strip row from the turn: running at its start, idle at its end, not woken by the abort's late message_end", async () => {
@@ -312,15 +358,19 @@ describe("a kill as the turn ends on its own", () => {
 		expect(live.get("r1")!.status).toBe("running");
 	});
 
-	it("reports a blocking run pi already ended as it ended", async () => {
+	it.each(["handle", "parent signal", "deadline"])("preserves a finished blocking run when its %s stops it", async (source) => {
+		vi.useFakeTimers();
 		const runtime = await SubagentRuntime.create(agentDir);
 		const scripted = scriptedSession();
 		vi.spyOn(SubagentRuntime.prototype as never, "buildChildSession").mockResolvedValue({ session: scripted.session } as never);
 		vi.spyOn(SubagentRuntime.prototype as never, "admitPrefix").mockResolvedValue((() => {}) as never);
-		const handle = runtime.run({ cwd: agentDir, task: "Check again", onProgress: () => {} });
+		const parent = new AbortController();
+		const handle = runtime.run({ cwd: agentDir, task: "Check again", onProgress: () => {}, signal: parent.signal });
 		await vi.waitFor(() => expect(scripted.session.prompt).toHaveBeenCalled());
 		scripted.run("All checks pass.", true);
-		handle.kill();
+		if (source === "handle") handle.kill();
+		else if (source === "parent signal") parent.abort();
+		else await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
 		scripted.finishPrompt();
 		const result = await handle.result;
 		expect(result.output).toBe("All checks pass.");

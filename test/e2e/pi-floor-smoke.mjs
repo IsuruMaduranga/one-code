@@ -111,12 +111,13 @@ const events = stdout
 	})
 	.filter(Boolean);
 const toolEnd = events.find((event) => event.type === "tool_execution_end" && event.toolName === "bash");
-const toolText = JSON.stringify(toolEnd?.result ?? "");
+const finalReply = events.findLast((event) => event.type === "message_end" && event.message?.role === "assistant")?.message;
+const textOf = (content) => Array.isArray(content) ? content.filter((part) => part.type === "text").map((part) => part.text).join("") : "";
 const failures = [];
 if (code !== 0) failures.push(`pi exited ${code}`);
 if (/Failed to load extension/.test(stderr)) failures.push("an extension failed to load");
-if (!toolText.includes(TOOL_MARKER)) failures.push("the bash tool result lacks the marker");
-if (!stdout.includes(DONE_MARKER)) failures.push("the turn did not reach the final answer");
+if (toolEnd?.isError !== false || !textOf(toolEnd.result?.content).includes(TOOL_MARKER)) failures.push("the bash tool did not return the marker successfully");
+if (finalReply?.stopReason !== "stop" || !textOf(finalReply.content).includes(DONE_MARKER)) failures.push("the turn did not reach the final answer");
 if (requests.length < 2) failures.push(`the model saw ${requests.length} request(s), expected 2`);
 
 if (failures.length > 0) {

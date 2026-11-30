@@ -10,7 +10,6 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ProfileText } from "../../extensions/lib/profile/profile-contract.ts";
 import { PROFILE_DIR, setActiveProfileForTest } from "../../extensions/lib/profile/profile.ts";
@@ -72,12 +71,12 @@ let fake: FakePi;
 const failedToLoad: string[] = [];
 
 beforeAll(async () => {
-	const { mark: _mark, ...groups } = await import(pathToFileURL(join(ROOT, "test", "fixtures", "profile", "text.ts")).href);
+	const { mark: _mark, ...groups } = await import(join(ROOT, "test", "fixtures", "profile", "text.ts"));
 	useProfile({ text: () => groups as ProfileText }, PROFILE_DIR);
 	fake = createFakePi();
 	for (const entry of ENTRIES) {
 		try {
-			const module = await import(pathToFileURL(join(ROOT, entry)).href);
+			const module = await import(join(ROOT, entry));
 			await module.default(fake.pi as never);
 		} catch (error) {
 			failedToLoad.push(`${entry}: ${error instanceof Error ? error.message : String(error)}`);

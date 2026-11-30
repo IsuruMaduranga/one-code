@@ -4,8 +4,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isOutputLink, linkOutputFile } from "../../extensions/agents/subagents/output-link.ts";
 
-// Windows refuses a symbolic link without Developer Mode or admin rights; the fallback is covered there by the wiring.
-describe.skipIf(process.platform === "win32")("a resident agent's output file", () => {
+// Creating a file symlink on Windows requires Developer Mode or administrator privileges.
+const itWithFileSymlinks = it.skipIf(process.platform === "win32");
+
+describe("a resident agent's output file", () => {
 	let dir: string;
 	let target: string;
 	let path: string;
@@ -17,21 +19,21 @@ describe.skipIf(process.platform === "win32")("a resident agent's output file", 
 	});
 	afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-	it("links to the session file, making the tasks folder", () => {
+	itWithFileSymlinks("links to the session file, making the tasks folder", () => {
 		writeFileSync(target, "transcript\n");
 		expect(linkOutputFile(path, target)).toBe(true);
 		expect(readlinkSync(path)).toBe(target);
 		expect(readFileSync(path, "utf8")).toBe("transcript\n");
 	});
 
-	it("follows the session file as pi rewrites it in place", () => {
+	itWithFileSymlinks("follows the session file as pi rewrites it in place", () => {
 		writeFileSync(target, "one\n");
 		linkOutputFile(path, target);
 		writeFileSync(target, "one\ntwo\n");
 		expect(readFileSync(path, "utf8")).toBe("one\ntwo\n");
 	});
 
-	it("replaces a text spool written before the session file existed", () => {
+	itWithFileSymlinks("replaces a text spool written before the session file existed", () => {
 		mkdirSync(join(dir, "tasks"));
 		writeFileSync(path, "reply so far");
 		writeFileSync(target, "transcript\n");
@@ -41,7 +43,7 @@ describe.skipIf(process.platform === "win32")("a resident agent's output file", 
 		expect(readFileSync(target, "utf8")).toBe("transcript\n");
 	});
 
-	it("makes the link again after the temp folder was cleared", () => {
+	itWithFileSymlinks("makes the link again after the temp folder was cleared", () => {
 		writeFileSync(target, "transcript\n");
 		linkOutputFile(path, target);
 		rmSync(join(dir, "tasks"), { recursive: true });

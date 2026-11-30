@@ -7,7 +7,6 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { createAgentSession, DefaultResourceLoader, ModelRuntime, parseArgs, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -72,7 +71,7 @@ describe("pi's tool flags, as the arguments carry them", () => {
 	});
 
 	it("are read after --agent-dir and its argument are taken out, as pi 1.7.0 does before parsing", async () => {
-		const { applyAgentDirArg } = (await import(pathToFileURL(join(import.meta.dirname, "..", "..", "node_modules", "@earendil-works", "pi-coding-agent", "dist", "cli", "agent-dir-arg.js")).href)) as {
+		const { applyAgentDirArg } = (await import(join(import.meta.dirname, "..", "..", "node_modules", "@earendil-works", "pi-coding-agent", "dist", "cli", "agent-dir-arg.js"))) as {
 			applyAgentDirArg: (args: string[]) => { kind: string; args: string[] };
 		};
 		// pi's function also sets the variable: put it back.

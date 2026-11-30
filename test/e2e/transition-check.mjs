@@ -41,6 +41,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { announcements } from "./deferred-addendum.mjs";
+import { firstJsonDifference } from "./lib/harness.mjs";
 
 const work = process.argv[2];
 if (!work) {
@@ -173,18 +174,6 @@ for (const step of steps) {
 	}
 }
 
-/** The first path at which two JSON values differ, for a readable fresh-process failure. */
-function firstDifference(a, b, path = "") {
-	if (JSON.stringify(a) === JSON.stringify(b)) return undefined;
-	if (a && b && typeof a === "object" && typeof b === "object") {
-		for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
-			const inner = firstDifference(a[key], b[key], `${path}/${key}`);
-			if (inner) return inner;
-		}
-	}
-	return `${path || "/"}: live ${preview(a)} | fresh ${preview(b)}`;
-}
-
 // fresh: the request is a pure function of the branch, so a fresh process on
 // a copy of the session file sends what the live one sent (--oracle).
 for (const step of steps) {
@@ -193,7 +182,8 @@ for (const step of steps) {
 	else if (!step.oracle.equal) {
 		const fresh = lines(join(work, step.oracle.file))[0];
 		const live = wire[step.wireStart];
-		fail(step.label, "fresh", firstDifference(live, fresh) ?? "the bytes differ");
+		const diff = firstJsonDifference(live, fresh);
+		fail(step.label, "fresh", diff ? `${diff.path}: live ${preview(diff.actual)} | fresh ${preview(diff.expected)}` : "the bytes differ");
 	}
 }
 

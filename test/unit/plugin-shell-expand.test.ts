@@ -38,8 +38,7 @@ describe("expandTemplate", () => {
 });
 
 describe("runPlaceholderCommand", () => {
-	it("runs in bash, so bash syntax works where /bin/sh would fail", async () => {
-		if (process.platform === "win32") return;
+	it("runs placeholders in Bash, including Git Bash on Windows", async () => {
 		expect(await runPlaceholderCommand("[[ -n x ]] && cat <(echo from-bash)", cwd)).toBe("from-bash");
 		expect(await runPlaceholderCommand("echo $BASH_VERSION | cut -c1", cwd)).toMatch(/^\d$/);
 	});
@@ -50,7 +49,6 @@ describe("runPlaceholderCommand", () => {
 	});
 
 	it("returns the error text for a failing command and stops at the timeout", async () => {
-		if (process.platform === "win32") return;
 		expect(await runPlaceholderCommand("echo oops >&2; exit 3", cwd)).toBe("oops");
 		// Nothing printed before the timeout: the result is the timeout notice alone.
 		expect(await runPlaceholderCommand("sleep 5", cwd, { timeoutMs: 200 })).toBe("command timed out after 0 seconds");
@@ -59,7 +57,6 @@ describe("runPlaceholderCommand", () => {
 
 describe("runSandboxedPlaceholder", () => {
 	it("runs what the sandbox wrapper returns, adds what it denied and ends the run", async () => {
-		if (process.platform === "win32") return;
 		const seen: string[] = [];
 		let finished = 0;
 		const wrap = async (request: { original: string; disable: boolean }) => {

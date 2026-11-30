@@ -50,7 +50,7 @@
  */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { allowance, hostNote, hostsNote, lookupHosts } from "./cache-hosts.mjs";
+import { allowance, hostNote, hostsNote, lookupHosts, parseSlack } from "./cache-hosts.mjs";
 
 const args = process.argv.slice(2);
 const file = args.find((a) => !a.startsWith("--"));
@@ -59,7 +59,7 @@ if (!file) {
 	process.exit(2);
 }
 const slackIndex = args.indexOf("--slack");
-const slack = slackIndex === -1 ? 0 : Number(args[slackIndex + 1] ?? 0);
+const slack = slackIndex === -1 ? 0 : parseSlack(args[slackIndex + 1]);
 
 const readRows = (path) => readFileSync(path, "utf8")
 	.split("\n")

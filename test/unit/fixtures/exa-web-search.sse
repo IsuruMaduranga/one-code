@@ -1,0 +1,3 @@
+event: message
+data: {"result":{"content":[{"type":"text","text":"Title: N/A\nURL: https://www.iana.org/assignments/special-use-domain-names/special-use-domain-names.txt\nPublished: N/A\nAuthor: N/A\nHighlights:\nInternet Assigned Numbers Authority\n\n---\n\nTitle: RFC 2606 - Reserved Top Level DNS Names\nURL: https://datatracker.ietf.org/doc/html/rfc2606.html\nPublished: N/A\nAuthor: Donald E. Eastlake 3rd, Aliza R. Panitz\nHighlights:\nRFC 2606 - Reserved Top Level DNS Names"}]},"jsonrpc":"2.0","id":1}
+

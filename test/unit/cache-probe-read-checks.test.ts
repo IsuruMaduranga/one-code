@@ -35,10 +35,10 @@ describe("cache-probe session read check with errored requests", () => {
 	const wire = [first, second, second, third, third].map((messages) => ({ ...head, messages }));
 	const answered = (input: number, cacheRead: number) => ({ type: "message_end", message: { role: "assistant", stopReason: "stop", usage: { input, output: 5, cacheRead, cacheWrite: 0 } } });
 	const errored = { type: "message_end", message: { role: "assistant", stopReason: "error", usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } } };
-	const probe = (events: unknown[]) => {
+	const probe = (events: unknown[], args: string[] = []) => {
 		writeFileSync(join(dir, "wire.jsonl"), asJsonl(wire));
 		writeFileSync(join(dir, "events.jsonl"), asJsonl(events));
-		return node("test/e2e/cache-probe.mjs", [join(dir, "wire.jsonl"), join(dir, "events.jsonl")]);
+		return node("test/e2e/cache-probe.mjs", [join(dir, "wire.jsonl"), join(dir, "events.jsonl"), ...args]);
 	};
 
 	it("passes when each retry reads what the last answered request sent", () => {
@@ -48,11 +48,55 @@ describe("cache-probe session read check with errored requests", () => {
 		expect(result.status).toBe(0);
 	});
 
+	it.each([
+		{ events: [], count: 0 },
+		{ events: [answered(18753, 0)], count: 1 },
+		{ events: [errored, answered(18753, 0)], count: 1 },
+	])("fails when the event stream has only $count answered usage rows", ({ events, count }) => {
+		const result = probe(events);
+		expect(result.status).toBe(1);
+		expect(result.out).toContain(`only ${count} answered assistant usage row(s)`);
+	});
+
+	it("rejects unusable token counts even when both replies have usage objects", () => {
+		const missingCounts = { type: "message_end", message: { role: "assistant", stopReason: "stop", usage: {} } };
+		const result = probe([missingCounts, answered(0, 0)]);
+		expect(result.status).toBe(1);
+		expect(result.out).toContain("assistant reply 1 has no usable prompt token counts");
+		expect(result.out).toContain("assistant reply 2 has no usable prompt token counts");
+	});
+
+	it("requires usage for a completed reply between two measured replies", () => {
+		const unmeasured = { type: "message_end", message: { role: "assistant", stopReason: "toolUse" } };
+		const result = probe([answered(18753, 0), unmeasured, answered(162, 18816)]);
+		expect(result.status).toBe(1);
+		expect(result.out).toContain("assistant reply 2 has no usable prompt token counts");
+		expect(result.out).not.toContain("miss of");
+	});
+
+	it("still measures two answered replies when an SDK retry adds a wire request", () => {
+		const result = probe([answered(18753, 0), answered(242, 18688)]);
+		expect(result.status).toBe(0);
+		expect(result.out).toContain("5 requests dumped but 2 assistant replies seen");
+	});
+
+	it.each(["aborted", "error"])("fails when the last reply is %s after a measured cache hit", (stopReason) => {
+		const usage = stopReason === "aborted" ? errored.message.usage : undefined;
+		const terminal = { type: "message_end", message: { role: "assistant", stopReason, usage } };
+		const result = probe([answered(18753, 0), answered(242, 18688), terminal]);
+		expect(result.status).toBe(1);
+		expect(result.out).toContain(`last assistant reply ended with ${stopReason}`);
+	});
+
 	it("fails a retry that misses, naming the answered request it should have read", () => {
 		const result = probe([answered(18753, 0), errored, answered(18930, 0), errored, answered(162, 18816)]);
 		expect(result.out).toContain("request 3 read 0 cached tokens");
 		expect(result.out).toContain("of what request 1 sent");
 		expect(result.status).toBe(1);
+	});
+
+	it.each(["typo", "-1", "Infinity", "", "0.5"])("rejects an invalid cache tolerance %j", (slack) => {
+		expect(probe([answered(18753, 0), answered(18930, 0)], ["--slack", slack]).status).toBe(2);
 	});
 });
 

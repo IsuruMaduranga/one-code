@@ -49,7 +49,7 @@ import { type BackgroundTask, TASK_REGISTER_CHANNEL } from "../../lib/agents/tas
 import { SESSION_WORK_CHANNEL, sessionBackgroundTask, type SessionWorkQuery } from "../../lib/notify/session-work.ts";
 import { type AgentRunRecord, RunRegistry } from "./runs.ts";
 import { SubagentRuntime } from "./runner.ts";
-import { agentResultDisplay, sendMessageResultDisplay } from "./result-display.ts";
+import { agentReportDisplay, agentResultDisplay, sendMessageResultDisplay } from "./result-display.ts";
 import { subagentWords, withPeerPassages } from "./words.ts";
 import { textForModel } from "../../lib/agents/child-extensions.ts";
 import { findProjectRoot } from "../../lib/context/git.ts";
@@ -490,6 +490,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 		...withResultDisplay(
 			toolRenderers<{ subagent_type?: string; task?: string; prompt?: string; description?: string; action?: string }>("Agent", {
 				title: (a) => (a ? [a.subagent_type, a.description ?? a.task ?? a.prompt ?? a.action].filter(Boolean).join(": ") || undefined : undefined),
+				result: agentReportDisplay,
 			}),
 			(result, expanded, context) => agentResultDisplay(result.details, { expanded, prompt: context.args?.task ?? context.args?.prompt, expandHint: expandHintFor(context) }),
 		),
@@ -520,7 +521,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 				// The agent's name can be the model's words, so its escapes are removed.
 				return line === undefined ? undefined : elbowIndent([view.theme.fg("dim", sanitizeDisplayText(line))]);
 			},
-			{ title: (a) => (a?.to ? `to ${a.to}${a.summary ? `: ${a.summary}` : ""}` : undefined) },
+			{ title: (a) => (a?.to ? `to ${a.to}${a.summary ? `: ${a.summary}` : ""}` : undefined), result: agentReportDisplay },
 		),
 		description: words.sendMessageDescription,
 		parameters: SendMessageParams,

@@ -52,7 +52,7 @@ import { parseArgs } from "node:util";
 import { FEATURE_IDS, FEATURES, isGuardFeature, TOOL_FEATURES } from "../../extensions/lib/profile/features.ts";
 import { projectSlug } from "../../extensions/lib/context/memory.ts";
 import { STAGE2_MAX_TOKENS } from "../../extensions/safety/permissions/auto-mode/prompt.ts";
-import { cleanEnv, repo, rpcClient, writeFreshHome } from "./lib/harness.mjs";
+import { cleanEnv, firstJsonDifference, piSessionDirectoryName, repo, rpcClient, selectCases, writeFreshHome } from "./lib/harness.mjs";
 
 const { values: opts } = parseArgs({
 	options: {
@@ -420,7 +420,8 @@ function dialogAnswer(method, title, options = []) {
 function makeNormalizer({ home, project, root }) {
 	const user = os.userInfo().username;
 	const replacements = [
-		// The project as a folder name (memory and scratchpad dirs).
+		// pi's sessions directory preserves punctuation that memory and scratchpad slugs replace.
+		[piSessionDirectoryName(project), "-<PROJECT_SLUG>--"],
 		[projectSlug(project), "<PROJECT_SLUG>"],
 		[project, "<PROJECT>"],
 		[home, "<HOME>"],
@@ -470,20 +471,6 @@ function makeNormalizer({ home, project, root }) {
 		return v;
 	};
 	return walk;
-}
-
-/** The first path where two JSON values differ, with both sides. */
-function firstDifference(a, b, path = "$") {
-	if (typeof a !== typeof b || Array.isArray(a) !== Array.isArray(b)) return { path, expected: b, actual: a };
-	if (a && typeof a === "object") {
-		const keys = new Set([...Object.keys(a), ...Object.keys(b ?? {})]);
-		for (const key of keys) {
-			const diff = firstDifference(a[key], b?.[key], `${path}.${key}`);
-			if (diff) return diff;
-		}
-		return undefined;
-	}
-	return a === b ? undefined : { path, expected: b, actual: a };
 }
 
 /**
@@ -677,10 +664,17 @@ async function sweep() {
 	console.log(`${runs.length - bad}/${runs.length} sweep runs ok`);
 	process.exit(bad > 0 ? 1 : 0);
 }
-if (opts.sweep) await sweep();
+if (opts.sweep) {
+	// The sweep runs its own fixed set of feature combinations; a filter would be ignored.
+	if (opts.only) {
+		console.error("--only does not apply to --sweep: the sweep always runs every combination");
+		process.exit(2);
+	}
+	await sweep();
+}
 
+const selected = selectCases(CONFIGS, opts.only, (c) => c.name);
 mkdirSync(goldenDir, { recursive: true });
-const selected = CONFIGS.filter((c) => !opts.only || opts.only.split(",").includes(c.name));
 const outcomes = await pool(selected, runConfig);
 let failed = false;
 outcomes.forEach((outcome, index) => {
@@ -703,7 +697,7 @@ outcomes.forEach((outcome, index) => {
 		return;
 	}
 	const expected = JSON.parse(readFileSync(file, "utf8"));
-	const diff = firstDifference(actual, expected);
+	const diff = firstJsonDifference(actual, expected);
 	if (diff) {
 		failed = true;
 		const { e, a } = showSides(diff.expected, diff.actual);

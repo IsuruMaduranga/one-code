@@ -47,6 +47,14 @@ afterAll(() => rmSync(stateDir, { recursive: true, force: true }));
 // 16 permission-gate and workflow tests failed. A test that wants it stubs it.
 delete process.env[envName("PERMISSION_MODE")];
 
+// Discovery in each test file starts with a fresh home, including pi's default
+// agent directory. A test that needs settings or installed agents supplies them.
+const home = mkdtempSync(join(tmpdir(), "test-home-"));
+process.env.HOME = home;
+process.env.USERPROFILE = home;
+delete process.env.PI_CODING_AGENT_DIR;
+afterAll(() => rmSync(home, { recursive: true, force: true }));
+
 // Git reads no configuration from the machine: the global file is an empty one
 // and the system file is off, for this process and every child it spawns. A
 // developer's own `user.email`, signing, hooks path or default branch changed
@@ -54,8 +62,7 @@ delete process.env[envName("PERMISSION_MODE")];
 // which a configured email overrides) and made commits fail on a signing
 // program. A test that wants a setting writes it to its own repository
 // (`initTestRepo`) or stubs the variable itself.
-const gitConfigDir = mkdtempSync(join(tmpdir(), "git-config-"));
-const emptyGitConfig = join(gitConfigDir, "empty.gitconfig");
+const emptyGitConfig = join(home, "empty.gitconfig");
 writeFileSync(emptyGitConfig, "");
 process.env.GIT_CONFIG_GLOBAL = emptyGitConfig;
 process.env.GIT_CONFIG_NOSYSTEM = "1";
@@ -83,7 +90,6 @@ for (const name of [
 	"GIT_COMMITTER_DATE",
 ])
 	delete process.env[name];
-afterAll(() => rmSync(gitConfigDir, { recursive: true, force: true }));
 
 // The bash grammar loads asynchronously; every shell parse after this is
 // synchronous, as it is once a session's hooks have awaited it.

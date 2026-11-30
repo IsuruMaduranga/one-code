@@ -44,15 +44,25 @@ describe("runWorkflowScript", () => {
 		}
 	});
 
-	it.each(["await new Promise(() => {})", "await Promise.resolve(); while (true) {}"])(
-		"cancels a stalled script promptly: %s", async (body) => {
-			const controller = new AbortController();
-			const { result } = run(META + body, undefined, { signal: controller.signal });
-			const timer = setTimeout(() => controller.abort(), 100);
-			try { await expect(result).rejects.toThrow(runStop({ kind: "aborted" })); }
-			finally { clearTimeout(timer); }
-		},
-	);
+	it("lets a script wait on a pending promise past the watchdog interval until stopped", async () => {
+		const controller = new AbortController();
+		let stop: ReturnType<typeof setTimeout> | undefined;
+		const { result } = run(META + 'log("waiting"); await new Promise(() => {})', undefined, { signal: controller.signal, timeoutMs: 300 }, {
+			onEvent: (event) => {
+				if (event.type === "log") stop = setTimeout(() => controller.abort(), 600);
+			},
+		});
+		try { await expect(result).rejects.toThrow(runStop({ kind: "aborted" })); }
+		finally { clearTimeout(stop); }
+	});
+
+	it("can stop a loop without waiting for the watchdog", async () => {
+		const controller = new AbortController();
+		const { result } = run(META + 'log("started"); await Promise.resolve(); while (true) {}', undefined, { signal: controller.signal }, {
+			onEvent: (event) => { if (event.type === "log") controller.abort(); },
+		});
+		await expect(result).rejects.toThrow(runStop({ kind: "aborted" }));
+	});
 
 	it("does not time out a responsive worker while a slow agent runs", async () => {
 		const { globals } = makeGlobals({

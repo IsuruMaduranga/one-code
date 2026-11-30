@@ -56,30 +56,29 @@ function Get-OneCodeNodeArch {
 
 # The version of the `node` on PATH, or $null when there is none or it does not answer.
 function Get-OneCodeNodeVersion {
-    $node = Get-Command node -CommandType Application -ErrorAction SilentlyContinue
-    if (-not $node) { return $null }
+    param($Node)
+    if (-not $Node) { return $null }
     try {
-        $raw = (& $node.Source --version 2>$null | Select-Object -First 1)
+        $raw = (& $Node.Source --version 2>$null | Select-Object -First 1)
         if ($raw -match '^v(\d+\.\d+\.\d+)') { return [version]$Matches[1] }
     } catch { }
     return $null
 }
 
-# The newest Node LTS release (major >= 22) listed by nodejs.org, as "vX.Y.Z".
+# The pinned version or the newest Node LTS that satisfies the app's minimum.
 function Resolve-OneCodeNodeVersion {
     if ($env:ONECODE_NODE_VERSION) {
         $pinned = $env:ONECODE_NODE_VERSION.TrimStart('v')
         if ($pinned -notmatch '^\d+\.\d+\.\d+$') { throw "onecode: ONECODE_NODE_VERSION must look like 24.9.0 (got '$env:ONECODE_NODE_VERSION')." }
+        if ([version]$pinned -lt $OneCodeMinNodeVersion) { throw "onecode: ONECODE_NODE_VERSION must be $OneCodeMinNodeVersion or later (got '$env:ONECODE_NODE_VERSION')." }
         return "v$pinned"
     }
     $index = Invoke-RestMethod -Uri "$OneCodeNodeDist/index.json" -UseBasicParsing
     foreach ($release in $index) {
         if (-not $release.lts) { continue }
-        if ($release.version -match '^v(\d+)\.') {
-            if ([int]$Matches[1] -ge $OneCodeMinNodeVersion.Major) { return $release.version }
-        }
+        if ($release.version -match '^v(\d+\.\d+\.\d+)$' -and [version]$Matches[1] -ge $OneCodeMinNodeVersion) { return $release.version }
     }
-    throw 'onecode: nodejs.org lists no LTS release at 22 or later; install Node.js by hand and rerun.'
+    throw "onecode: nodejs.org lists no LTS release at $OneCodeMinNodeVersion or later; install Node.js by hand and rerun."
 }
 
 function Install-OneCodeStandaloneNode {
@@ -173,14 +172,15 @@ function Install-OneCode {
 
     # 1. Node.js
     $nodeDir = $null
-    $existing = Get-OneCodeNodeVersion
+    $node = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $existing = Get-OneCodeNodeVersion -Node $node
     if ($env:ONECODE_INSTALL_NODE -eq '1' -or -not $existing -or $existing -lt $OneCodeMinNodeVersion) {
         if ($existing) { Write-OneCodeStep "found Node.js $existing, need $OneCodeMinNodeVersion or later" }
         else { Write-OneCodeStep 'no Node.js on PATH' }
         $nodeDir = Install-OneCodeStandaloneNode
         if (Add-OneCodeUserPath -Folder $nodeDir) { $pathChanged = $true }
     } else {
-        $nodeDir = Split-Path -Parent (Get-Command node -CommandType Application).Source
+        $nodeDir = Split-Path -Parent $node.Source
         Write-OneCodeStep "using Node.js $existing at $nodeDir"
     }
 

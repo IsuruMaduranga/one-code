@@ -13,7 +13,7 @@ import { join, resolve } from "node:path";
 import { ReadBuffer, serializeMessage } from "@modelcontextprotocol/sdk/shared/stdio.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ProcessGroupStdioTransport } from "../../extensions/tools/mcp/stdio-transport.ts";
-import { alive, parentAndGroup, startOwner, until } from "./helpers/process-alive.ts";
+import { alive, exited, parentAndGroup, startOwner, until } from "./helpers/process-alive.ts";
 
 /** Answers every request with an empty result; with EXIT_PROBE_STUBBORN it outlives a closed stdin (test/e2e/stubborn.mjs). */
 const SERVER = `
@@ -102,8 +102,7 @@ describe.skipIf(process.platform === "win32")("a stdio MCP server behind a launc
 		const pid = await readServerPid();
 
 		await transport.close();
-		// close() waits for the group to empty; a loaded runner can still take seconds to reap the server.
-		expect(await until(() => !alive(pid), 140)).toBe(true);
+		await expect.poll(() => exited(pid), { timeout: 7_000 }).toBe(true);
 		await closed;
 	}, 15_000);
 

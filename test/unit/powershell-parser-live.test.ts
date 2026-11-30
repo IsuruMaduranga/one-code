@@ -8,7 +8,7 @@
  * Runs against the local PowerShell (helpers/local-pwsh.ts), and on Windows
  * also against Windows PowerShell 5.1; CI has both. Skips when neither exists.
  */
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -189,26 +189,28 @@ describe.skipIf(EXECUTABLES.length === 0)("PowerShell parse server (live)", () =
 				parser.stop();
 				expect(commands(await parse("ls"))).toEqual(["ls"]);
 			});
+
+			it("finds a program in the PowerShell tool's managed bin directory", { timeout: POWERSHELL_TEST_TIMEOUT }, async () => {
+				const shared = powerShellParser(spec);
+				if (!shared) throw new Error("no parser");
+				const agentDir = mkdtempSync(join(tmpdir(), "ps-agent-dir-"));
+				const name = "onecode-path-probe.exe";
+				const program = join(agentDir, "bin", name);
+				try {
+					mkdirSync(join(agentDir, "bin"));
+					// The parser only looks up the executable. It never runs it.
+					writeFileSync(program, "", { mode: 0o755 });
+					vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
+					const outcome = await shared.parse(name);
+					if (!outcome.ok) throw new Error(outcome.reason);
+					const found = ofType(outcome.parse, "CommandAst")[0]?.resolvedName;
+					expect(found && realpathSync.native(found)).toBe(realpathSync.native(program));
+				} finally {
+					shared.stop();
+					vi.unstubAllEnvs();
+					rmSync(agentDir, { recursive: true, force: true });
+				}
+			});
 		});
 	}
-});
-
-// The PowerShell tool runs with pi's managed-tools directory first on PATH, so
-// the shared parser must resolve names there too, or a program in it passes
-// for Windows' own (PR-24-POWERSHELL-REVIEW-2026-09-28 M1).
-describe.skipIf(EXECUTABLES.length === 0 || process.platform === "win32")("the shared parser resolves on the PowerShell tool's PATH", () => {
-	it("finds a program in <agentDir>/bin ahead of PATH", { timeout: POWERSHELL_TEST_TIMEOUT }, async () => {
-		const agentDir = mkdtempSync(join(tmpdir(), "ps-agent-dir-"));
-		const program = join(agentDir, "bin", "onecode-shadow-probe");
-		mkdirSync(join(agentDir, "bin"));
-		writeFileSync(program, "#!/bin/sh\n");
-		chmodSync(program, 0o755);
-		vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
-		const parser = powerShellParser(EXECUTABLES[0]);
-		if (!parser) throw new Error("no parser");
-		parsers.push(parser);
-		const outcome = await parser.parse("onecode-shadow-probe");
-		vi.unstubAllEnvs();
-		expect(outcome.ok && outcome.parse.nodes.find((n) => n.type === "CommandAst")?.resolvedName).toBe(program);
-	});
 });

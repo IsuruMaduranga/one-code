@@ -14,19 +14,25 @@ describe("openrouter cache watch", () => {
 		expect(watch.observe(reply(24_000, 0))).toBeUndefined();
 	});
 
-	it("stays quiet on rounding, on one miss now and then, and across a host or model change", () => {
+	it("stays quiet on rounding and on one miss now and then", () => {
 		const watch = createCacheWatch();
 		// About a thousand tokens short each time: a host's rounding.
 		for (let prompt = 27_000; prompt < 40_000; prompt += 1_000) expect(watch.observe(reply(prompt, prompt - 2_000, "Alibaba"))).toBeUndefined();
 		// A rebuilt prompt misses once, then the cache reads again.
 		const mixed = createCacheWatch();
 		for (const [prompt, read] of [[20_000, 0], [21_000, 0], [22_000, 0], [23_000, 21_900], [24_000, 0], [25_000, 0]] as const) expect(mixed.observe(reply(prompt, read))).toBeUndefined();
-		// A new host or model starts over.
-		const moved = createCacheWatch();
-		expect(moved.observe(reply(20_000, 0, "A"))).toBeUndefined();
-		expect(moved.observe(reply(21_000, 0, "A"))).toBeUndefined();
-		expect(moved.observe(reply(22_000, 0, "B"))).toBeUndefined();
-		expect(moved.observe(reply(23_000, 0, "B", "openrouter/deepseek/deepseek-v4.1-flash"))).toBeUndefined();
+	});
+
+	it.each([
+		["host", { host: "Other Host" }],
+		["model", { model: "openrouter/deepseek/deepseek-v4.1-flash" }],
+	] as const)("starts a fresh streak when the %s changes", (_, change) => {
+		const watch = createCacheWatch();
+		const before = reply(20_000, 0);
+		const after = { ...before, ...change };
+		// The first reply establishes the baseline and the next two miss. Switching resets both.
+		for (const response of [before, before, before, after, after, after]) expect(watch.observe(response)).toBeUndefined();
+		expect(watch.observe(after)).toEqual({ host: after.host, model: after.model, misses: MISS_STREAK, missedTokens: 60_000 });
 	});
 
 	it("does not count a shrinking prompt's removed tokens as misses", () => {

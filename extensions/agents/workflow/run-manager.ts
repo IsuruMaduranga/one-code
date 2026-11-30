@@ -253,6 +253,8 @@ export class WorkflowRunManager {
 		writeFileSync(scriptPath, options.script, "utf8");
 
 		const handle = new RunHandle(runId, meta, runDir, scriptPath, resumed);
+		// A resumed run is newest again in the viewer and the status strip.
+		this.runs.delete(runId);
 		this.runs.set(runId, handle);
 		void this.execute(handle, body, options, journalPath, replay);
 		return handle;

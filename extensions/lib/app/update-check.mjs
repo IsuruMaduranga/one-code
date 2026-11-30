@@ -17,7 +17,7 @@
  * here.
  */
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { promises as fs, readFileSync } from "node:fs";
 import { INSTALL_METHOD_VAR } from "./app-launch.mjs";
 import { brand, envName } from "../profile/brand.mjs";
 
@@ -82,12 +82,21 @@ export function isOffline(env = process.env) {
 	return /^(1|true|yes)$/i.test(String(env.PI_OFFLINE ?? "").trim());
 }
 
+function parseStamp(contents, now) {
+	try {
+		const stamp = JSON.parse(contents);
+		const last = typeof stamp === "number" ? stamp : stamp.checkedAt; // Older releases wrote only the timestamp.
+		const recent = Number.isFinite(last) && now - last >= 0 && now - last < CHECK_INTERVAL_MS;
+		return { recent, versions: stamp.versions ?? {} };
+	} catch {
+		return { recent: false, versions: {} };
+	}
+}
+
 /** True when the stamp file records a check within the interval; unreadable/missing stamps count as due. */
 export function checkedRecently(stampPath, now = Date.now()) {
-	if (!stampPath) return false;
 	try {
-		const last = Number(readFileSync(stampPath, "utf8").trim());
-		return Number.isFinite(last) && now - last >= 0 && now - last < CHECK_INTERVAL_MS;
+		return parseStamp(readFileSync(stampPath, "utf8"), now).recent;
 	} catch {
 		return false;
 	}
@@ -111,6 +120,14 @@ export function isNewerVersion(candidate, current) {
 	return false;
 }
 
+/** Stable npm releases have three canonical, safely representable numeric components. */
+function releaseVersion(value) {
+	if (typeof value !== "string") return undefined;
+	const version = value.trim();
+	const parts = version.split(".");
+	return parts.length === 3 && parts.every((p) => /^(0|[1-9]\d*)$/.test(p) && Number.isSafeInteger(Number(p))) ? version : undefined;
+}
+
 /**
  * The newest version in a registry packument worth announcing, or undefined.
  * With no minimum age this is `dist-tags.latest` (what `npm install -g`
@@ -129,36 +146,49 @@ export function pickAvailableVersion(packument, { minReleaseAgeMs = 0, now = Dat
 		if (version === "created" || version === "modified") continue;
 		const publishedAt = Date.parse(published);
 		if (!Number.isFinite(publishedAt) || now - publishedAt < minReleaseAgeMs) continue;
-		if (!/^\d+\.\d+\.\d+$/.test(version)) continue; // prereleases never qualify
+		if (releaseVersion(version) !== version) continue;
 		if (best === undefined || isNewerVersion(version, best)) best = version;
 	}
 	return best;
 }
 
+async function availableVersion(stampPath, minReleaseAgeMs) {
+	const checkedAt = Date.now();
+	const contents = stampPath && await fs.readFile(stampPath, "utf8").catch(() => undefined);
+	let { recent, versions } = parseStamp(contents, checkedAt);
+	if (recent) return versions[minReleaseAgeMs];
+	// An unwritable agent directory still gets the result of this check.
+	const save = () => stampPath && fs.writeFile(stampPath, JSON.stringify({ checkedAt, versions })).catch(() => {});
+	await save(); // A slow or failed fetch also counts toward the daily interval.
+	try {
+		const response = await fetch(registryPackumentUrl(APP_PACKAGE), { signal: AbortSignal.timeout(TIMEOUT_MS) });
+		if (response.ok) {
+			const packument = await response.json();
+			// Both install methods share the agent directory and the daily fetch.
+			const brewAge = minReleaseAgeMs || HOMEBREW_MIN_RELEASE_AGE_MS;
+			versions = { 0: releaseVersion(pickAvailableVersion(packument)), [brewAge]: pickAvailableVersion(packument, { minReleaseAgeMs: brewAge }) };
+			await save();
+		}
+	} catch {
+		// Keep the last known versions when the registry is unavailable.
+	}
+	return versions[minReleaseAgeMs];
+}
+
 export function createUpdateCheck({ currentVersion, upgradeHint, stampPath, minReleaseAgeMs = 0 }) {
+	let pending;
 	return function updateCheckExtension(pi) {
 		pi.on("session_start", (_event, ctx) => {
 			if (process.env[NO_UPDATE_CHECK_VAR] === "1") return;
 			if (isOffline()) return;
-			if (!ctx.hasUI) return; // print/rpc runs stay clean for parsers
-			if (checkedRecently(stampPath)) return;
+			if (!ctx.hasUI || ctx.mode !== "tui") return; // RPC also provides a UI.
 			// Fire-and-forget: session_start handlers run serially before the
 			// prompt opens, so this must never be awaited.
 			void (async () => {
 				try {
-					// Stamp before the fetch: a hung registry must not re-fire on
-					// every /clear (session_start) within the day.
-					if (stampPath) {
-						try {
-							writeFileSync(stampPath, String(Date.now()));
-						} catch {
-							// Unwritable agent dir: check every start, as before.
-						}
-					}
-					const response = await fetch(registryPackumentUrl(APP_PACKAGE), { signal: AbortSignal.timeout(TIMEOUT_MS) });
-					if (!response.ok) return;
-					const latest = pickAvailableVersion(await response.json(), { minReleaseAgeMs });
-					if (typeof latest === "string" && isNewerVersion(latest, currentVersion)) {
+					pending ??= availableVersion(stampPath, minReleaseAgeMs).finally(() => { pending = undefined; });
+					const latest = releaseVersion(await pending);
+					if (latest && ctx.mode === "tui" && isNewerVersion(latest, currentVersion)) {
 						ctx.ui.notify(
 							`${brand.name} ${latest} is available (you have ${currentVersion}). Upgrade: ${upgradeHint}`,
 							"info",

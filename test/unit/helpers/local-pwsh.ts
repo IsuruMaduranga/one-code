@@ -4,12 +4,18 @@
  * built-in Windows PowerShell 5.1. Tests skip cleanly where none exists.
  */
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { inject } from "vitest";
 import { system32Path } from "../../../extensions/lib/profile/paths.ts";
 import { POWERSHELL_ARGS, resolvePowerShellSpawn, type ShellSpawn } from "../../../extensions/lib/shell-run/shell-spawn.ts";
 
-export const PORTABLE_PWSH_DIR = join(homedir(), ".cache", "cc-windows-mode", "pwsh");
+declare module "vitest" {
+	interface ProvidedContext {
+		portablePwshDir: string;
+	}
+}
+
+export const PORTABLE_PWSH_DIR = inject("portablePwshDir");
 
 export function localPwsh(): ShellSpawn | undefined {
 	const onPath = resolvePowerShellSpawn();

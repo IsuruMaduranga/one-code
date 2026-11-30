@@ -186,9 +186,8 @@ export function filterByDomains(results: SearchResult[], filters: DomainFilters)
 
 /**
  * Express the filters as `site:` operators for engines that take them in the
- * query (Brave, and the provider-native path, which has no filter parameters
- * of its own). Post-filtering still applies afterwards — the operators only
- * make the engine return relevant pages instead of pages we then drop.
+ * query (Brave, Exa and the provider-native path). Brave and Exa also check
+ * the hosts of the returned rows.
  */
 export function withSiteOperators(query: string, filters: DomainFilters): string {
 	const allowed = normalizedDomains(filters.allowed);
@@ -297,7 +296,8 @@ export function tavilyBackend(apiKey: string, fetchImpl: FetchLike): SearchBacke
  */
 export function parseExaMcpText(text: string): SearchResult[] {
 	const results: SearchResult[] = [];
-	for (const block of text.split(/\n\s*---\s*\n/)) {
+	// Highlights can contain Markdown horizontal rules. A new hit starts with its title and URL.
+	for (const block of text.split(/\n\s*---\s*\n(?=(?:Title:[^\n]*\n)?URL:)/)) {
 		const title = block.match(/^Title:\s*(.*)$/m)?.[1]?.trim() ?? "";
 		const url = block.match(/^URL:\s*(\S+)/m)?.[1]?.trim() ?? "";
 		if (!url) continue;
@@ -341,7 +341,7 @@ export function exaFreeBackend(fetchImpl: FetchLike): SearchBackend {
 					jsonrpc: "2.0",
 					id: nextId++,
 					method: "tools/call",
-					params: { name: "web_search_exa", arguments: { query, numResults: Math.min(maxResults, 20) } },
+					params: { name: "web_search_exa", arguments: { query: withSiteOperators(query, filters), numResults: Math.min(maxResults, 20) } },
 				}),
 				signal: timeoutSignal(signal),
 			});

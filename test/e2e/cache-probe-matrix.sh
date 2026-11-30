@@ -133,6 +133,10 @@ else
 	[ "${CACHE_PROBE_REQUIRE_LOGIN:-0}" = 1 ] && status=1
 fi
 echo
+if [ "${#summary[@]}" -eq 0 ]; then
+	echo "No cache probe matches CACHE_PROBE_ONLY=${CACHE_PROBE_ONLY:-}." >&2
+	exit 2
+fi
 echo "=== summary"
 printf '%s\n' ${summary[@]+"${summary[@]}"}
 exit "$status"

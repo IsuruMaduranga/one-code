@@ -113,10 +113,11 @@ report the model and error. The reader model is selected automatically;
 
 ## Web search
 
-**A warning about Exa's free keyless endpoint.** Your provider has no
-search of its own and you set no Brave or Tavily key, so search fell back
-to a rate-limited endpoint. Set `BRAVE_SEARCH_API_KEY` or
-`TAVILY_API_KEY`, or add the key to `~/.onecode/settings.json`. See
+**A warning about Exa's free keyless endpoint.** Exa answered the search.
+If you already configured a search service, expand the tool result to see
+whether an earlier service failed. Check `webSearch.order` if you changed
+the order. To configure a service, set `BRAVE_SEARCH_API_KEY` or
+`TAVILY_API_KEY`, or add its key to `~/.onecode/settings.json`. See
 [Web search](providers-and-models.md#web-search-on-providers-without-a-search-api).
 
 ## Language servers

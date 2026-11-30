@@ -17,7 +17,7 @@ import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { detachedSpawnOptions, EXIT_STDIO_MAX_MS, KILL_GRACE_MS, killProcessTree, rememberedGroupAlive, spawnOwnedTree, waitForChildExit } from "../../extensions/lib/shell-run/process-tree.ts";
 import { bashSpawnOrThrow } from "../../extensions/lib/shell-run/shell-spawn.ts";
-import { alive, startOwner, until } from "./helpers/process-alive.ts";
+import { alive, parentAndGroup, startOwner, until } from "./helpers/process-alive.ts";
 
 const win32 = process.platform === "win32";
 
@@ -378,15 +378,13 @@ describe("spawnOwnedTree", { timeout: LOADED_MS }, () => {
 	});
 
 	it.skipIf(win32)("starts the child as the leader of its own group", async () => {
-		// The member is forked before the ready line: a group kill that lands while the shell is still
-		// forking it can miss the new child on macOS, which then holds the group for its 30 s.
-		const { tree } = await startTree("sleep 30 & echo ready; wait");
+		const { tree } = await startTree("echo ready; exec sleep 30");
 		try {
-			expect(tree.alive()).toBe(true);
+			expect(parentAndGroup(tree.child.pid!).pgid).toBe(tree.child.pid);
 		} finally {
 			tree.kill("SIGKILL");
+			await waitForChildExit(tree.child);
 		}
-		expect(await until(() => !tree.alive(), 200)).toBe(true);
 	});
 
 	it.skipIf(win32)("ends the rest of the group when the launcher exits, with endGroupWithLauncher", async () => {

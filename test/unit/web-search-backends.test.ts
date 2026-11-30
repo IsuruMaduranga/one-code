@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
 	BRAVE_KEY_ENV,
@@ -24,6 +25,9 @@ const jsonResponse = (body: unknown, init: { status?: number; contentType?: stri
 		status: init.status ?? 200,
 		headers: { "content-type": init.contentType ?? "application/json" },
 	});
+
+// Two public hits recorded from Exa on 2026-12-01. Each keeps its first highlight line.
+const exaReply = () => jsonResponse(readFileSync(new URL("./fixtures/exa-web-search.sse", import.meta.url), "utf8"), { contentType: "text/event-stream" });
 
 describe("webSearchSettingsFrom", () => {
 	it("keeps known backends in order and trims keys", () => {
@@ -129,6 +133,15 @@ describe("parsers", () => {
 		]);
 	});
 
+	it("keeps Markdown separators inside Exa highlights", () => {
+		// A shortened excerpt from Exa's CommonMark result.
+		const text = "Title: CommonMark Spec\nURL: https://spec.commonmark.org/spec.html\nHighlights:\nFoo\nbar\n\n---\n\nbaz\n\n---\n\nURL: https://example.com/\nHighlights:\nNext page";
+		expect(parseExaMcpText(text)).toEqual([
+			{ title: "CommonMark Spec", url: "https://spec.commonmark.org/spec.html", snippet: "Foo bar --- baz" },
+			{ title: "", url: "https://example.com/", snippet: "Next page" },
+		]);
+	});
+
 	it("parseMcpResponseBody handles plain JSON and SSE", async () => {
 		expect(parseMcpResponseBody('{"a":1}', "application/json")).toEqual({ a: 1 });
 		expect(parseMcpResponseBody('event: message\ndata: {"a":2}\n\n', "text/event-stream")).toEqual({ a: 2 });
@@ -163,20 +176,19 @@ describe("backends over a fake fetch", () => {
 		expect(JSON.parse(init?.body as string)).toEqual({ query: "q", max_results: 3, include_domains: ["a.com"], exclude_domains: ["b.com"] });
 	});
 
-	it("exa-free calls tools/call web_search_exa and reads an SSE reply", async () => {
-		const fetchImpl = vi.fn<FetchLike>(async () =>
-			jsonResponse(
-				'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"Title: A\\nURL: https://a.com/\\nHighlights:\\nhi"}]}}\n\n',
-				{ contentType: "text/event-stream" },
-			),
-		);
-		const results = await exaFreeBackend(fetchImpl).search("q", {}, 4, undefined);
+	it("sends domain filters to Exa and checks the hosts in its streamed reply", async () => {
+		const fetchImpl = vi.fn<FetchLike>(async () => exaReply());
+		const results = await exaFreeBackend(fetchImpl).search("IANA example domains", { allowed: ["ietf.org"], blocked: ["iana.org"] }, 4, undefined);
 		const [url, init] = fetchImpl.mock.calls[0];
 		expect(url).toBe(EXA_MCP_URL);
 		const body = JSON.parse(init?.body as string);
 		expect(body.method).toBe("tools/call");
-		expect(body.params).toEqual({ name: "web_search_exa", arguments: { query: "q", numResults: 4 } });
-		expect(results).toEqual([{ title: "A", url: "https://a.com/", snippet: "hi" }]);
+		expect(body.params).toEqual({ name: "web_search_exa", arguments: { query: "IANA example domains site:ietf.org -site:iana.org", numResults: 4 } });
+		expect(results).toEqual([{
+			title: "RFC 2606 - Reserved Top Level DNS Names",
+			url: "https://datatracker.ietf.org/doc/html/rfc2606.html",
+			snippet: "RFC 2606 - Reserved Top Level DNS Names",
+		}]);
 	});
 
 	it("exa-free surfaces a rate limit and a JSON-RPC error loudly", async () => {
@@ -194,6 +206,16 @@ describe("runChain", () => {
 		expect(outcome.attempts).toEqual([{ label: "brave", failure: { kind: "other", osMessage: "down" } }]);
 		expect(outcome.backend.keyless).toBe(true);
 		expect(outcome.results).toEqual(ONE_RESULT);
+	});
+
+	it("can return a keyless result after a configured Brave key hits a rate limit", async () => {
+		const chain = resolveChain({ [BRAVE_KEY_ENV]: "test-key" }, {}, async (url) =>
+			url === EXA_MCP_URL ? exaReply() : new Response(null, { status: 429 }),
+		);
+		const outcome = await runChain(chain, "IANA example domains", {}, 2, undefined);
+		expect(outcome.backend).toMatchObject({ name: "exa-free", keyless: true });
+		expect(outcome.results).toHaveLength(2);
+		expect(outcome.attempts).toMatchObject([{ label: "Brave Search", failure: { kind: "http", status: 429 } }]);
 	});
 
 	it("reports a keyed backend with no results as such", async () => {
