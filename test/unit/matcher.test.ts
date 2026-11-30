@@ -29,7 +29,8 @@ import { HAVE_POWERSHELL, psParse, POWERSHELL_TEST_TIMEOUT } from "./helpers/pow
 // This file covers the base's handling of grep, find and ls, which a profile may turn off.
 useShippedProfileWithAllTools();
 
-const CWD = "/home/user/project";
+// Path rules consult the filesystem. Use the test home to avoid macOS's /home automounter.
+const CWD = forwardSlashes(join(homedir(), "project"));
 
 /**
  * A rule pattern for an absolute path, in the spelling that matches on this
