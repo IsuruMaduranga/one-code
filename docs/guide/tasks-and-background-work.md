@@ -120,11 +120,14 @@ period late (at most 30 minutes), and a one-shot set for :00 or :30 fires
 up to 90 seconds early. A prompt that's a slash command, such as
 `/babysit-prs`, runs that skill when it fires. When it fires, the transcript shows a dim
 `Running scheduled task` line and the model gets the prompt as its next
-input. Recurring jobs expire after seven days and fire one last time.
-The session transcript records the scheduled prompts. Reloading restores the
-jobs on the selected branch of the same running session. A fork, a new session,
-or reopening the transcript starts with no scheduled jobs. `/clear` asks
-before cancelling active jobs.
+input. Once a recurring job reaches seven days, its next fire is its last.
+
+The session transcript records the scheduled prompts. When you run `/reload`,
+the scheduler restores the jobs on the selected branch of the same running
+session. It drops any recurring job that has reached seven days, even if its
+final fire is still pending. A fork, a new session, or reopening the
+transcript starts with no scheduled jobs. `/clear` asks before cancelling
+active jobs.
 
 `/loop` runs a task repeatedly. One Code hands your input to the model,
 which sets up the loop.
