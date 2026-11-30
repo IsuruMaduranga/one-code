@@ -34,6 +34,16 @@ describe("atomic-write", () => {
 		expect(readdirSync(join(root, "nested")).filter((f) => f.includes(".tmp-"))).toEqual([]);
 	});
 
+	it("removes its temporary file after a failed rename, including on retry", () => {
+		const path = join(root, "settings.json");
+		mkdirSync(path);
+		for (let attempt = 0; attempt < 2; attempt++) {
+			expect(() => writeJsonAtomic(path, { attempt })).toThrow();
+			expect(readdirSync(root)).toEqual(["settings.json"]);
+			expect(statSync(path).isDirectory()).toBe(true);
+		}
+	});
+
 	it("readJsonFile returns undefined for missing or malformed files", () => {
 		expect(readJsonFile(join(root, "missing.json"))).toBeUndefined();
 		writeFileSync(join(root, "bad.json"), "{ nope");

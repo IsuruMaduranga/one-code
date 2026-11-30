@@ -8,23 +8,37 @@
  * users who hand-edit them).
  */
 
-import { lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
-
-let sequence = 0;
+import { randomUUID } from "node:crypto";
+import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 export function writeJsonAtomic(path: string, data: unknown, options: { mode?: number } = {}): void {
 	writeTextAtomic(path, `${JSON.stringify(data, null, 2)}\n`, options);
 }
 
 export function writeTextAtomic(path: string, text: string, options: { mode?: number } = {}): void {
-	mkdirSync(dirname(path), { recursive: true });
-	const tmp = `${path}.tmp-${process.pid}-${++sequence}`;
+	const dir = dirname(path);
+	mkdirSync(dir, { recursive: true });
+	const tmp = join(dir, `.tmp-${randomUUID()}`);
 	// A replacement must not make a private settings file readable by other users.
 	const target = options.mode === undefined ? lstatSync(path, { throwIfNoEntry: false }) : undefined;
 	const mode = options.mode ?? (target?.isFile() ? target.mode & 0o666 : undefined);
-	writeFileSync(tmp, text, { mode });
-	renameSync(tmp, path);
+	const fd = openSync(tmp, "wx", mode);
+	try {
+		try {
+			writeFileSync(fd, text);
+		} finally {
+			closeSync(fd);
+		}
+		renameSync(tmp, path);
+	} catch (error) {
+		try {
+			unlinkSync(tmp);
+		} catch {
+			// A cleanup failure must not hide the original save error.
+		}
+		throw error;
+	}
 }
 
 /** Parse a JSON file, or `undefined` when missing/unreadable/malformed. */
