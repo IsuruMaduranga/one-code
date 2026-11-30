@@ -153,8 +153,8 @@ export function pickAvailableVersion(packument, { minReleaseAgeMs = 0, now = Dat
 }
 
 async function availableVersion(stampPath, minReleaseAgeMs) {
-	const checkedAt = Date.now();
 	const contents = stampPath && await fs.readFile(stampPath, "utf8").catch(() => undefined);
+	const checkedAt = Date.now();
 	let { recent, versions } = parseStamp(contents, checkedAt);
 	if (recent) return versions[minReleaseAgeMs];
 	// An unwritable agent directory still gets the result of this check.
