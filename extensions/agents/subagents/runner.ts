@@ -24,7 +24,7 @@ import { type AgentLoaderOptions, buildAgentLoader, createSharedModelRuntime, di
 import { agentPromptIdentity, PrefixWarmGate, prefixWarmKey, type Release } from "../../lib/side-calls/prefix-warm-gate.ts";
 import type { PermissionBridge } from "../../lib/agents/subagent-gate.ts";
 import type { HookBridge } from "../../lib/agents/hook-bridge.ts";
-import { findConfigured, modelSpec } from "../../lib/models/model-policy.ts";
+import { modelSpec } from "../../lib/models/model-policy.ts";
 import { isModelUnavailableError } from "../../lib/models/classifier-model.ts";
 import { toolLive } from "../../lib/profile/profile.ts";
 import { type LevelOwnership, tierThinkingAt } from "../../lib/models/tier-thinking.ts";
@@ -383,8 +383,13 @@ export class SubagentRuntime {
 	 * hiding it (SUBAGENT-REVIEW M6).
 	 */
 	private async resolveModel(spec: string): Promise<Model<Api>> {
-		let found = findConfigured([...this.modelRuntime.getAvailableSnapshot()], spec);
-		if (!found) found = findConfigured([...(await this.modelRuntime.getAvailable())], spec);
+		const exact = () => this.modelRuntime.getAvailableSnapshot().find((model) => modelSpec(model) === spec);
+		let found = exact();
+		if (!found) {
+			const [provider] = spec.split("/", 1);
+			await this.modelRuntime.refresh({ providers: [provider], allowNetwork: false });
+			found = exact();
+		}
 		if (!found) throw new Error(`model ${spec} not found in the subagent runtime's catalog`);
 		return found;
 	}

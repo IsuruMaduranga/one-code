@@ -6,12 +6,13 @@
  * session factory and the loader are replaced, so the test reads what the
  * runner really passes to pi.
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { tempHome } from "./helpers/temp-home.ts";
 
-const opened: Array<{ session: { customTools?: Array<{ name: string; parameters: unknown }> } }> = [];
+const opened: Array<{ session: { model?: { provider: string; id: string }; customTools?: Array<{ name: string; parameters: unknown }> } }> = [];
 const loaders: Array<{ extraFactories?: Array<(pi: never) => void> }> = [];
 vi.mock("../../extensions/lib/agents/agent-loader.ts", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../../extensions/lib/agents/agent-loader.ts")>()),
@@ -34,6 +35,23 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const parentSendMessage = { type: "object", required: ["to", "message"], properties: { to: { type: "string" }, message: { type: "string" } } };
 const parentAgent = { type: "object", required: ["task"], properties: { task: { type: "string" }, model: { type: "string" } } };
 const nestedAgent = { type: "object", required: ["task"], properties: { task: { type: "string" } } };
+
+it("opens the exact model the parent selected after the child catalog changes", async () => {
+	const { home, cwd } = tempHome("oc-child-catalog-");
+	vi.stubEnv("PI_CODING_AGENT_DIR", home);
+	vi.stubEnv("PI_OFFLINE", "1");
+	const setModels = (...ids: string[]) => writeFileSync(join(home, "models.json"), JSON.stringify({
+		providers: { fixture: { baseUrl: "https://model.invalid", api: "openai-completions", apiKey: "fixture", models: ids.map((id) => ({ id })) } },
+	}));
+	setModels("opus-fast");
+	const runtime = await SubagentRuntime.create(cwd);
+	const build = (runtime as unknown as { buildChildSession(spec: unknown, handback: unknown): Promise<unknown> }).buildChildSession.bind(runtime);
+	const open = () => build({ cwd, sessionDir: cwd, model: "fixture/opus" }, new SessionTurnTracker());
+	await expect(open()).rejects.toThrow("model fixture/opus not found");
+	setModels("opus-fast", "opus");
+	await open();
+	expect(opened.at(-1)?.session.model).toMatchObject({ provider: "fixture", id: "opus" });
+});
 
 async function customTools(spec: Record<string, unknown>) {
 	const runtime = await SubagentRuntime.create(dir);
