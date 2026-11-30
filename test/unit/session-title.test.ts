@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import type { Context, SimpleStreamOptions } from "@earendil-works/pi-ai";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import sessionTitleExtension from "../../extensions/agents/session-title/index.ts";
 import {
 	firstUserText,
@@ -8,6 +9,7 @@ import {
 	sessionTitleInput as titleInput,
 } from "../../extensions/agents/session-title/title.ts";
 import { requireText } from "../../extensions/lib/profile/profile.ts";
+import { setSecretValues } from "../../extensions/lib/profile/secrets.ts";
 import { createFakeCtx, createFakePi } from "./helpers/fake-pi.ts";
 import { registryStream } from "./helpers/side-call-registry.ts";
 
@@ -82,20 +84,41 @@ describe("session-title wiring on a run an extension opened", () => {
 });
 
 describe("session-title request", () => {
-	it("goes through the model registry keyed `<session>:title`", async () => {
+	const value = "fictional-session-title-token";
+	const placeholder = "[secret:title]";
+	const suffix = "a".repeat(SESSION_TEXT_LIMIT - placeholder.length);
+	afterEach(() => setSecretValues("session-title-test", []));
+
+	it.each([
+		{ scenario: "keeps ordinary text", first: undefined, prompt: "Fix the login button", expected: "Fix the login button" },
+		{ scenario: "redacts the first prompt", first: undefined, prompt: `Check ${value}`, expected: `Check ${placeholder}` },
+		{
+			scenario: "redacts a resumed first message before clipping",
+			first: `Check ${value}${suffix}`,
+			prompt: "Continue",
+			expected: placeholder + suffix,
+		},
+	])("$scenario in the request to the model registry", async ({ first, prompt, expected }) => {
+		setSecretValues("session-title-test", [{ value, name: "title" }]);
 		const model = { provider: "openai", id: "gpt-test", api: "openai-responses", contextWindow: 400_000, maxTokens: 32_000, cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } };
-		const complete = vi.fn(async () => ({ role: "assistant", content: [{ type: "text", text: '{"title": "Fix the login button"}' }], stopReason: "stop", usage: {} }));
+		const complete = vi.fn(async (_model: unknown, _context: Context, _options: SimpleStreamOptions) => ({
+			role: "assistant", content: [{ type: "text", text: '{"title": "Fix the login button"}' }], stopReason: "stop", usage: {},
+		}));
 		const fake = createFakePi();
 		sessionTitleExtension(fake.pi as never);
 		const ctx = createFakeCtx({
 			mode: "tui",
 			model,
-			sessionManager: { getEntries: () => [], getSessionId: () => "session-7" },
+			sessionManager: {
+				getEntries: () => first === undefined ? [] : [{ type: "message", message: { role: "user", content: first } }],
+				getSessionId: () => "session-7",
+			},
 			modelRegistry: { getAvailable: () => [model], getApiKeyAndHeaders: async () => ({ ok: true }), streamSimple: registryStream(complete) },
 		});
-		await fake.fire("before_agent_start", { messageType: "user", prompt: "Fix the login button" }, ctx);
+		await fake.fire("before_agent_start", { messageType: "user", prompt }, ctx);
 		await vi.waitFor(() => expect(complete).toHaveBeenCalledTimes(1));
-		const options = (complete.mock.calls[0] as unknown[])[2] as { sessionId?: string };
+		const [, context, options] = complete.mock.calls[0];
+		expect(context.messages).toEqual([{ role: "user", content: requireText("sessionTitle").user(expected), timestamp: expect.any(Number) }]);
 		expect(options.sessionId).toBe("session-7:title");
 		await vi.waitFor(() => expect(fake.pi.setSessionName).toHaveBeenCalledWith("Fix the login button"));
 	});
