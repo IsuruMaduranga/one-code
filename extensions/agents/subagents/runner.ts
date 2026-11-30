@@ -704,6 +704,7 @@ export class SubagentRuntime {
 		let exited = false;
 		let exitPromise: Promise<void> | undefined;
 		let turnActive = false;
+		const canStartTurn = () => !turnActive && !tracker.runStarted && session.isIdle;
 		let firstTurn = true;
 		let turnTimer: ReturnType<typeof setTimeout> | undefined;
 		const clearTurnCap = () => {
@@ -730,6 +731,8 @@ export class SubagentRuntime {
 			tracker,
 			options.onProgress,
 			() => {
+				// A deadline can report early. Only this event releases the tracker for the next turn.
+				tracker.runStarted = false;
 				finishTurn(tracker.turnOutcome());
 				releasePending();
 			},
@@ -749,6 +752,7 @@ export class SubagentRuntime {
 		 * and dispatched by finishTurn as the next turn (SUBAGENT-REVIEW L6).
 		 */
 		let pendingSend: string | undefined;
+		const busy = () => turnActive || pendingSend !== undefined || !session.isIdle;
 		const startTurn = (message: string): void => {
 			tracker.beginTurn();
 			turnActive = true;
@@ -803,7 +807,7 @@ export class SubagentRuntime {
 			});
 		};
 		const releasePending = () => {
-			if (pendingSend === undefined || exited || turnActive || !session.isIdle) return;
+			if (pendingSend === undefined || exited || !canStartTurn()) return;
 			const message = pendingSend;
 			pendingSend = undefined;
 			startTurn(message);
@@ -814,11 +818,11 @@ export class SubagentRuntime {
 				// Gate on our own synchronous turnActive flag, not session.isIdle alone:
 				// isIdle only flips deep inside prompt() after real awaits, so two rapid
 				// sends could both see an idle session and issue concurrent prompts.
-				if (!turnActive && session.isIdle) {
+				if (canStartTurn()) {
 					startTurn(message);
 					return "started";
 				}
-				if (turnActive && session.isIdle) {
+				if (session.isIdle || (!turnActive && tracker.runStarted)) {
 					// Settle window (see pendingSend). Only one message can ride it; a
 					// second one joins the held one as the same next turn.
 					pendingSend = pendingSend === undefined ? message : `${pendingSend}\n\n${message}`;
@@ -837,7 +841,7 @@ export class SubagentRuntime {
 					session.sessionManager.appendCustomEntry(customType, data);
 				},
 			},
-			busy: () => turnActive || !session.isIdle,
+			busy,
 			exited: () => exited,
 			kill: () => {
 				if (exited) return exitPromise ?? Promise.resolve();
@@ -863,7 +867,7 @@ export class SubagentRuntime {
 					}));
 			},
 			release: () => {
-				if (exited || turnActive || !session.isIdle) return;
+				if (exited || busy()) return;
 				exited = true;
 				discard();
 				options.onExit?.();

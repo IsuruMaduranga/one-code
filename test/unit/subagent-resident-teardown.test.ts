@@ -257,6 +257,28 @@ describe("a kill as the turn ends on its own", () => {
 		await handle.kill();
 	});
 
+	it.each([true, false])("keeps messages sent during settle when the deadline has fired: %s", async (expired) => {
+		vi.useFakeTimers();
+		const { handle, outcomes, run, settle, session } = await resident();
+		run("First finished", true);
+		if (expired) await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+		expect(handle.busy()).toBe(!expired);
+		expect(await handle.send("Second task")).toBe("started");
+		expect(await handle.send("One more detail")).toBe("started");
+		expect(handle.busy()).toBe(true);
+		handle.release();
+		expect(handle.exited()).toBe(false);
+		// pi defers prompts sent while its settle handlers run. The previous
+		// settle reaches subscribers before the next run begins.
+		settle();
+		run("Second finished", true);
+		settle();
+		await handle.kill();
+		expect(session.prompt).toHaveBeenCalledTimes(2);
+		expect(session.prompt).toHaveBeenNthCalledWith(2, "Second task\n\nOne more detail", { expandPromptTemplates: false });
+		expect(outcomes.map((outcome) => outcome.output)).toEqual(["First finished", "Second finished"]);
+	});
+
 	it("still reports a resident turn the kill cut short as stopped", async () => {
 		const { handle, outcomes, run } = await resident();
 		run("Halfway there.", false);
