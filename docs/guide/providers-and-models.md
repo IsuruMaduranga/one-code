@@ -10,10 +10,9 @@ search API.
 
 ## Connect your first provider
 
-You need one provider API key to start. On the first run there is no
-provider yet, so the banner shows `model none` and points you at `/login`.
-Start One Code and run `/login` to pick a provider and paste a key, or sign
-in through the browser where the provider supports it:
+If you haven't connected a provider yet, the banner shows `model none`
+and points you at `/login`. Run it to sign in with a supported account,
+such as ChatGPT, or enter a provider's API key.
 
 ```bash
 cd your-project
@@ -166,6 +165,10 @@ non-tiny model, `sonnet` the cheapest workhorse or frontier model, and
 with `/auto-mode model` or give its full ID, such as
 `/auto-mode model anthropic/claude-sonnet-5-5`.
 
+In settings for the subagent model, classifier model, or a tier override,
+a name with a slash means `provider/model-id`. Keep the gateway name in
+front of the full model ID, as in `openrouter/meta-llama/llama-3.3-70b-instruct`.
+
 An automatic pick is always a model the public catalogs know and consider
 current. It skips a model that a newer one from the same vendor replaces at
 about the same price, one more than two years older than its vendor's newest
@@ -248,9 +251,9 @@ start a session or switch models. To turn off catalog downloads, set
 `PI_OFFLINE=1`.
 
 If you disagree with a tier, set it yourself in `~/.onecode/settings.json`.
-Key it by `provider/id`, or by the model id alone, spelled exactly as the
-provider spells it (on OpenRouter that includes the vendor, as in
-`z-ai/glm-5.3-flash`). An id alone applies on every provider that uses it:
+Use `provider/model-id` to set the tier on one provider. If the model ID
+contains no slash, you can use it alone to set the tier on every provider
+that uses that ID.
 
 ```json
 {
