@@ -664,7 +664,14 @@ async function sweep() {
 	console.log(`${runs.length - bad}/${runs.length} sweep runs ok`);
 	process.exit(bad > 0 ? 1 : 0);
 }
-if (opts.sweep) await sweep();
+if (opts.sweep) {
+	// The sweep runs its own fixed set of feature combinations; a filter would be ignored.
+	if (opts.only) {
+		console.error("--only does not apply to --sweep: the sweep always runs every combination");
+		process.exit(2);
+	}
+	await sweep();
+}
 
 const selected = selectCases(CONFIGS, opts.only, (c) => c.name);
 mkdirSync(goldenDir, { recursive: true });

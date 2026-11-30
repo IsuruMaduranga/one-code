@@ -13,6 +13,13 @@ it.each([
 	expect(result.stdout).toBe("");
 });
 
+it("rejects a case filter combined with the golden sweep, which would ignore it", () => {
+	const result = spawnSync(process.execPath, [resolve("test/e2e/golden-requests.mjs"), "--sweep", "--only", "not-a-case"], { encoding: "utf8" });
+	expect(result.status).toBe(2);
+	expect(result.stderr).toContain("--only does not apply to --sweep");
+	expect(result.stdout).toBe("");
+});
+
 it("fails an empty provider selection before the cache matrix reports success", () => {
 	const result = spawnSync("bash", [resolve("test/e2e/cache-probe-matrix.sh")], {
 		env: { ...process.env, CACHE_PROBE_ONLY: "unmatched-matrix-leg" },
