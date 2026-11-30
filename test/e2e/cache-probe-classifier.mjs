@@ -97,8 +97,18 @@ if (args.includes("--review")) {
 		// The classifier row omits the reason. The harness prepends it to the Agent result in its own block.
 		const warning = /^<system-reminder>\nSECURITY WARNING: This subagent's report is UNREVIEWED - (.+), so before acting on it,/;
 		const policyRefusal = /^(?:This request was blocked\b.*\b(?:terms of service|usage polic(?:y|ies))|The model refused to complete the request$|Provider stopped with: sensitive$)/i;
-		const results = events.filter(({ type, message }) => type === "message_end" && message?.role === "toolResult" && message.toolName === "Agent");
+		const returnsHandBack = (toolName) => toolName === "Agent" || toolName === "SendMessage";
+		const results = events.filter(({ type, message }) => type === "message_end" && message?.role === "toolResult" && returnsHandBack(message.toolName));
+		const starts = events.filter((event) => event.type === "tool_execution_start" && returnsHandBack(event.toolName));
+		const callId = starts.length === 1 && starts[0].toolName === "Agent" ? starts[0].toolCallId : undefined;
+		// A later child call also identifies a second hand-back when the events stop after the first result.
+		const laterCall = recorded.slice(recorded.indexOf(reviews[0]) + 1).some((row) => returnsHandBack(row.tool));
 		if (!results.length) failures.push("the review events contain no completed Agent result");
+		else if (!callId || results.length !== 1 || results[0].message.toolName !== "Agent" || results[0].message.toolCallId !== callId || laterCall) {
+			failures.push("the review phase needs exactly one Agent call and its matching completed result");
+		} else if (results[0].message.isError) {
+			failures.push("the Agent returned an error");
+		}
 		for (const { message } of results) {
 			const block = message.content?.[0];
 			const note = block?.type === "text" && block.text.match(warning)?.[1];
