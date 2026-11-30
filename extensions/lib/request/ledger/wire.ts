@@ -361,6 +361,7 @@ const ROOT_KEYWORDS = ["additionalProperties", "$schema", "$defs", "definitions"
 /** A declaration's `strict` flag, wherever its API keeps it; absent reads as false. */
 function strictOf(tool: unknown): boolean {
 	if (!isPlainObject(tool)) return false;
+	if (isPlainObject(tool.toolSpec)) return tool.toolSpec.strict === true;
 	return (isPlainObject(tool.function) ? tool.function.strict : tool.strict) === true;
 }
 

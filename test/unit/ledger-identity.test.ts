@@ -115,6 +115,14 @@ describe("mergeDeclarations", () => {
 		expect(mergeDeclarations([open], [closed])).toEqual([closed]);
 	});
 
+	it("keeps the Bedrock adapter's strict-tool fallback when the schema is already closed", () => {
+		const inputSchema = { json: { type: "object", properties: { key: { type: "string" } }, required: ["key"], additionalProperties: false } };
+		const fallback = { toolSpec: { name: "lookup", inputSchema } };
+		const strict = { toolSpec: { ...fallback.toolSpec, strict: true } };
+		expect(mergeDeclarations([strict], [fallback])).toEqual([fallback]);
+		expect(mergeDeclarations([fallback], [strict])).toEqual([strict]);
+	});
+
 	// A flat schema with every property required is the same strict or not, but for the root keyword the merge ignores.
 	it("takes the live declaration when the strict flag changed", () => {
 		const schema = { type: "object", properties: { path: { type: "string" } }, required: ["path"] };
