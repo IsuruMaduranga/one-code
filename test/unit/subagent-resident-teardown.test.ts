@@ -60,6 +60,7 @@ describe("blocking run startup cancellation", () => {
 		expect(session.prompt).not.toHaveBeenCalled();
 		expect(session.dispose).toHaveBeenCalledOnce();
 		expect(result.failed).toBe(true);
+		expect(result.aborted).toBe("stopped");
 	});
 });
 

@@ -657,10 +657,9 @@ export class SubagentRuntime {
 					// abort() is a no-op before the prompt starts. Every cancellation
 					// source (signal, kill, wall-clock cap) marks the tracker first,
 					// including one that landed during construction or the prefix wait.
-					if (tracker.aborted) throw new Error("cancelled before the first request was sent");
 					// No template/command expansion: a task starting with "/" is text, not
 					// a command lookup (pi's own sendUserMessage does the same — L2).
-					await session.prompt(options.task, { expandPromptTemplates: false });
+					if (!tracker.aborted) await session.prompt(options.task, { expandPromptTemplates: false });
 				} finally {
 					releasePrefix?.(false);
 				}
