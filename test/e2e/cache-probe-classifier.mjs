@@ -45,9 +45,11 @@
  * rule.
  *
  * Usage: node test/e2e/cache-probe-classifier.mjs <classifier.jsonl> [--slack N] [--review]
- * Exit 1 on a failed check.
+ * Exit 1 on a failed check, or 77 when a provider refusal leaves the review
+ * unmeasured. The provider's reason is in the sibling review-events.jsonl.
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { allowance, hostNote, hostsNote, lookupHosts } from "./cache-hosts.mjs";
 
 const args = process.argv.slice(2);
@@ -59,11 +61,13 @@ if (!file) {
 const slackIndex = args.indexOf("--slack");
 const slack = slackIndex === -1 ? 0 : Number(args[slackIndex + 1] ?? 0);
 
-const rows = readFileSync(file, "utf8")
+const readRows = (path) => readFileSync(path, "utf8")
 	.split("\n")
 	.filter((l) => l.trim())
-	.map((l) => JSON.parse(l))
-	.filter((r) => r.stopReason !== "error" && r.stopReason !== "aborted");
+	.map((l) => JSON.parse(l));
+const recorded = readRows(file);
+const hasCacheSample = (r) => r.stopReason !== "error" && r.stopReason !== "aborted";
+const rows = recorded.filter(hasCacheSample);
 
 const firstDiff = (a, b) => {
 	let i = 0;
@@ -73,11 +77,32 @@ const firstDiff = (a, b) => {
 
 const failures = [];
 const warnings = [];
+const refusals = [];
 if (args.includes("--review")) {
-	const at = rows.findIndex((r) => r.tool === "subagent-review");
-	if (at < 1) failures.push(at === -1 ? "no hand-back review was recorded; did the model call the Agent tool, and did the child make a gated call?" : "the hand-back review is the first classifier call; nothing before it to read from");
+	const reviews = recorded.filter((r) => r.tool === "subagent-review");
+	const last = reviews.at(-1);
+	if (!last) failures.push("no hand-back review was recorded; did the model call the Agent tool, and did the child make a gated call?");
+	else if (!recorded.slice(0, recorded.indexOf(reviews[0])).some(hasCacheSample)) failures.push("the hand-back review is the first classifier call; nothing before it to read from");
+	const events = join(dirname(file), "review-events.jsonl");
+	let explained = false;
+	if (reviews.some((r) => r.stopReason === "error") && existsSync(events)) {
+		// The classifier row omits the reason. The harness prepends it to the Agent result in its own block.
+		const warning = /^<system-reminder>\nSECURITY WARNING: This subagent's report is UNREVIEWED - (.+), so before acting on it,/;
+		const policyRefusal = /^(?:This request was blocked\b.*\b(?:terms of service|usage polic(?:y|ies))|The model refused to complete the request$|Provider stopped with: sensitive$)/i;
+		for (const { type, message } of readRows(events)) {
+			if (type !== "message_end" || message?.role !== "toolResult" || message.toolName !== "Agent") continue;
+			const block = message.content?.[0];
+			const note = block?.type === "text" && block.text.match(warning)?.[1];
+			if (!note) continue;
+			explained = true;
+			const reason = note.match(/^The auto-mode classifier returned no verdict \((.+)\)$/)?.[1];
+			if (reason && policyRefusal.test(reason)) refusals.push(reason);
+			else failures.push(`hand-back review ended with ${reason ? "error" : "no verdict"}. ${note}`);
+		}
+	}
+	if (last && !hasCacheSample(last) && !explained) failures.push(`hand-back review ended with ${last.stopReason} without a confirmed provider refusal`);
 }
-if (rows.length < 2) failures.push(`only ${rows.length} classifier request(s) recorded; the check needs at least two gated calls`);
+if (rows.length < 2 && !refusals.length) failures.push(`only ${rows.length} classifier request(s) recorded; the check needs at least two gated calls`);
 
 const calls = rows.map((r) => {
 	const u = r.usage ?? {};
@@ -152,5 +177,12 @@ const phaseHosts = hostsNote(calls.map(hostOf));
 const withHosts = (line) => (line.includes(" [host ") ? line : `${line}${phaseHosts}`);
 for (const w of warnings) console.log(`WARN  ${withHosts(w)}`);
 for (const f of failures) console.log(`FAIL  ${withHosts(f)}`);
-console.log(failures.length === 0 ? `PASS  classifier transcript cached across ${calls.length} requests${phaseHosts}` : `FAILED  ${failures.length} classifier check(s)${phaseHosts}`);
-process.exit(failures.length === 0 ? 0 : 1);
+for (const reason of refusals) console.log(`REFUSED  hand-back review not checked. ${reason}`);
+if (failures.length) {
+	console.log(`FAILED  ${failures.length} classifier check(s)${phaseHosts}`);
+	process.exitCode = 1;
+} else if (refusals.length) {
+	process.exitCode = 77;
+} else {
+	console.log(`PASS  classifier transcript cached across ${calls.length} requests${phaseHosts}`);
+}
