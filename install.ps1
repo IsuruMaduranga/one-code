@@ -56,10 +56,10 @@ function Get-OneCodeNodeArch {
 
 # The version of the `node` on PATH, or $null when there is none or it does not answer.
 function Get-OneCodeNodeVersion {
-    $node = Get-Command node -CommandType Application -ErrorAction SilentlyContinue
-    if (-not $node) { return $null }
+    param($Node)
+    if (-not $Node) { return $null }
     try {
-        $raw = (& $node.Source --version 2>$null | Select-Object -First 1)
+        $raw = (& $Node.Source --version 2>$null | Select-Object -First 1)
         if ($raw -match '^v(\d+\.\d+\.\d+)') { return [version]$Matches[1] }
     } catch { }
     return $null
@@ -173,14 +173,15 @@ function Install-OneCode {
 
     # 1. Node.js
     $nodeDir = $null
-    $existing = Get-OneCodeNodeVersion
+    $node = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $existing = Get-OneCodeNodeVersion -Node $node
     if ($env:ONECODE_INSTALL_NODE -eq '1' -or -not $existing -or $existing -lt $OneCodeMinNodeVersion) {
         if ($existing) { Write-OneCodeStep "found Node.js $existing, need $OneCodeMinNodeVersion or later" }
         else { Write-OneCodeStep 'no Node.js on PATH' }
         $nodeDir = Install-OneCodeStandaloneNode
         if (Add-OneCodeUserPath -Folder $nodeDir) { $pathChanged = $true }
     } else {
-        $nodeDir = Split-Path -Parent (Get-Command node -CommandType Application).Source
+        $nodeDir = Split-Path -Parent $node.Source
         Write-OneCodeStep "using Node.js $existing at $nodeDir"
     }
 
