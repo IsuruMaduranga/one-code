@@ -166,9 +166,9 @@ non-tiny model, `sonnet` the cheapest workhorse or frontier model, and
 with `/auto-mode model` or give its full ID, such as
 `/auto-mode model anthropic/claude-sonnet-5-5`.
 
-In settings for the subagent model, classifier model, or a tier override,
-a name with a slash means `provider/model-id`. Keep the gateway name in
-front of the full model ID, as in `openrouter/meta-llama/llama-3.3-70b-instruct`.
+In the subagent and classifier model settings, a name with a slash means
+`provider/model-id`. To use a gateway, include its name before the full
+model ID, as in `openrouter/meta-llama/llama-3.3-70b-instruct`.
 
 An automatic pick is always a model the public catalogs know and consider
 current. It skips a model that a newer one from the same vendor replaces at
@@ -252,9 +252,11 @@ start a session or switch models. To turn off catalog downloads, set
 `PI_OFFLINE=1`.
 
 If you disagree with a tier, set it yourself in `~/.onecode/settings.json`.
-Use `provider/model-id` to set the tier on one provider. If the model ID
-contains no slash, you can use it alone to set the tier on every provider
-that uses that ID.
+For each model, One Code first looks up `provider/model-id`, then the
+exact model ID, including any slashes. For example, `openai/gpt-6-astra`
+matches the direct OpenAI model and OpenRouter's model with that ID.
+Set `openrouter/openai/gpt-6-astra` to give the OpenRouter model a
+different tier.
 
 ```json
 {
