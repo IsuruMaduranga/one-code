@@ -88,7 +88,7 @@ describe("a declared product setting", () => {
 	it("refuses the source provider's switch key, which the base reads from the product's user file", () => {
 		useProfile({ settings: { savedMode: { type: "string", description: "d" } } });
 		const provider = join(import.meta.dirname, "declared-settings-switch-provider");
-		shareModuleForTest(profileModuleKey(provider), { sources: { switch: { key: "savedMode" } } });
+		shareModuleForTest(profileModuleKey(provider), { sources: { open: () => ({}), switch: { key: "savedMode" } } });
 		setActiveProfileForTest({ ...activeProfile(), sourcesModule: provider });
 		const { home, cwd } = tempHome("declared-settings-switch-");
 		write(productSettingsPath(home), { savedMode: "independent" });

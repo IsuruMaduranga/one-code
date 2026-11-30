@@ -641,7 +641,14 @@ export function profileModuleKey(absolutePath: string): string {
  */
 export function sourceProvider(): SourceProvider | undefined {
 	const path = activeProfile().sourcesModule;
-	return path ? sharedModule<{ sources: SourceProvider }>(profileModuleKey(path), path).sources : undefined;
+	if (!path) return undefined;
+	try {
+		const module = sharedModule<{ sources?: SourceProvider } | null>(profileModuleKey(path), path);
+		if (typeof module?.sources?.open !== "function") throw new Error('export a named "sources" object with an open({ home }) method.');
+		return module.sources;
+	} catch (error) {
+		failClosed(error, `The profile's sources module ${path}`);
+	}
 }
 
 /** Test seam: use `resolved` as the active profile (`undefined` resolves the shipped one again). */

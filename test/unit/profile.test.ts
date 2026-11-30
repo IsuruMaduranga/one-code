@@ -2,11 +2,13 @@
  * The profile in force (lib/profile/profile.ts), the feature() wrapper's view of pi
  * (lib/profile/feature.ts), and the permission gate's use of the tool switches.
  */
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { sourceFiles } from "./helpers/import-graph.ts";
+import { tempHome } from "./helpers/temp-home.ts";
 import { childExtensionPaths } from "../../extensions/lib/agents/child-extensions.ts";
 import { feature, profiledPi } from "../../extensions/lib/profile/feature.ts";
 import { activeProfile, resolveProfile, setActiveProfileForTest, TEXT_GROUP_READERS } from "../../extensions/lib/profile/profile.ts";
@@ -35,6 +37,33 @@ afterEach(() => setActiveProfileForTest(undefined));
 
 const endsWith = (paths: string[], entry: string) => paths.some((p) => p.replaceAll("\\", "/").endsWith(entry));
 const tool = (name: string) => ({ name, label: name, description: name, parameters: {}, execute: async () => ({ content: [], details: {} }) });
+
+describe("a profile's source provider", () => {
+	it.each([
+		["export const sources = { open: () => ({ name: 'Fixture source' }) };", true],
+		["export default { open: () => ({ name: 'Fixture source' }) };", false],
+		["export const sources = {};", false],
+	])("loads a named provider or stops with the module and the required export (%s)", (source, valid) => {
+		const { cwd } = tempHome("profile-sources-");
+		const path = join(cwd, "provider.mjs");
+		writeFileSync(path, source);
+		const profileModule = new URL("../../extensions/lib/profile/profile.ts", import.meta.url).href;
+		const sourcesModule = new URL("../../extensions/lib/profile/sources.ts", import.meta.url).href;
+		const script = `
+			import { setActiveProfileForTest } from ${JSON.stringify(profileModule)};
+			import { openSources } from ${JSON.stringify(sourcesModule)};
+			setActiveProfileForTest({ sourcesModule: process.argv[1] });
+			console.log(openSources(process.cwd()).name);
+		`;
+		const run = spawnSync(process.execPath, ["--input-type=module", "-e", script, path], { cwd, encoding: "utf8" });
+		expect(run.status, run.stderr).toBe(valid ? 0 : 1);
+		if (valid) expect(run.stdout.trim()).toBe("Fixture source");
+		else {
+			expect(run.stderr).toContain(path);
+			expect(run.stderr).toContain('export a named "sources" object with an open({ home }) method');
+		}
+	});
+});
 
 describe("resolveProfile", () => {
 	it("ONECODE_TOOLS_OFF only turns tools off", () => {
