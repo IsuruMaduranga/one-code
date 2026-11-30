@@ -260,8 +260,9 @@ export function claimMessages(dir: string, id: string): PeerMessage[] {
 /** Read the newest valid waiting message for the held-mail notice, leaving the inbox untouched. */
 export function peekLatestMessage(dir: string, id: string): PeerMessage | undefined {
 	const inbox = inboxDir(dir, id);
-	for (const name of waitingFiles(dir, id).reverse()) {
-		const message = readMessageFile(join(inbox, name));
+	const names = waitingFiles(dir, id);
+	for (let i = names.length - 1; i >= 0; i--) {
+		const message = readMessageFile(join(inbox, names[i]));
 		if (message) return message;
 	}
 	return undefined;
