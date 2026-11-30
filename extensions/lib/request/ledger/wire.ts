@@ -39,7 +39,7 @@ export function listKey(api: string): "messages" | "input" | "contents" {
  * Responses call's `arguments`) and a tool's schema. A `cache_control` key
  * inside one is content.
  */
-const DATA_FIELDS: ReadonlySet<string> = new Set(["input", "args", "arguments", "input_schema", "inputSchema", "parameters"]);
+export const DATA_FIELDS: ReadonlySet<string> = new Set(["input", "args", "arguments", "input_schema", "inputSchema", "parameters"]);
 
 /** Remove cache markers outside `DATA_FIELDS`. A Bedrock wire tail keeps byte arrays. Records use numbered JSON properties. */
 export function stripMarkers<T>(value: T, preserveBytes = false): T {

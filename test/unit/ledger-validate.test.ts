@@ -45,6 +45,32 @@ describe("ledger validate", () => {
 		expect(validateRequest(body([user("one"), assistant("1"), loaded]), api)).toEqual([{ kind: "undeclared", name: "gone", index: 2 }]);
 	});
 
+	it("preserves reference-shaped tool arguments when it repairs a real undeclared reference", () => {
+		const sample = { type: "tool_reference", tool_name: "gone" };
+		const valid = { type: "tool_reference", tool_name: "probe_echo" };
+		const call = { role: "assistant", content: [{ type: "tool_use", name: "read", id: "c1", input: { examples: [sample] } }] };
+		const result = (content: unknown[]) => ({ role: "user", content: [{ type: "tool_result", tool_use_id: "c1", content }] });
+		const request = body([call, result([sample, valid])]);
+		const problems = validateRequest(request, api);
+		expect(problems).toEqual([{ kind: "undeclared", name: "gone", index: 1 }]);
+		const repaired = repairRequest(request, api, problems);
+		expect(repaired.messages).toEqual([call, result([valid])]);
+		const facts: ToldFact[] = [{ kind: "tools", names: ["gone", "probe_echo"], callable: true }];
+		expect(deliveredAfterRepair(repaired, api, { consumed: [], facts }, []).facts).toEqual([{ ...facts[0], names: ["probe_echo"] }]);
+	});
+
+	it("keeps application data out of validation on Google, Bedrock and Responses", () => {
+		const examples = [{ type: "tool_reference", tool_name: "sample" }];
+		const google = { contents: [{ role: "model", parts: [{ functionCall: { name: "read", args: { examples } } }] }] };
+		const bedrock = { messages: [{ role: "assistant", content: [{ toolUse: { name: "read", input: { examples } } }] }] };
+		const responses = { input: [{ type: "additional_tools", role: "developer", tools: [{ type: "function", name: "read", parameters: { examples } }] }] };
+		expect([
+			validateRequest(google, "google-generative-ai"),
+			validateRequest(bedrock, "bedrock-converse-stream"),
+			validateRequest(responses, "openai-responses"),
+		]).toEqual([[], [], []]);
+	});
+
 	it("checks only references on non-Anthropic shapes, which take a system message anywhere", () => {
 		const responses = { model: "gpt-6", instructions: "x", tools: [], input: [{ role: "developer", content: "note" }, { role: "user", content: "hi" }] };
 		expect(validateRequest(responses, "openai-responses")).toEqual([]);
