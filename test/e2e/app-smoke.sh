@@ -113,7 +113,7 @@ echo "PASS: onecode doctor ran and honored the offline flag and environment."
 
 # Scratch git project as cwd, and a throwaway HOME so nothing touches real state.
 mkdir -p "$S/proj"
-(cd "$S/proj" && git init -q && printf '# Smoke project\n' > CLAUDE.md && git add . && git -c user.name=smoke -c user.email=smoke@example.invalid commit -qm init)
+(cd "$S/proj" && git init -q && printf '# Smoke project\n' > CLAUDE.md && git add . && git -c user.name=smoke -c user.email=smoke@example.invalid commit --no-gpg-sign -qm init)
 
 # stdin is /dev/null so the run never waits on input inherited from the caller's
 # shell (an agent shell keeps stdin open, and this step hung on it).
