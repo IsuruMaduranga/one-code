@@ -145,6 +145,20 @@ describe("known marketplaces registry", () => {
 		expect(again.installLocation).toBe(join(root, "marketplaces", OFFICIAL_MARKETPLACE_NAME));
 		expect(isStale({ ...entry, lastUpdated: new Date().toISOString() })).toBe(false);
 	});
+
+	it("preserves a malformed registry when the panel registers the official marketplace", () => {
+		const path = join(root, "known_marketplaces.json");
+		const company = { source: { source: "directory", path: root }, installLocation: root, lastUpdated: "2026-11-30" };
+		const malformed = `{"company":${JSON.stringify(company)},}`;
+		writeFileSync(path, malformed);
+		const register = () => ensureOfficialRegistered(root, join(root, "marketplaces", OFFICIAL_MARKETPLACE_NAME));
+		expect(register).toThrow(path);
+		expect(readFileSync(path, "utf-8")).toBe(malformed);
+
+		writeFileSync(path, JSON.stringify({ company }));
+		register();
+		expect(Object.keys(readKnownMarketplaces(root))).toEqual(["company", OFFICIAL_MARKETPLACE_NAME]);
+	});
 });
 
 describe("syncMarketplace (offline sources)", () => {
