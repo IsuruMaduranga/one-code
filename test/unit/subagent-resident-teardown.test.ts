@@ -24,6 +24,7 @@ beforeEach(() => {
 	vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
 });
 afterEach(() => {
+	vi.useRealTimers();
 	vi.restoreAllMocks();
 	vi.unstubAllEnvs();
 	rmSync(agentDir, { recursive: true, force: true });
@@ -243,14 +244,17 @@ describe("a kill as the turn ends on its own", () => {
 		return { handle, outcomes, ...scripted };
 	}
 
-	it("reports a resident turn pi already ended as it ended", async () => {
+	it.each(["handle", "deadline"])("preserves a finished resident turn when its %s stops it", async (source) => {
+		vi.useFakeTimers();
 		const { handle, outcomes, run } = await resident();
 		run("The integration is built.", true);
-		await handle.kill();
+		if (source === "deadline") await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+		else await handle.kill();
 		expect(outcomes).toHaveLength(1);
 		expect(outcomes[0].output).toBe("The integration is built.");
 		expect(outcomes[0].failed).toBeUndefined();
 		expect(outcomes[0].aborted).toBeUndefined();
+		await handle.kill();
 	});
 
 	it("still reports a resident turn the kill cut short as stopped", async () => {
@@ -312,15 +316,19 @@ describe("a kill as the turn ends on its own", () => {
 		expect(live.get("r1")!.status).toBe("running");
 	});
 
-	it("reports a blocking run pi already ended as it ended", async () => {
+	it.each(["handle", "parent signal", "deadline"])("preserves a finished blocking run when its %s stops it", async (source) => {
+		vi.useFakeTimers();
 		const runtime = await SubagentRuntime.create(agentDir);
 		const scripted = scriptedSession();
 		vi.spyOn(SubagentRuntime.prototype as never, "buildChildSession").mockResolvedValue({ session: scripted.session } as never);
 		vi.spyOn(SubagentRuntime.prototype as never, "admitPrefix").mockResolvedValue((() => {}) as never);
-		const handle = runtime.run({ cwd: agentDir, task: "Check again", onProgress: () => {} });
+		const parent = new AbortController();
+		const handle = runtime.run({ cwd: agentDir, task: "Check again", onProgress: () => {}, signal: parent.signal });
 		await vi.waitFor(() => expect(scripted.session.prompt).toHaveBeenCalled());
 		scripted.run("All checks pass.", true);
-		handle.kill();
+		if (source === "handle") handle.kill();
+		else if (source === "parent signal") parent.abort();
+		else await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
 		scripted.finishPrompt();
 		const result = await handle.result;
 		expect(result.output).toBe("All checks pass.");

@@ -69,7 +69,7 @@ export class SessionTurnTracker implements HandbackSlot, TurnFailureSink {
 	 * pi started this turn's run (`agent_start`). With the session idle again
 	 * the run has ended, even before `agent_settled` reaches this tracker (pi
 	 * awaits the child's extension handlers first): a kill then finds a turn
-	 * that finished on its own (runner.ts `settledInPi`).
+	 * that finished on its own (runner.ts `markInterruptedTurn`).
 	 */
 	runStarted = false;
 	/**

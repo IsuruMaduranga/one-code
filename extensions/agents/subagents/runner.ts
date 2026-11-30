@@ -208,14 +208,11 @@ export function applyChildTierDefault(session: Pick<AgentSession, "model" | "set
 }
 
 /**
- * Whether pi has already ended the turn's run: it started (`agent_start`) and
- * the session is idle again, while pi still awaits the child's `agent_settled`
- * handlers before the settle event reaches the tracker. A kill in that window
- * cuts nothing short, so the turn keeps its real outcome; before the run starts
- * (queued behind the prefix gate) the session is idle too, but it never ran.
+ * A stop during startup or active work cuts the turn short. Once pi is idle
+ * after agent_start, the turn keeps its outcome while its settle handlers run.
  */
-function settledInPi(tracker: SessionTurnTracker, session: Pick<Session, "isIdle"> | undefined): boolean {
-	return tracker.runStarted && session?.isIdle === true;
+function markInterruptedTurn(tracker: SessionTurnTracker, session: Pick<Session, "isIdle"> | undefined, reason?: AbortReason): void {
+	if (!tracker.runStarted || !session?.isIdle) tracker.markAborted(reason);
 }
 
 /** Prepend a one-time spawn note (e.g. a model fallback) to an outcome's output. */
@@ -631,17 +628,14 @@ export class SubagentRuntime {
 	run(options: SubagentRunOptions): ChildHandle {
 		const tracker = new SessionTurnTracker();
 		let session: Session | undefined;
+		const abortWith = (reason?: AbortReason) => {
+			markInterruptedTurn(tracker, session, reason);
+			void session?.abort();
+		};
 
 		const result: Promise<ChildOutcome> = (async () => {
 			let unsubscribe: (() => void) | undefined;
 			let spawnNote: string | undefined;
-			// Every way this turn can be cut short marks the tracker first, so the
-			// outcome read after prompt() resolves reports "terminated", never the
-			// partial text as a clean completion (M3).
-			const abortWith = (reason?: AbortReason) => {
-				tracker.markAborted(reason);
-				void session?.abort();
-			};
 			const unhookAbort = whenAborted(options.signal, () => abortWith());
 			const wallClock = setTimeout(() => abortWith("wallClock"), WALL_CLOCK_CAP_MS);
 			wallClock.unref?.();
@@ -687,12 +681,7 @@ export class SubagentRuntime {
 
 		return {
 			result,
-			kill: () => {
-				// A run pi has already ended finished on its own: prompt() is only
-				// waiting on the settle handlers, so its outcome stays the real one.
-				if (!settledInPi(tracker, session)) tracker.markAborted();
-				void session?.abort();
-			},
+			kill: () => abortWith(),
 			snapshot: () => ({ toolCalls: tracker.toolCalls, text: tracker.turnText, usage: tracker.usage }),
 		};
 	}
@@ -771,7 +760,7 @@ export class SubagentRuntime {
 				turnTimer = setTimeout(() => {
 					// Same rationale as kill(): the abort settles through the normal
 					// turn path, which would report the capped turn as a completion.
-					tracker.markAborted("wallClock");
+					markInterruptedTurn(tracker, session, "wallClock");
 					finishTurn(tracker.turnOutcome());
 					void session.abort();
 				}, WALL_CLOCK_CAP_MS);
@@ -859,7 +848,7 @@ export class SubagentRuntime {
 				// without this a killed run notifies as if it finished cleanly. A turn
 				// pi has already ended (its settle event not yet here) finished on its
 				// own, and is reported as it ended: the kill cut nothing short.
-				if (!settledInPi(tracker, session)) tracker.markAborted();
+				markInterruptedTurn(tracker, session);
 				finishTurn(tracker.turnOutcome());
 				// onExit only after the abort settles: it triggers worktree cleanup,
 				// which must not race an aborting session still writing files. The
