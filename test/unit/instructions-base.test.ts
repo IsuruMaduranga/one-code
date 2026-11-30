@@ -92,6 +92,22 @@ describe("the base's instruction files without a provider", () => {
 		expect(file.imported).toEqual([rule]);
 	});
 
+	it("shields imports only between complete backtick runs of equal length", () => {
+		write(join(cwd, "example.md"), "Example content");
+		const rule = write(join(cwd, "rule.md"), "Use integer cents.");
+		const examples = [
+			"``` ```` ` @example.md ``` @rule.md",
+			"Show \\``` @example.md `` then @rule.md",
+			"Show \\\\`` @example.md \\`` then @rule.md",
+			"Unmatched ` @rule.md ``",
+			"Unmatched `` @rule.md `",
+		].join("\n\n");
+		write(join(cwd, "AGENTS.md"), examples);
+		const [file] = openInstructions(home, undefined).sections({ cwd, homeProductDir: state, includeExternal: false }).contextFiles;
+		expect(file.content).toBe(examples.replaceAll("@rule.md", "Use integer cents."));
+		expect(file.imported).toEqual([rule]);
+	});
+
 	it("attaches the AGENTS.md and product file between cwd and a read file, never cwd's own", () => {
 		write(join(cwd, "AGENTS.md"), "top\n");
 		const sub = write(join(cwd, "src", "AGENTS.md"), "sub\n");

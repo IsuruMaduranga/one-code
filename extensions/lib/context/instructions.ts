@@ -220,7 +220,10 @@ function expandImportLine(
 	// delimiters can't occur in source text, so restoration never mis-fires on a
 	// real number that happens to be surrounded by spaces.
 	const spans: string[] = [];
-	const shielded = line.replace(/(`+)[\s\S]*?\1/g, (m) => {
+	// Consume escapes and unmatched backtick runs as literals. Only a span with two whole,
+	// equal-length delimiters captures an opening run.
+	const shielded = line.replace(/\\[\\`]|(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)|`+/g, (m, opening: string | undefined) => {
+		if (!opening) return m;
 		spans.push(m);
 		return `\u0000${spans.length - 1}\u0000`;
 	});
