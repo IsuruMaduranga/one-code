@@ -108,6 +108,21 @@ describe("hooks wiring", () => {
 	const mount = () => hooksExtension(fake.pi as never);
 	const ctx = () => createFakeCtx({ cwd: projectDir, sessionManager: { getSessionId: () => "test", getSessionFile: () => undefined, getSessionDir: () => root, getBranch: () => [] } });
 
+	it.each(["1", "2"])("prints hook outcomes at debug level %s and saves them only at level 2", async (level) => {
+		vi.stubEnv("HOME", root);
+		vi.stubEnv("PI_CODING_AGENT_DIR", join(root, "agent"));
+		vi.stubEnv(envName("HOOKS_DEBUG"), level);
+		const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+		onTestFinished(() => stderr.mockRestore());
+		writeUserHooks({ PreToolUse: [{ hooks: [{ type: "command", command: "echo ok" }] }] });
+		mount();
+		await fake.fireOne("tool_call", { toolName: "read", toolCallId: "log-test", input: { path: "notes.md" } }, ctx());
+		expect(stderr).toHaveBeenCalledWith(expect.stringContaining("[hooks] PreToolUse"));
+		const log = join(root, "state", "hooks", "hooks-decisions.jsonl");
+		if (level === "2") expect(JSON.parse(readFileSync(log, "utf-8"))).toMatchObject({ event: "PreToolUse", command: "echo ok" });
+		else expect(existsSync(log)).toBe(false);
+	});
+
 	it("disableAllHooks skips installed plugin commands as well as settings hooks", async () => {
 		const installPath = join(claudeDir, "plugins", "cache", "market", "fixture", "1.0.0");
 		mkdirSync(join(installPath, ".claude-plugin"), { recursive: true });
