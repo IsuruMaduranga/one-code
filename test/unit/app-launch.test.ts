@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { vi } from "vitest";
 import bashExtension from "../../extensions/tools/bash/index.ts";
@@ -213,7 +212,7 @@ describe("the app launcher (lib/app/create-app.mjs) applies the launcher environ
 
 	it("takes --agent-dir out as pi 1.7.0 does: the next argument whatever it is, nothing after --", async () => {
 		const { withoutAgentDir } = await import("../../extensions/lib/app/app-launch.mjs");
-		const { applyAgentDirArg } = (await import(pathToFileURL(join(repoRoot, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "cli", "agent-dir-arg.js")).href)) as {
+		const { applyAgentDirArg } = (await import(join(repoRoot, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "cli", "agent-dir-arg.js"))) as {
 			applyAgentDirArg: (args: string[]) => { kind: string; args?: string[] };
 		};
 		// pi's function also sets the variable: put it back.

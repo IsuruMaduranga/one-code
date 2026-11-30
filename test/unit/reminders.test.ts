@@ -1,5 +1,4 @@
 import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
 	bashRecordText,
@@ -95,7 +94,7 @@ describe("renderReminders: the stack", () => {
 	});
 
 	it("reproduces pi's compaction-summary frame byte for byte", async () => {
-		const pi = await import(pathToFileURL(resolve("node_modules/@earendil-works/pi-coding-agent/dist/core/messages.js")).href);
+		const pi = await import(resolve("node_modules/@earendil-works/pi-coding-agent/dist/core/messages.js"));
 		expect(COMPACTION_SUMMARY_PREFIX).toBe(pi.COMPACTION_SUMMARY_PREFIX);
 		expect(COMPACTION_SUMMARY_SUFFIX).toBe(pi.COMPACTION_SUMMARY_SUFFIX);
 	});
@@ -258,7 +257,7 @@ describe("renderReminders: a `!` run's record", () => {
 	const budget = sticky("<total_tokens>1 tokens left</total_tokens>", 0, { raw: true, skipStackCarrier: true });
 
 	it("reproduces the user message pi sends for a record byte for byte", async () => {
-		const pi = await import(pathToFileURL(resolve("node_modules/@earendil-works/pi-coding-agent/dist/core/messages.js")).href);
+		const pi = await import(resolve("node_modules/@earendil-works/pi-coding-agent/dist/core/messages.js"));
 		const records = [
 			record("pwd", "/tmp\n"),
 			record("true", ""),

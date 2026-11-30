@@ -13,7 +13,8 @@ set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$repo/scripts/lib/checkout-copy.sh"
-work="$(mktemp -d "${TMPDIR:-/tmp}/base-suite.XXXXXX")"
+# Run collection from a real checkout path containing a space on every fixture gate.
+work="$(mktemp -d "${TMPDIR:-/tmp}/base suite.XXXXXX")"
 cleanup() { if [ "${KEEP:-}" = 1 ]; then echo "kept: $work"; else rm -rf "$work"; fi; }
 trap cleanup EXIT
 

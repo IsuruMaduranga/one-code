@@ -10,7 +10,6 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { productProjectSettingsPath, productSettingsPath } from "../../extensions/lib/profile/product-settings.ts";
 import { productSetting as baseProductSetting } from "../../extensions/lib/profile/declared-settings.ts";
-import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CHILD_EXTENSIONS, LAST_CHILD_EXTENSION } from "../../extensions/lib/agents/child-extensions.ts";
 import { envName, productBrand } from "../../extensions/lib/profile/brand.mjs";
@@ -64,7 +63,7 @@ describe("a product's own extensions", () => {
 		const entries = [...[...activeProfile().productExtensions.keys()].map((name) => join(root, name, "index.ts")), ...activeProfile().childExtensionPaths];
 		for (const entry of entries) {
 			const name = relative(root, entry).split(/[\\/]/)[0];
-			const module = (await import(pathToFileURL(entry).href)) as { default?: { [PRODUCT_EXTENSION_NAME]?: string } };
+			const module = (await import(entry)) as { default?: { [PRODUCT_EXTENSION_NAME]?: string } };
 			expect(module.default?.[PRODUCT_EXTENSION_NAME], `${relative(root, entry)}: export default productExtension("${name}", …)`).toBe(name);
 		}
 	});
@@ -77,7 +76,7 @@ describe("a product's own extensions", () => {
 	});
 
 	it.skipIf(!existsSync(probe))("the fixture's probe reaches the request through the SDK's channels", async () => {
-		const module = (await import(pathToFileURL(probe).href)) as { default: (pi: never) => void; PROBE_TOOL: string; PROBE_SECTION: string; PROBE_SECTION_TOOL: string; PROBE_SECTION_DIAGNOSTICS: string; PROBE_REMINDER: string; PROBE_SECRET: string; PROBE_CONTEXT: string; PROBE_CONTEXT_KEY: string };
+		const module = (await import(probe)) as { default: (pi: never) => void; PROBE_TOOL: string; PROBE_SECTION: string; PROBE_SECTION_TOOL: string; PROBE_SECTION_DIAGNOSTICS: string; PROBE_REMINDER: string; PROBE_SECRET: string; PROBE_CONTEXT: string; PROBE_CONTEXT_KEY: string };
 		const fake = createFakePi();
 		const seen = { deferred: [] as unknown[], sections: [] as SystemPromptSection[], reminders: [] as unknown[] };
 		fake.events.on(DEFER_CHANNEL, (data) => seen.deferred.push(data));
@@ -116,7 +115,7 @@ describe("a product's own extensions", () => {
 	});
 
 	it.skipIf(!existsSync(probe))("the fixture's probe judges the model by its capability, in the TUI and in print mode", async () => {
-		const module = (await import(pathToFileURL(probe).href)) as { default: (pi: never) => void; PROBE_TIER_NOTICE: string; PROBE_UNKNOWN_MODEL_NOTICE: string };
+		const module = (await import(probe)) as { default: (pi: never) => void; PROBE_TIER_NOTICE: string; PROBE_UNKNOWN_MODEL_NOTICE: string };
 		pinCatalog(LINEUP);
 		const state = mkdtempSync(join(tmpdir(), "probe-tier-"));
 		const cwd = mkdtempSync(join(tmpdir(), "probe-tier-cwd-"));
@@ -153,7 +152,7 @@ describe("a product's own extensions", () => {
 	});
 
 	it.skipIf(!existsSync(probe))("the fixture's probe stays quiet while its declared setting is off, the project's value winning", async () => {
-		const module = (await import(pathToFileURL(probe).href)) as { default: (pi: never) => void; PROBE_TIER_NOTICE: string; PROBE_TIER_SETTING: string };
+		const module = (await import(probe)) as { default: (pi: never) => void; PROBE_TIER_NOTICE: string; PROBE_TIER_SETTING: string };
 		pinCatalog(LINEUP);
 		const state = mkdtempSync(join(tmpdir(), "probe-setting-"));
 		const cwd = mkdtempSync(join(tmpdir(), "probe-setting-cwd-"));
@@ -183,7 +182,7 @@ describe("a product's own extensions", () => {
 	});
 
 	it.skipIf(!existsSync(probe))("the fixture's probe writes into the product's state folder and opens it, or says why not", async () => {
-		const module = (await import(pathToFileURL(probe).href)) as { default: (pi: never) => void; PROBE_COMMAND: string };
+		const module = (await import(probe)) as { default: (pi: never) => void; PROBE_COMMAND: string };
 		const fake = createFakePi();
 		module.default(fake.pi as never);
 		const state = mkdtempSync(join(tmpdir(), "probe-state-"));
@@ -203,7 +202,7 @@ describe("a product's own extensions", () => {
 	});
 
 	it.skipIf(!existsSync(probe))("the fixture's probe reports the file its tool writes to the language server", async () => {
-		const module = (await import(pathToFileURL(probe).href)) as { default: (pi: never) => void; PROBE_TOOL: string; PROBE_FILE: string };
+		const module = (await import(probe)) as { default: (pi: never) => void; PROBE_TOOL: string; PROBE_FILE: string };
 		const fake = createFakePi();
 		const reports: LspFilesChangedEvent[] = [];
 		fake.events.on(LSP_FILES_CHANGED_CHANNEL, (data) => {
@@ -328,9 +327,9 @@ describe("the product extensions a profile runs", () => {
 	const edition = join(root, "edition", "index.ts");
 	const alt = join(PRODUCT_DIR, "profiles", "Alt", "index.ts");
 	it.skipIf(!existsSync(edition) || !existsSync(alt) || !existsSync(probe))("the fixture's Alt leaves out the probe, and its edition extension words its section by the profile", async () => {
-		const { editionSection, default: editionFactory } = (await import(pathToFileURL(edition).href)) as { editionSection: (id: string | undefined) => string; default: (pi: never) => void };
-		const { default: probeFactory, PROBE_TOOL } = (await import(pathToFileURL(probe).href)) as { default: (pi: never) => void; PROBE_TOOL: string };
-		const { profile: altProfile } = (await import(pathToFileURL(alt).href)) as { profile: Profile };
+		const { editionSection, default: editionFactory } = (await import(edition)) as { editionSection: (id: string | undefined) => string; default: (pi: never) => void };
+		const { default: probeFactory, PROBE_TOOL } = (await import(probe)) as { default: (pi: never) => void; PROBE_TOOL: string };
+		const { profile: altProfile } = (await import(alt)) as { profile: Profile };
 		const load = () => {
 			const fake = createFakePi();
 			const sections: SystemPromptSection[] = [];

@@ -1,4 +1,3 @@
-import { pathToFileURL } from "node:url";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { decodePrintableKey, isKeyRelease, isKeyRepeat, keyId, keyText, parseKey } from "../../extensions/lib/ui/key-input.ts";
 import { resolvePiTuiEntry } from "../../extensions/lib/ui/prose.ts";
@@ -15,7 +14,7 @@ interface PiKeys {
 let pi: PiKeys;
 
 beforeAll(async () => {
-	pi = (await import(pathToFileURL(resolvePiTuiEntry()).href)) as PiKeys;
+	pi = (await import(resolvePiTuiEntry())) as PiKeys;
 	if (typeof pi.parseKey !== "function") throw new Error("pi-tui exports no parseKey");
 });
 afterEach(() => pi.setKittyProtocolActive(false));

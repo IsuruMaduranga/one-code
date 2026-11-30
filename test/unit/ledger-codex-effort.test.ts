@@ -8,7 +8,6 @@
  * equal pi's rendering of the whole conversation, and extend the request
  * before it, across thinking-level changes.
  */
-import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { appendPoint, recordedRequest, spliceRequest, withTailEffort } from "../../extensions/lib/request/ledger/wire.ts";
@@ -19,7 +18,7 @@ const api = "openai-codex-responses";
 const model = { id: "gpt-6.1-sol", name: "gpt-6.1-sol", provider: "openai-codex", api, reasoning: true, input: ["text"], compat: { supportsMidConvoEffort: true } };
 const identity = { api, provider: model.provider, model: model.id, auth: "oauth", effortMarkers: true };
 
-const shared = await import(pathToFileURL(resolve("node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js")).href);
+const shared = await import(resolve("node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js"));
 
 let clock = 0;
 const user = (text: string) => ({ role: "user", content: [{ type: "text", text }], timestamp: ++clock });
