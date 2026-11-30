@@ -166,7 +166,8 @@ export class SessionTurnTracker implements HandbackSlot, TurnFailureSink {
 
 	/** The outcome of the turn that just settled. */
 	turnOutcome(): ChildOutcome {
-		const outcome = finishOutcome(this.result, this.providerError, this.toolCalls, this.usage, this.actions, this.aborted, this.harnessStop);
+		// A resident can start another turn while this report waits for its hand-back review.
+		const outcome = finishOutcome(this.result, this.providerError, this.toolCalls, { ...this.usage }, this.actions, this.aborted, this.harnessStop);
 		if (!this.savedWeb) return outcome;
 		return { ...outcome, harnessNote: savedFilesNote(this.savedWeb.dir, [...this.savedWeb.paths]) };
 	}

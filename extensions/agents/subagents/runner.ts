@@ -797,13 +797,14 @@ export class SubagentRuntime {
 			// A prompt that can't even start (no API key, bad model) rejects; surface
 			// it as a failed turn instead of leaving the caller waiting forever.
 			void prompting.catch((error) => {
+				const { toolCalls, usage, actions, harnessNote } = tracker.turnOutcome();
 				finishTurn({
 					output: subagentResultText().failure({ kind: "turnNotStarted", osMessage: (error as Error).message }),
-					toolCalls: tracker.toolCalls,
-					usage: tracker.usage,
-					actions: tracker.actions,
+					toolCalls,
+					usage,
+					actions,
 					failed: true,
-					harnessNote: tracker.turnOutcome().harnessNote,
+					harnessNote,
 				});
 			});
 		};

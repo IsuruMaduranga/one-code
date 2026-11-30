@@ -61,6 +61,20 @@ describe("SessionTurnTracker", () => {
 		expect(t.turnText).toBe("second");
 	});
 
+	it("keeps a finished report's usage while the resident works on its next turn", () => {
+		const tracker = new SessionTurnTracker();
+		tracker.beginTurn();
+		tracker.process(assistantEnd("first", { totalTokens: 30, cost: { total: 0.01 } }));
+		tracker.process(settled);
+		const first = tracker.turnOutcome();
+
+		tracker.beginTurn();
+		tracker.process(assistantEnd("second", { totalTokens: 70, cost: { total: 0.02 } }));
+		tracker.process(settled);
+		expect(tracker.turnOutcome().usage).toMatchObject({ total: 100, cost: 0.03 });
+		expect(first.usage).toMatchObject({ total: 30, cost: 0.01 });
+	});
+
 	it("captures a provider error and clears it on a later successful message", () => {
 		const t = new SessionTurnTracker();
 		t.beginTurn();
