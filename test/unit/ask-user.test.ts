@@ -276,6 +276,18 @@ describe("renderWidget", () => {
 	const within = (lines: string[], width: number) =>
 		lines.every((line) => [...line.replace(/\x1b\[[0-9;]*m/g, "")].length <= width);
 
+	it.each([32, 80])("renders each option description line as an indented row at %i columns", (width) => {
+		const state = createWidgetState([{ ...plainQuestion, options: [
+			{ label: "Blue", description: "Cool color\nGood for text" },
+			{ label: "Red", description: "Warm color\r\nGood for accents" },
+		] }]);
+		const lines = renderWidget(state, style, width);
+		expect(lines).toHaveLength(lines.join("\n").split("\n").length);
+		expect(lines.filter((line) => line.startsWith("     "))).toEqual([
+			"     Cool color", "     Good for text", "     Warm color", "     Good for accents",
+		]);
+	});
+
 	it("paints only the active tab as an inverse chip", () => {
 		const marker = { ...style, inverse: (text: string) => `«${text}»` };
 		const state = createWidgetState([previewQuestion, multiQuestion]);

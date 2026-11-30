@@ -451,7 +451,10 @@ function renderStackedRows(state: WidgetState, style: WidgetStyle, width: number
 				const check = question.multiSelect ? (questionState.selected.includes(row.index) ? "[✔] " : "[ ] ") : "";
 				const selected = questionState.selected.includes(row.index);
 				out.push(labelRow(`${pointer} ${number} ${check}`, option.label, focused || selected));
-				if (option.description) out.push(paint("muted", cut(`   ${" ".repeat(number.length)}${option.description}`)));
+				if (option.description) {
+					const indent = " ".repeat(3 + number.length);
+					for (const line of option.description.split(/\r?\n/)) out.push(paint("muted", cut(indent + line)));
+				}
 				break;
 			}
 			case "other": {
