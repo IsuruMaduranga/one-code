@@ -15,6 +15,7 @@
 
 import { homedir } from "node:os";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { notifyOrPrint, printAnswer } from "../../lib/notify/headless-output.ts";
 import { feature } from "../../lib/profile/feature.ts";
 import { tildify } from "../../lib/profile/paths.ts";
 import { activeProfile, toolLive } from "../../lib/profile/profile.ts";
@@ -55,14 +56,18 @@ function configExtension(pi: ExtensionAPI) {
 			};
 			const first = read();
 			if ("error" in first) {
-				ctx.ui.notify(`${first.error}. Fix or remove it, then run /config again.`, "error");
+				notifyOrPrint(ctx, `${first.error}. Fix or remove it, then run /config again.`, "error");
 				return "";
 			}
 			const query: ConfigRowsQuery = { ctx, rows: [] };
 			pi.events.emit(CONFIG_ROWS_CHANNEL, query);
 			const contributed = (await Promise.all(query.rows.map((row) => row.catch(() => undefined)))).filter((row): row is ContributedConfigRow => row !== undefined);
 			const rows: Row[] = [...configRows({ file: first.file, offBy: activeProfile().featuresOffBy, workflows: toolLive("workflow") }), ...contributed];
-			if (!ctx.hasUI) return rows.map((row) => `${row.label}: ${row.currentValue}`).join("\n");
+			if (!ctx.hasUI) {
+				const listing = rows.map((row) => `${row.label}: ${row.currentValue}`).join("\n");
+				printAnswer(ctx, listing);
+				return listing;
+			}
 
 			const changes = new Map<string, string>();
 			/** Save a row of /config's own; the problem when it could not be saved. */

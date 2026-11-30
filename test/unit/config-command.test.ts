@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import configExtension from "../../extensions/commands/config/index.ts";
 import { decodeConfigKey, nextValue, renderConfig } from "../../extensions/commands/config/panel.ts";
 import { configRows, type ConfigView, withSetting } from "../../extensions/commands/config/rows.ts";
@@ -9,6 +9,7 @@ import { activeProfile, type FeatureOffSource, setActiveProfileForTest } from ".
 import { productSettingsPath, readFeaturesOffSetting } from "../../extensions/lib/profile/settings-file.ts";
 import { REMINDER_CHANNEL } from "../../extensions/lib/request/reminders.ts";
 import { CONFIG_ROWS_CHANNEL, type ConfigRowsQuery } from "../../extensions/lib/ui/config-rows.ts";
+import { commandStdoutBlock } from "../../extensions/lib/ui/local-command.ts";
 import { envName } from "../../extensions/lib/profile/brand.mjs";
 import { createFakeCtx, createFakePi } from "./helpers/fake-pi.ts";
 import { plainTheme } from "./helpers/plain-theme.ts";
@@ -89,7 +90,9 @@ describe("/config", () => {
 	let home: string;
 	beforeEach(() => {
 		home = tempHome("config-command-").home;
+		vi.stubEnv("PI_CODING_AGENT_DIR", join(home, "agent"));
 	});
+	afterEach(() => vi.restoreAllMocks());
 
 	const settingsFile = () => productSettingsPath(home);
 	const writeFile = (value: unknown) => {
@@ -103,6 +106,21 @@ describe("/config", () => {
 		expect(readFeaturesOffSetting(home)).toEqual(["recap", "footer"]);
 		writeFileSync(settingsFile(), "{ not json");
 		expect(readFeaturesOffSetting(home)).toEqual([]);
+	});
+
+	it.each(["print", "json"])("prints the same settings the breadcrumb records in %s mode", async (mode) => {
+		writeFile({ suggestNewerModels: false });
+		const fake = createFakePi();
+		configExtension(fake.pi as never);
+		const reminders: string[] = [];
+		fake.events.on(REMINDER_CHANNEL, (data) => reminders.push((data as { text: string }).text));
+		const stdout = vi.spyOn(console, "log").mockImplementation(() => {});
+		const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+		await fake.commands.get("config")!.handler("", createFakeCtx({ mode, hasUI: false }));
+		const output = mode === "print" ? stdout : stderr;
+		expect(output.mock.calls).toEqual([[expect.stringContaining("Suggest newer models: false")]]);
+		expect(mode === "print" ? stderr : stdout).not.toHaveBeenCalled();
+		expect(reminders).toContain(commandStdoutBlock(output.mock.calls[0][0]));
 	});
 
 	it("saves each change as it is made, keeps other settings, and reports what changed", async () => {
@@ -204,15 +222,17 @@ describe("/config", () => {
 		}
 	});
 
-	it("names a settings file it cannot read and changes nothing", async () => {
+	it.each(["tui", "print"])("names a settings file it cannot read and changes nothing in %s mode", async (mode) => {
 		mkdirSync(dirname(settingsFile()), { recursive: true });
 		writeFileSync(settingsFile(), "[1]");
 		const fake = createFakePi();
 		configExtension(fake.pi as never);
-		const ctx = createFakeCtx({ mode: "tui", hasUI: true });
+		const ctx = createFakeCtx({ mode, hasUI: mode === "tui" });
+		const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
 		await fake.commands.get("config")?.handler("", ctx);
-		const notify = (ctx.ui as { notify: ReturnType<typeof vi.fn> }).notify;
-		expect(notify).toHaveBeenCalledWith(expect.stringMatching(/settings\.json could not be read: .*root must be a JSON object/), "error");
+		const message = expect.stringMatching(/settings\.json could not be read: .*root must be a JSON object/);
+		if (mode === "tui") expect((ctx.ui as { notify: ReturnType<typeof vi.fn> }).notify).toHaveBeenCalledWith(message, "error");
+		else expect(stderr).toHaveBeenCalledWith(message);
 		expect(readFileSync(settingsFile(), "utf8")).toBe("[1]");
 	});
 });
