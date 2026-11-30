@@ -180,12 +180,16 @@ fi
 echo "model:   $MODEL"
 echo "pi:      $(node "$PI_BIN" --version 2>/dev/null | tail -1)"
 echo "workdir: $WORK"
+status=0
+phase_failed() {
+	echo "pi exited $1 in the $2 phase (see $3)" >&2
+	status=1
+}
 (
 	cd "$PROJECT"
 	WIRE_DUMP="$WORK/wire.jsonl" WIRE_AUTH_DUMP="$AUTH_DUMP" node "$PI_BIN" ${REPO_ARGS[@]+"${REPO_ARGS[@]}"} -e "$REPO/test/e2e/dump-requests.ts" ${APPROVE[@]+"${APPROVE[@]}"} --model "$MODEL" --mode json -p "$PROMPT" > "$WORK/events.jsonl" 2> "$WORK/stderr.log"
-) || echo "pi exited non-zero (see $WORK/stderr.log)"
+) || phase_failed "$?" session "$WORK/stderr.log"
 
-status=0
 node "$REPO/test/e2e/cache-probe.mjs" "$WORK/wire.jsonl" "$WORK/events.jsonl" ${CHECK_ARGS[@]+"${CHECK_ARGS[@]}"} || status=1
 
 # One auto-mode run in its own project, then the classifier cache check over
@@ -199,7 +203,7 @@ auto_phase() {
 	(
 		cd "$WORK/$name-project"
 		WIRE_DUMP="$WORK/$name-wire.jsonl" WIRE_AUTH_DUMP="$AUTH_DUMP" ONECODE_AUTO_MODE_LOG="$WORK/$name.jsonl" node "$PI_BIN" ${REPO_ARGS[@]+"${REPO_ARGS[@]}"} ${PHASE_DUMP[@]+"${PHASE_DUMP[@]}"} --model "$MODEL" --mode json --permission-mode auto -p "$prompt" > "$WORK/$name-events.jsonl" 2> "$WORK/$name-stderr.log"
-	) || echo "pi exited non-zero in the $name phase (see $WORK/$name-stderr.log)"
+	) || phase_failed "$?" "$name" "$WORK/$name-stderr.log"
 	touch "$WORK/$name.jsonl"
 	node "$REPO/test/e2e/cache-probe-classifier.mjs" "$WORK/$name.jsonl" "$@" || {
 		if [ "$?" = 77 ] && [ "$status" = 0 ]; then status=77; else status=1; fi
@@ -221,7 +225,7 @@ if [ "$FORK" = 1 ]; then
 	(
 		cd "$WORK/fork-project"
 		WIRE_DUMP="$WORK/fork-wire.jsonl" WIRE_AUTH_DUMP="$AUTH_DUMP" node "$PI_BIN" ${REPO_ARGS[@]+"${REPO_ARGS[@]}"} -e "$REPO/test/e2e/dump-requests.ts" --model "$MODEL" --mode json --session-dir "$WORK/fork-sessions" -p 'Call the Agent tool exactly once, with subagent_type "fork" and this prompt: "Run echo fork-probe with the bash tool, then reply with exactly the word done." After it returns, reply with exactly the word done.' > "$WORK/fork-events.jsonl" 2> "$WORK/fork-stderr.log"
-	) || echo "pi exited non-zero in the fork phase (see $WORK/fork-stderr.log)"
+	) || phase_failed "$?" fork "$WORK/fork-stderr.log"
 	node "$REPO/test/e2e/cache-probe-fork.mjs" "$WORK/fork-sessions" --model "$MODEL" --wire "$WORK/fork-wire.jsonl" || status=1
 fi
 if [ "$READER" = 1 ]; then
