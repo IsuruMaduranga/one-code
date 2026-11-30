@@ -23,6 +23,16 @@ import { join } from "node:path";
 /** The default allowance: one partial implicit-cache block (OpenAI 128 tokens, DeepSeek 64 or 256). */
 export const DEFAULT_BLOCK = 256;
 
+/** Both cache probes accept a whole number of tokens for their optional tolerance. */
+export function parseSlack(value) {
+	const slack = Number(value);
+	if (!value?.trim() || !Number.isSafeInteger(slack) || slack < 0) {
+		console.error("--slack needs a nonnegative whole number of tokens");
+		process.exit(2);
+	}
+	return slack;
+}
+
 /**
  * Hosts measured to read in larger blocks: the block size, the offsets
  * (tokens before the reported prompt) the blocks are counted from, and any

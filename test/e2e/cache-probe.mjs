@@ -60,7 +60,7 @@
  */
 import { readFileSync } from "node:fs";
 import { addendumLines, addendumToolName, textOf } from "./deferred-addendum.mjs";
-import { allowance, hostNote, hostsNote, lookupHosts } from "./cache-hosts.mjs";
+import { allowance, hostNote, hostsNote, lookupHosts, parseSlack } from "./cache-hosts.mjs";
 
 const USAGE =
 	"usage: cache-probe.mjs <wire.jsonl> <events.jsonl> [--slack N] [--eager-load-ok] [--late-tool NAME [--late-tool-form tool_addition|addendum] [--late-tool-hint TEXT]]";
@@ -78,7 +78,7 @@ if (positional.length !== 2 || [...flags.values()].includes(undefined) || (lateT
 	console.error(USAGE);
 	process.exit(2);
 }
-const slack = Number(flags.get("--slack") ?? 0);
+const slack = parseSlack(flags.get("--slack") ?? "0");
 const eagerLoadOk = flags.has("--eager-load-ok");
 const lateTool = flags.get("--late-tool");
 const lateToolHint = flags.get("--late-tool-hint");

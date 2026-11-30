@@ -35,10 +35,10 @@ describe("cache-probe session read check with errored requests", () => {
 	const wire = [first, second, second, third, third].map((messages) => ({ ...head, messages }));
 	const answered = (input: number, cacheRead: number) => ({ type: "message_end", message: { role: "assistant", stopReason: "stop", usage: { input, output: 5, cacheRead, cacheWrite: 0 } } });
 	const errored = { type: "message_end", message: { role: "assistant", stopReason: "error", usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } } };
-	const probe = (events: unknown[]) => {
+	const probe = (events: unknown[], args: string[] = []) => {
 		writeFileSync(join(dir, "wire.jsonl"), asJsonl(wire));
 		writeFileSync(join(dir, "events.jsonl"), asJsonl(events));
-		return node("test/e2e/cache-probe.mjs", [join(dir, "wire.jsonl"), join(dir, "events.jsonl")]);
+		return node("test/e2e/cache-probe.mjs", [join(dir, "wire.jsonl"), join(dir, "events.jsonl"), ...args]);
 	};
 
 	it("passes when each retry reads what the last answered request sent", () => {
@@ -93,6 +93,10 @@ describe("cache-probe session read check with errored requests", () => {
 		expect(result.out).toContain("request 3 read 0 cached tokens");
 		expect(result.out).toContain("of what request 1 sent");
 		expect(result.status).toBe(1);
+	});
+
+	it.each(["typo", "-1", "Infinity", "", "0.5"])("rejects an invalid cache tolerance %j", (slack) => {
+		expect(probe([answered(18753, 0), answered(18930, 0)], ["--slack", slack]).status).toBe(2);
 	});
 });
 
