@@ -42,7 +42,7 @@ export interface McpOAuthProviderOptions {
 export class McpOAuthProvider implements OAuthClientProvider {
 	private readonly server: OAuthServer;
 	private readonly _redirectUrl?: string;
-	private readonly openAuthorization?: (url: URL) => void;
+	private openAuthorization?: (url: URL) => void;
 	private readonly signal?: AbortSignal;
 	private readonly home?: string;
 	private readonly env?: NodeJS.ProcessEnv;
@@ -122,6 +122,11 @@ export class McpOAuthProvider implements OAuthClientProvider {
 	/** The state the loopback callback must carry back, or undefined before an authorization was started. */
 	expectedState(): string | undefined {
 		return this.issuedState;
+	}
+
+	/** The adopted connection can still refresh its tokens after its interactive callback closes. */
+	endInteractiveSignIn(): void {
+		this.openAuthorization = undefined;
 	}
 
 	redirectToAuthorization(authorizationUrl: URL): void {

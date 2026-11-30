@@ -62,6 +62,20 @@ async function hangingConnection(): Promise<{ connection: Connection; messages: 
 	return { connection: { server, client, tools: [], resources: [], warnings: [], stderrTail: () => "" }, messages };
 }
 
+function echoServerReply(init?: RequestInit): Response {
+	if (init?.method !== "POST") return new Response(null, { status: 405 });
+	const { id, method } = JSON.parse(String(init.body));
+	if (id === undefined) return new Response(null, { status: 202 });
+	const replies: Record<string, unknown> = {
+		initialize: { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "fixture", version: "1" } },
+		"tools/list": { tools: [{ name: "echo", inputSchema: { type: "object" } }] },
+		"tools/call": { content: [{ type: "text", text: "ok" }] },
+		"resources/list": { resources: [] },
+		"resources/templates/list": { resourceTemplates: [] },
+	};
+	return Response.json({ jsonrpc: "2.0", id, result: replies[method] });
+}
+
 const operations = [
 	["tools/call", (connection: Connection, signal?: AbortSignal) => callTool(connection, "hang", {}, signal)],
 	["resources/read", (connection: Connection, signal?: AbortSignal) => readResource(connection, "test://hang", signal)],
@@ -166,13 +180,7 @@ describe("MCP OAuth runtime regressions", () => {
 			if (String(input) === "https://auth.example.test/token") return exchange();
 			expect(String(input)).toBe(server.url);
 			if (new Headers(init?.headers).get("authorization") !== "Bearer fresh-token") return new Response(null, { status: 401 });
-			if (init?.method !== "POST") return new Response(null, { status: 405 });
-			const { id, method } = JSON.parse(String(init.body));
-			if (id === undefined) return new Response(null, { status: 202 });
-			const result = method === "initialize"
-				? { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "fixture", version: "1" } }
-				: { tools: [{ name: "echo", inputSchema: { type: "object" } }] };
-			return Response.json({ jsonrpc: "2.0", id, result });
+			return echoServerReply(init);
 		});
 
 		const options = { server, home, env: {}, timeoutMs: 2_000 };
@@ -197,6 +205,25 @@ describe("MCP OAuth runtime regressions", () => {
 		try {
 			expect(exchange).toHaveBeenCalledOnce();
 			expect(connection.tools.map((tool) => tool.name)).toEqual(["echo"]);
+		} finally {
+			await connection.client.close();
+		}
+	});
+
+	it("keeps an immediately authenticated connection silent when its grant later expires", async () => {
+		savedProvider().saveTokens({ access_token: "already-valid", token_type: "bearer" });
+		const browser = vi.mocked(openBrowser).mockClear();
+		let granted = true;
+		vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+			expect(String(input)).toBe(server.url);
+			return granted ? echoServerReply(init) : new Response(null, { status: 401 });
+		});
+		const connection = await authenticate({ server, home, env: {} });
+		try {
+			expect((await callTool(connection, "echo", {})).content).toEqual([{ type: "text", text: "ok" }]);
+			granted = false;
+			await expect(callTool(connection, "echo", {})).rejects.toThrow(mcpResultText.needsAuthentication({ server: server.name }));
+			expect(browser).not.toHaveBeenCalled();
 		} finally {
 			await connection.client.close();
 		}

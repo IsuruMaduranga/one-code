@@ -70,7 +70,11 @@ export async function authenticate(options: AuthenticateOptions): Promise<Connec
 		});
 
 		const started = await beginInteractiveAuth(server, provider, ownTransport, signal);
-		if ("connection" in started) return started.connection; // valid tokens already present
+		if ("connection" in started) {
+			// Valid tokens can make the initial connection usable without a redirect.
+			provider.endInteractiveSignIn();
+			return started.connection;
+		}
 
 		try {
 			const { code, state } = await callback.waitForCode(timeoutMs);
