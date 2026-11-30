@@ -105,7 +105,7 @@ export class LspClient {
 	private reader = createReaderState();
 	private nextId = 1;
 	private pending = new Map<number, { method: string; resolve: (value: unknown) => void; reject: (error: Error) => void }>();
-	private diagnostics = new Map<string, LspDiagnostic[]>();
+	private diagnostics = new Map<string, { items: LspDiagnostic[]; awaitingPublish: boolean }>();
 	private waiters = new Map<string, Array<() => void>>();
 	private open = new Map<string, OpenDocument>();
 	private ready = false;
@@ -132,7 +132,7 @@ export class LspClient {
 
 	get diagnosticsCount(): number {
 		let total = 0;
-		for (const list of this.diagnostics.values()) total += list.length;
+		for (const { items } of this.diagnostics.values()) total += items.length;
 		return total;
 	}
 
@@ -225,7 +225,7 @@ export class LspClient {
 		if (message.method === "textDocument/publishDiagnostics") {
 			const params = message.params as { uri: string; diagnostics: LspDiagnostic[] };
 			this.publishes++;
-			this.diagnostics.set(params.uri, params.diagnostics ?? []);
+			this.diagnostics.set(params.uri, { items: params.diagnostics ?? [], awaitingPublish: false });
 			const waiting = this.waiters.get(params.uri);
 			if (waiting) {
 				this.waiters.delete(params.uri);
@@ -336,6 +336,11 @@ export class LspClient {
 		return true;
 	}
 
+	private markDiagnosticsPending(uri: string): void {
+		const previous = this.diagnostics.get(uri);
+		if (previous) previous.awaitingPublish = true;
+	}
+
 	/**
 	 * Tell the server about files that changed on disk, without opening any.
 	 * A file the server holds open gets `didChange` from disk (an open copy
@@ -355,7 +360,10 @@ export class LspClient {
 			const document = this.open.get(uri);
 			if (document) {
 				if (!gone) {
-					if (this.push(document.path, document.languageId) === true) updated.push(uri);
+					if (this.push(document.path, document.languageId) === true) {
+						this.markDiagnosticsPending(uri);
+						updated.push(uri);
+					}
 					continue;
 				}
 				// Its diagnostics go with it: a server need not publish an empty
@@ -386,7 +394,11 @@ export class LspClient {
 			if (stat === null) continue;
 			if (!stat || stat.mtimeMs !== document.mtimeMs || stat.size !== document.size) moved.push({ path: document.path });
 		}
-		return moved.length > 0 ? this.applyDiskChanges(moved) : [];
+		if (moved.length === 0) return [];
+		const updated = this.applyDiskChanges(moved);
+		// Even with unchanged text, the requested file's diagnostics can depend on a refreshed peer.
+		if (skipUri !== undefined && updated.length > 0) this.markDiagnosticsPending(skipUri);
+		return updated;
 	}
 
 	/** Wait for the next publish for `uri`; resolves early if one already arrived. */
@@ -418,15 +430,20 @@ export class LspClient {
 			}
 			throw pushed;
 		}
-		if (pushed || !this.diagnostics.has(uri)) {
+		const publication = this.diagnostics.get(uri);
+		if (pushed || !publication || publication.awaitingPublish) {
 			await this.waitForPublish(uri, timeoutMs);
 		}
-		return this.diagnostics.get(uri) ?? [];
+		return this.diagnostics.get(uri)?.items ?? [];
 	}
 
-	/** Everything the server has published, per document uri (for the watcher). */
+	/** The watcher sees current publications. A refreshed file's previous result is only a timeout fallback. */
 	allDiagnostics(): Map<string, LspDiagnostic[]> {
-		return new Map(this.diagnostics);
+		const current = new Map<string, LspDiagnostic[]>();
+		for (const [uri, publication] of this.diagnostics) {
+			if (!publication.awaitingPublish) current.set(uri, publication.items);
+		}
+		return current;
 	}
 
 	/**

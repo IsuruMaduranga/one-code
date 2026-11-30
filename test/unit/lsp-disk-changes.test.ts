@@ -8,7 +8,7 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LspClient, pathToUri } from "../../extensions/tools/lsp/client.ts";
 import { RECORDING_SERVER } from "./helpers/recording-lsp-server.ts";
 
@@ -92,6 +92,36 @@ describe("files changed on disk", () => {
 
 	const messages = (list: Array<{ message: string }>) => list.map((diagnostic) => diagnostic.message);
 
+	it("withholds the previous publication after a refresh and keeps it for an explicit timeout", async () => {
+		const file = join(dir, "refreshed.src");
+		const uri = pathToUri(file);
+		write(file, "old error");
+		const previous = await client.getDiagnostics(file, "src", 2000);
+		write(file, "new error", 5);
+		client.refreshOpenFiles();
+		expect(client.allDiagnostics().has(uri)).toBe(false);
+
+		// Expire the timeout before the recording server's reply reaches the event loop.
+		vi.useFakeTimers();
+		try {
+			const result = vi.fn();
+			const read = client.getDiagnostics(file, "src", 50).then(result);
+			vi.advanceTimersByTime(49);
+			await Promise.resolve();
+			expect(result).not.toHaveBeenCalled();
+			vi.advanceTimersByTime(1);
+			await read;
+			expect(result).toHaveBeenCalledWith(previous);
+		} finally {
+			vi.useRealTimers();
+		}
+
+		expect(client.allDiagnostics().has(uri)).toBe(false);
+		const fresh = await client.getDiagnostics(file, "src", 2000);
+		expect(messages(fresh)).toEqual(["new error"]);
+		expect(client.allDiagnostics().get(uri)).toEqual(fresh);
+	});
+
 	it("rejects a diagnostic read after an unreported deletion and closes the open copy", async () => {
 		const file = join(dir, "dead.src");
 		write(file, "old error");
@@ -171,13 +201,16 @@ describe("files changed on disk", () => {
 		await received();
 
 		expect(client.refreshOpenFiles()).toEqual([]);
-		write(a, "v2", 5);
-		write(b, "v2", 5);
 		// A touch with the same text sends nothing, and the new stat is kept, so the next refresh reads nothing.
 		write(c, "v1", 5);
+		expect(client.refreshOpenFiles(b)).toEqual([]);
+		expect(client.allDiagnostics().has(pathToUri(b))).toBe(true);
+		write(a, "v2", 5);
+		write(b, "v2", 5);
 		unlinkSync(b);
 
 		expect(client.refreshOpenFiles(b)).toEqual([pathToUri(a)]);
+		expect(client.allDiagnostics().has(pathToUri(b))).toBe(false);
 		const { received: sent } = await received();
 		expect(sent.map((message) => [message.method, message.params.textDocument?.uri])).toEqual([["textDocument/didChange", pathToUri(a)]]);
 		expect(client.refreshOpenFiles(b)).toEqual([]);

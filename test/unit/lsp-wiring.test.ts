@@ -143,18 +143,29 @@ describe("lsp wiring", () => {
 		await fake.fireOne("tool_result", editEvent(dependency), ctx);
 		const client = state.instances[0];
 		const uri = pathToUri(dependency);
-		client.diagnosticsMap.set(uri, [diag("unknown type", 1)]);
-		client.publishCountValue++;
-		await fake.fireOne("agent_start", {}, ctx);
+		const publish = async (items: LspDiagnostic[]) => {
+			client.diagnosticsMap.set(uri, items);
+			client.publishCountValue++;
+			await fake.fireOne("agent_start", {}, ctx);
+		};
+		const errors = [diag("unknown type", 1)];
+		await publish(errors);
 		expect(delivered).toHaveLength(1);
 
-		const refresh = vi.mocked(client.refreshOpenFiles).mockClear().mockReturnValueOnce([uri]);
+		const refresh = vi.mocked(client.refreshOpenFiles).mockClear().mockImplementationOnce(() => {
+			client.diagnosticsMap.delete(uri); // The client hides the previous publication from the watcher.
+			return [uri];
+		});
 		const diagnostics = vi.mocked(client.getDiagnostics).mockClear();
 		await fake.fireOne("tool_result", editEvent(importer, toolName), ctx);
 		expect(refresh.mock.calls).toEqual([[importer]]);
 		expect(diagnostics.mock.calls).toEqual([[importer, "typescriptreact"]]);
 		expect(refresh.mock.invocationCallOrder[0]).toBeLessThan(diagnostics.mock.invocationCallOrder[0]);
-		// Refreshing the dependency makes its diagnostic deliverable again, even at the same publish tally.
+		expect(delivered).toHaveLength(1);
+		await publish([]);
+		expect(delivered).toHaveLength(1);
+		await publish(errors);
+		await publish(errors);
 		expect(delivered).toHaveLength(2);
 		expect(delivered[1].text).toBe(delivered[0].text);
 	});
