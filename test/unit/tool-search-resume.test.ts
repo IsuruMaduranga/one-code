@@ -1,3 +1,4 @@
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { beforeEach, describe, expect, it } from "vitest";
 import { DEFER_CHANNEL } from "../../extensions/lib/request/deferred.ts";
 import toolSearchExtension from "../../extensions/request/tool-search/index.ts";
@@ -49,6 +50,43 @@ describe("tool-search on a resumed session", () => {
 		const search = await fake.runTool("tool_search", { query: "select:notebook_edit" });
 		expect(search.content[0].text).toMatch(/^Loaded notebook_edit\b/);
 		expect(search.details).toMatchObject({ added: ["notebook_edit"] });
+	});
+
+	it.each(["omitted", "replaced", "retained"])("uses a length-stopped call only when it survives the projection (%s)", (edit) => {
+		const session = SessionManager.inMemory();
+		const first = session.appendMessage({ role: "user", content: "Update the notebook.", timestamp: 1 });
+		const call = session.appendMessage({
+			role: "assistant", api: "anthropic-messages", provider: "anthropic", model: "test", timestamp: 2, stopReason: "length",
+			content: [{ type: "toolCall", name: "notebook_edit", id: "partial", arguments: {} }],
+			usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+		});
+		const result = session.appendMessage({ role: "toolResult", toolCallId: "partial", toolName: "notebook_edit", timestamp: 3, content: [{ type: "text", text: "Truncated call." }], isError: true });
+		if (edit !== "retained") {
+			session.appendContextEdit(call, edit === "omitted" ? null : { content: "Output was incomplete." });
+			session.appendContextEdit(result, null);
+		}
+		session.appendCompaction("Earlier work.", first, 100);
+		fake.pi.fire("session_start", { reason: "resume" }, { sessionManager: session });
+		expect(fake.activeTools()).toEqual(edit === "retained" ? ["read", "notebook_edit"] : ["read"]);
+	});
+
+	it("forgets a fresh load that compaction omits and restores it on the branch that kept the result", async () => {
+		const session = SessionManager.inMemory();
+		const first = session.appendMessage({ role: "user", content: "Find a tool.", timestamp: 1 });
+		const ctx = { sessionManager: session };
+		fake.pi.fire("session_start", { reason: "startup" }, ctx);
+		const loaded = await fake.runTool("tool_search", { query: "select:notebook_edit" });
+		const result = session.appendMessage({
+			role: "toolResult", toolName: "tool_search", toolCallId: "call-1", timestamp: 2, isError: false,
+			content: [{ type: "text", text: loaded.content[0].text }], details: loaded.details as { added: string[] },
+		});
+		session.appendContextEdit(result, null);
+		session.appendCompaction("Earlier work.", first, 100);
+		fake.pi.fire("session_compact", {}, ctx);
+		expect(fake.activeTools()).toEqual(["read"]);
+		session.branch(result);
+		fake.pi.fire("session_tree", {}, ctx);
+		expect(fake.activeTools()).toEqual(["read", "notebook_edit"]);
 	});
 
 	it("defers everything on a fresh branch, and without a session manager", () => {

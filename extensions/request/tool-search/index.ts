@@ -29,7 +29,7 @@
 import { sessionView } from "../../lib/agents/child-extensions.ts";
 import { activeProfile, toolSwitch } from "../../lib/profile/profile.ts";
 import { feature } from "../../lib/profile/feature.ts";
-import type { ExtensionAPI, SessionEntry } from "@earendil-works/pi-coding-agent";
+import { buildSessionProjection, type ExtensionAPI, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import {
 	DEFER_CHANNEL,
@@ -255,7 +255,14 @@ function toolSearchExtension(pi: ExtensionAPI) {
 	 */
 	const branchUse = (branch: EntryLike[]) => {
 		if (used && sameEntries(used.entries, branch)) return used;
-		const inContext = inContextEntries(branch) as SessionEntry[];
+		let inContext = inContextEntries(branch) as SessionEntry[];
+		// A recovery can keep the raw call and result but omit both from what
+		// the model sees. Only edited histories need pi's projected messages.
+		if (inContext.some((entry) => entry.type === "context_edit")) {
+			inContext = buildSessionProjection(inContext).entries.flatMap(({ sourceEntry, messages }) =>
+				sourceEntry.type === "message" && messages.length > 0 ? [{ ...sourceEntry, message: messages[0] }] : [],
+			);
+		}
 		const loads = toolSearchLoads(inContext);
 		used = { entries: [...branch], loads, inUse: toolsInUse(inContext, loads) };
 		return used;
@@ -463,6 +470,7 @@ function toolSearchExtension(pi: ExtensionAPI) {
 	// Code declares a deferred tool only while a reference to it is in the
 	// history), unless the reconciler keeps it.
 	pi.on("session_compact", (_event, ctx) => {
+		freshLoads.clear();
 		reconcile(ctx?.sessionManager, ctx?.model ?? currentModel);
 		publishListing();
 	});
