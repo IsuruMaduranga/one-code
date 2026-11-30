@@ -94,6 +94,23 @@ describe("workflow agent() answers past the cap", () => {
 });
 
 describe("workflow agent() sessions", () => {
+	it.each([
+		{ reply: '{"count": 2}', expected: { count: 2 } },
+		{ reply: '```json\n{"count": "2"}\n```', expected: { count: 2 } },
+		{ reply: '{"other": true}', expected: undefined },
+		{ reply: '{"count": "many"}', expected: undefined },
+	])("validates a structured answer returned as text: $reply", async ({ reply, expected }) => {
+		const prompt = vi.spyOn(AgentSession.prototype, "prompt").mockImplementation(async function (this: AgentSession) {
+			this.messages.push({ role: "assistant", content: [{ type: "text", text: reply }] } as never);
+		});
+		const runner = await AgentRunner.create({ cwd, defaultModel: undefined });
+		const schema = { type: "object", properties: { count: { type: "integer" } }, required: ["count"] };
+		const run = runner.run("count the entries", { schema }, new AbortController().signal);
+		if (expected) await expect(run).resolves.toMatchObject({ value: expected });
+		else await expect(run).rejects.toThrow(workflowResultText.agentFailure({ kind: "noStructuredOutput" }));
+		expect(prompt).toHaveBeenCalledTimes(3);
+	});
+
 	it("sends no request when the workflow stops while MCP tools are still connecting", async () => {
 		const prompt = vi.spyOn(AgentSession.prototype, "prompt").mockImplementation(async () => {});
 		const controller = new AbortController();
