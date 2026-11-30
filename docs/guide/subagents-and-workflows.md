@@ -221,9 +221,10 @@ armed.
 
 ### How a workflow runs
 
-- The script runs in a separate thread, so a runaway script can't freeze
-  the interface. A script that stops making progress is stopped after a
-  few seconds; a run is capped at 30 minutes.
+- The script runs in a separate thread. If a loop blocks that thread for
+  about five seconds, One Code stops the run. A script waiting for an agent
+  or a promise can keep waiting until you stop it or the run reaches its
+  30-minute limit.
 - The run goes to the background and the model gets a run id. Progress
   shows in a strip below the editor (**↓** to focus it, **Enter** to open,
   **x** to stop) and in `/workflows`.
