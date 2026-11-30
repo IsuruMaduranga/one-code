@@ -1,8 +1,10 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { isBuiltin } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { parse } from "acorn";
 import { describe, expect, it } from "vitest";
 import { piDist, piRoot, repoRoot } from "./helpers/pi-install.ts";
+import { tempHome } from "./helpers/temp-home.ts";
 
 /**
  * The bundled app imports pi as a LIBRARY (`app/bin.mjs` does
@@ -26,8 +28,7 @@ import { piDist, piRoot, repoRoot } from "./helpers/pi-install.ts";
  * next time pi forgets to declare something its library entry imports.
  *
  * This walks the real static import graph from pi's library entry and asserts
- * every `@earendil-works/*` package it reaches is declared by pi itself or,
- * failing that, carried by `app/package.json` at pi's exact version.
+ * every bare package it reaches is declared by pi itself or the app.
  */
 const piPackage = JSON.parse(readFileSync(join(piRoot, "package.json"), "utf8")) as {
 	version: string;
@@ -73,8 +74,8 @@ function staticSpecifiers(source: string): string[] {
 	return specifiers;
 }
 
-/** Bare `@earendil-works/*` packages reachable by static import from `entry`. */
-function reachableScopedPackages(entry: string): Set<string> {
+/** External packages reachable by static import from `entry`. */
+function reachablePackages(entry: string): Set<string> {
 	const packages = new Set<string>();
 	const seen = new Set<string>();
 	const queue = [entry];
@@ -93,26 +94,32 @@ function reachableScopedPackages(entry: string): Set<string> {
 				queue.push(resolve(dirname(file), specifier));
 				continue;
 			}
-			if (!specifier.startsWith(SCOPE)) continue;
-			// "@scope/pkg/subpath" → "@scope/pkg"
-			packages.add(specifier.split("/").slice(0, 2).join("/"));
+			if (!isBuiltin(specifier)) {
+				packages.add(specifier.split("/").slice(0, specifier.startsWith("@") ? 2 : 1).join("/"));
+			}
 		}
 	}
 	return packages;
 }
 
 describe("bundled app dependency closure over pi's library entry", () => {
-	it("declares every @earendil-works package pi statically imports but does not declare itself", () => {
-		const reachable = reachableScopedPackages(join(piDist, "index.js"));
+	it("counts third-party packages and their subpaths but skips Node builtins", () => {
+		const entry = join(tempHome("app-dependency-closure-").cwd, "entry.js");
+		writeFileSync(entry, 'import "fs/promises"; import "node:path"; import "third-party/feature"; export * from "@vendor/pkg/entry";');
+		expect([...reachablePackages(entry)].sort()).toEqual(["@vendor/pkg", "third-party"]);
+	});
+
+	it("declares every external package pi statically imports but does not declare itself", () => {
+		const reachable = reachablePackages(join(piDist, "index.js"));
 		// Sanity: the walk must actually reach pi's own internals, or a broken
 		// traversal would make this test vacuously pass. 0.85.1's slimmer library
 		// entry (experimental code removed, #9132) reaches three (pi-agent-core,
 		// pi-ai, pi-tui); a real traversal never returns fewer.
-		expect(reachable.size).toBeGreaterThanOrEqual(3);
+		expect([...reachable].filter((name) => name.startsWith(SCOPE)).length).toBeGreaterThanOrEqual(3);
 
 		const appDeclares = appPackage.dependencies ?? {};
 		const undeclared = [...reachable].filter((name) => !(name in piDeclares) && !(name in appDeclares)).sort();
-		expect(undeclared, "add these to app/package.json dependencies at pi's exact version").toEqual([]);
+		expect(undeclared, "missing runtime dependencies for pi's library entry").toEqual([]);
 	});
 
 	it("pins any pi dependency it has to carry at pi's exact version", () => {
