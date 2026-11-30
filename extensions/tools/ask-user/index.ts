@@ -22,7 +22,7 @@ import { requireText } from "../../lib/profile/profile.ts";
 import { askThroughDialogs } from "./dialogs.ts";
 import type { Answer, Question } from "./questions.ts";
 import type { AskUserText } from "./text.ts";
-import { applyWidgetKey, createWidgetState, decodeWidgetKey, renderWidget, type WidgetResult } from "./widget.ts";
+import { answeredSoFar, applyWidgetKey, createWidgetState, decodeWidgetKey, renderWidget, type WidgetResult } from "./widget.ts";
 import { panelUi } from "../../lib/ui/panel-focus.ts";
 import { askUserResultText } from "./text.ts";
 
@@ -77,6 +77,14 @@ function askUserExtension(pi: ExtensionAPI) {
 					inverse: safeThemeInverse(theme),
 				};
 				const state = createWidgetState(questions);
+				const finish = (result: WidgetResult) => {
+					dispose();
+					done(result);
+				};
+				const onAbort = () => finish({ kind: "cancel", answers: answeredSoFar(state) });
+				const dispose = () => signal?.removeEventListener("abort", onAbort);
+				if (signal?.aborted) queueMicrotask(onAbort);
+				else signal?.addEventListener("abort", onAbort, { once: true });
 				// The output only changes on input or resize, but pi-tui calls
 				// render every frame — cache by width, drop the cache per keypress.
 				let cache: { width: number; lines: string[] } | undefined;
@@ -89,13 +97,14 @@ function askUserExtension(pi: ExtensionAPI) {
 						const key = decodeWidgetKey(data);
 						if (!key) return;
 						const resolved = applyWidgetKey(state, key);
-						if (resolved) return done(resolved);
+						if (resolved) return finish(resolved);
 						cache = undefined;
 						tui.requestRender();
 					},
 					invalidate: () => {
 						cache = undefined;
 					},
+					dispose,
 				};
 				// pi 1.5.0 reports the wait to the terminal (OSC 7501) while the panel shows; older
 				// pi ignores it. A fixed label: the report leaves the transcript, and pi sends

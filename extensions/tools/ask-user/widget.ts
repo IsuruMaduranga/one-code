@@ -321,7 +321,7 @@ export function collectAnswers(state: WidgetState): Answer[] {
 }
 
 /** Answers for the questions already answered — what an Esc abandons. */
-function answeredSoFar(state: WidgetState): Answer[] {
+export function answeredSoFar(state: WidgetState): Answer[] {
 	return state.questions.flatMap((question, i) =>
 		isAnswered(state.qs[i]) ? [collectAnswer(question, state.qs[i])] : [],
 	);

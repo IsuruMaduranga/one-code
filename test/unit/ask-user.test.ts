@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { getEventListeners } from "node:events";
+import { describe, expect, it, vi } from "vitest";
 import type { Answer, Question } from "../../extensions/tools/ask-user/questions.ts";
 import {
 	applyWidgetKey,
@@ -12,6 +13,7 @@ import {
 	rowNumbers,
 	rowsFor,
 	type WidgetKey,
+	type WidgetResult,
 	type WidgetState,
 } from "../../extensions/tools/ask-user/widget.ts";
 
@@ -323,6 +325,53 @@ describe("renderWidget", () => {
 });
 
 describe("ask_user_question in the TUI", () => {
+	async function openPanel(signal: AbortSignal) {
+		const { createFakeCtx, createFakePi } = await import("./helpers/fake-pi.ts");
+		const { default: askUserExtension } = await import("../../extensions/tools/ask-user/index.ts");
+		const fake = createFakePi();
+		askUserExtension(fake.pi as never);
+		let component!: { handleInput(data: string): void; dispose?(): void };
+		const close = vi.fn();
+		const custom = (factory: (...args: unknown[]) => typeof component) => new Promise<WidgetResult>((resolve) => {
+			component = factory({ requestRender() {} }, {}, {}, (value: WidgetResult) => {
+				close(value);
+				resolve(value);
+			});
+		});
+		const ctx = createFakeCtx({ hasUI: true, mode: "tui", ui: { custom } });
+		const result = fake.tools.get("ask_user_question")!.execute("q", { questions: [previewQuestion, plainQuestion] }, signal, undefined, ctx);
+		return { component, close, result };
+	}
+
+	it("closes an aborted question and keeps only the answers already given", async () => {
+		const controller = new AbortController();
+		const { component, close, result } = await openPanel(controller.signal);
+		component.handleInput("\r");
+		component.handleInput("3");
+		component.handleInput("unfinished");
+		controller.abort();
+		expect(close).toHaveBeenCalledTimes(1);
+		expect(await result).toMatchObject({ details: { cancelled: true, answers: [expect.objectContaining({ selected: ["Card grid"] })] } });
+	});
+
+	it("dismisses a question whose turn already aborted without waiting for input", async () => {
+		const { close, result } = await openPanel(AbortSignal.abort());
+		expect(close).toHaveBeenCalledTimes(1);
+		expect(await result).toMatchObject({ details: { cancelled: true, answers: [] } });
+	});
+
+	it("releases its abort listener when the question closes or the UI disposes it", async () => {
+		for (const action of ["answer", "dispose"]) {
+			const controller = new AbortController();
+			const { component } = await openPanel(controller.signal);
+			expect(getEventListeners(controller.signal, "abort")).toHaveLength(1);
+			if (action === "answer") {
+				for (const key of ["\r", "\r", "\r"]) component.handleInput(key);
+			} else component.dispose?.();
+			expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
+		}
+	});
+
 	it("reports the wait to the terminal as a question (pi 1.5.0's `blocked`)", async () => {
 		const { createFakeCtx, createFakePi } = await import("./helpers/fake-pi.ts");
 		const { default: askUserExtension } = await import("../../extensions/tools/ask-user/index.ts");
