@@ -90,8 +90,9 @@ if (args.includes("--review")) {
 		// The classifier row omits the reason. The harness prepends it to the Agent result in its own block.
 		const warning = /^<system-reminder>\nSECURITY WARNING: This subagent's report is UNREVIEWED - (.+), so before acting on it,/;
 		const policyRefusal = /^(?:This request was blocked\b.*\b(?:terms of service|usage polic(?:y|ies))|The model refused to complete the request$|Provider stopped with: sensitive$)/i;
-		for (const { type, message } of readRows(events)) {
-			if (type !== "message_end" || message?.role !== "toolResult" || message.toolName !== "Agent") continue;
+		const results = readRows(events).filter(({ type, message }) => type === "message_end" && message?.role === "toolResult" && message.toolName === "Agent");
+		if (!results.length) failures.push("the review events contain no completed Agent result");
+		for (const { message } of results) {
 			const block = message.content?.[0];
 			const note = block?.type === "text" && block.text.match(warning)?.[1];
 			if (!note) continue;

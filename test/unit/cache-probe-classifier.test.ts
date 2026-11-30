@@ -135,6 +135,17 @@ describe("cache-probe-classifier hand-back review outcomes", () => {
 		expect(probe([spawn, child, review, { ...review, stopReason: "stop" }], "--review").status).toBe(0);
 	});
 
+	it("requires the completed Agent result when the review event file exists", () => {
+		const complete = { ...review, stopReason: "stop" };
+		const events = join(dir, "review-events.jsonl");
+		writeFileSync(events, JSON.stringify({ type: "tool_execution_start", toolName: "Agent", toolCallId: "one" }) + "\n");
+		const interrupted = probe([spawn, child, complete], "--review");
+		expect(interrupted.status).toBe(1);
+		expect(interrupted.out).toContain("no completed Agent result");
+		recordAgentResult("done");
+		expect(probe([spawn, child, complete], "--review").status).toBe(0);
+	});
+
 	it.each([
 		["length", "The approval classifier's reply was cut off by its output limit before the verdict completed"],
 		["stop", "The approval classifier's reply carried no severity, so the verdict could not be read"],
