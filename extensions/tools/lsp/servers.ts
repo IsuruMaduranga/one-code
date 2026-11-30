@@ -84,6 +84,15 @@ export function routeForExtension(
 	if (builtin) return { kind: "builtin" as const, ...builtin };
 }
 
+export type ServerRoute = NonNullable<ReturnType<typeof routeForExtension>>;
+
+/** The directory the selected server uses to launch and resolve project dependencies. */
+export function rootForRoute(route: ServerRoute, file: string, cwd: string): string {
+	if (route.kind === "plugin") return route.server.workspaceFolder ?? cwd;
+	const markers = route.kind === "profile" ? route.server.rootMarkers : route.config.rootMarkers;
+	return markers.length ? findProjectRoot(file, markers, cwd) : cwd;
+}
+
 /** Nearest ancestor directory containing one of the language's root markers. */
 export function findProjectRoot(startPath: string, markers: string[], fallback: string): string {
 	let dir = dirname(startPath);

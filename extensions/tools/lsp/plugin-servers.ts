@@ -26,6 +26,7 @@ import { readFileSync } from "node:fs";
 import { extname, isAbsolute, join, resolve } from "node:path";
 import { pathWithinBase, sanitizePathSegment } from "../../lib/plugins/plugin-root.ts";
 import { pluginResources } from "../../lib/plugins/plugins.ts";
+import { brandedId } from "../../lib/profile/brand.mjs";
 import { normalizeExtension } from "../../lib/profile/language-servers.ts";
 
 export interface ResolvedPluginServer {
@@ -301,6 +302,16 @@ export function resolvePluginServers(
 export interface ExtensionRouting {
 	byExtension: Map<string, ResolvedPluginServer>;
 	collisions: string[];
+}
+
+export type PluginRoutes = ReadonlyMap<string, ResolvedPluginServer>;
+export const LSP_ROUTES_CHANNEL = brandedId("lsp-routes");
+
+/** Ask the running editor for its routes without triggering discovery before its first file. */
+export function sessionPluginRoutes(events: { emit(channel: string, data: unknown): void }): PluginRoutes | undefined {
+	let routes: PluginRoutes | undefined;
+	events.emit(LSP_ROUTES_CHANNEL, (active: PluginRoutes) => { routes = active; });
+	return routes;
 }
 
 /**

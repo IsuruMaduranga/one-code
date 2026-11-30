@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import doctorExtension from "../../extensions/commands/doctor/index.ts";
+import lspExtension from "../../extensions/tools/lsp/index.ts";
+import { invalidatePluginsCache } from "../../extensions/lib/plugins/plugins.ts";
 import { pinCatalog, pinReleaseDates } from "./catalog-fixture.ts";
 import { MODEL_UNUSABLE_CHANNEL } from "../../extensions/lib/models/model-unusable.ts";
 import { CLASSIFIER_SETTING_CHANGED_CHANNEL, SUBAGENT_DEFAULT_CHANGED_CHANNEL } from "../../extensions/lib/rules/settings-channels.ts";
@@ -85,6 +87,26 @@ const run = async (args: string, ctx: unknown) => {
 };
 
 describe("/doctor wiring", () => {
+	it.each([true, false])("uses the editor's active routes after a plugin changes from enabled=%s", async (enabled) => {
+		vi.stubEnv("PATH", home);
+		const plugins = join(process.env.PI_CODING_AGENT_DIR!, "plugins");
+		const installPath = join(plugins, "fixture");
+		mkdirSync(installPath, { recursive: true });
+		writeFileSync(join(installPath, ".lsp.json"), JSON.stringify({ js: { command: process.execPath, extensionToLanguage: { ".js": "javascript" } } }));
+		const setEnabled = (value: boolean) => {
+			writeFileSync(join(plugins, "installed_plugins.json"), JSON.stringify({ plugins: { fixture: [{ enabled: value, installPath }] } }));
+			invalidatePluginsCache();
+		};
+		setEnabled(enabled);
+		writeFileSync(join(cwd, "main.js"), "");
+		const { ctx, notified } = ctxFor(undefined, "rpc");
+		lspExtension(fake.pi as never);
+		await fake.tools.get("lsp_diagnostics")!.execute!("check", { path: "readme.txt" }, undefined, undefined, ctx);
+		setEnabled(!enabled);
+		await run("report", ctx);
+		expect(notified.join("\n").includes("typescript-language-server is not installed")).toBe(!enabled);
+	});
+
 	it.each(["report", "presets", "preset quality", "preset turbo", "preset", "unknown"])("records the printed result of /doctor %s without starting a turn", async (args) => {
 		const blocks: string[] = [];
 		fake.events.on(REMINDER_CHANNEL, (data) => {

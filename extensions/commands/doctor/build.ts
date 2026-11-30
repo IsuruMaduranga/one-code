@@ -42,6 +42,7 @@ import {
 	shortenHome,
 } from "./report.ts";
 import { BUNDLED_AGENTS_DIR } from "../../lib/agents/agent-catalog.ts";
+import type { PluginRoutes } from "../../tools/lsp/plugin-servers.ts";
 
 /** The environment variables a first-time user is most likely to already have; hinted when nothing is configured. */
 export const COMMON_KEY_ENV_VARS = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "OPENCODE_API_KEY"];
@@ -206,9 +207,10 @@ export interface BuildInput {
 	env: DoctorEnvironment;
 	registry: RegistryView;
 	session: SessionView;
+	lspRoutes?: PluginRoutes;
 }
 
-export function buildDoctorReport({ env, registry, session }: BuildInput): DoctorReport {
+export function buildDoctorReport({ env, registry, session, lspRoutes }: BuildInput): DoctorReport {
 	const findings: Finding[] = [];
 	const sections: ReportSection[] = [];
 
@@ -237,7 +239,7 @@ export function buildDoctorReport({ env, registry, session }: BuildInput): Docto
 	sections.push(mcpSection(compat, session, env.home));
 
 	const webSearchSettings = webSearchSettingsFrom(readJsonFile<{ webSearch?: unknown }>(productSettingsPath(env.home, env.env))?.webSearch);
-	const deps = checkDependencies({ cwd: env.cwd, env: env.env, platform: env.platform, agentDir: env.agentDir, enabledPlugins: compat.enabledPlugins, mcpServers: compat.mcp.servers, sessionModel: session.model, webSearchSettings, shells: resolveShells(env.env, env.home, env.platform), sandbox: sandboxAsked(env.cwd, env.home) });
+	const deps = checkDependencies({ cwd: env.cwd, env: env.env, platform: env.platform, agentDir: env.agentDir, enabledPlugins: compat.enabledPlugins, lspRoutes, mcpServers: compat.mcp.servers, sessionModel: session.model, webSearchSettings, shells: resolveShells(env.env, env.home, env.platform), sandbox: sandboxAsked(env.cwd, env.home) });
 	findings.push(...deps.findings);
 	sections.push(dependenciesSection(deps));
 

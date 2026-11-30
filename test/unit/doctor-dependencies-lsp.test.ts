@@ -52,7 +52,9 @@ describe("checkDependencies and the lsp feature", () => {
 		expect(tsRow(result)).toMatchObject({ level: "dim", text: expect.stringContaining("not needed here") });
 		expect(result.findings.some((finding) => finding.text.includes(command))).toBe(false);
 		writeFileSync(join(cwd, "other.ts"), "");
-		expect(tsRow(report()).level).toBe("warn");
+		const mixed = report();
+		expect(tsRow(mixed).level).toBe("warn");
+		expect(mixed.findings.find((issue) => issue.text.includes(command))?.text).toContain("after editing typescript files here");
 	});
 
 	it("keeps marker-only advice when an extension still routes to the built-in server", () => {
@@ -62,6 +64,31 @@ describe("checkDependencies and the lsp feature", () => {
 		const { checks } = report();
 		expect(checks.find((check) => check.name === command)?.need).toBe("project");
 		expect(checks.find((check) => check.name === "gopls")?.need).toBe("unused");
+	});
+
+	it("scopes the JavaScript warning to the suffix that still needs the built-in", () => {
+		useProfile({ languageServers: { custom: { command: process.execPath, extensions: { ".js": "javascript" } } } });
+		writeFileSync(join(cwd, "main.js"), "");
+		writeFileSync(join(cwd, "main.mjs"), "");
+		expect(report().findings.find((issue) => issue.text.includes(command))?.text).toContain("after editing .mjs files here");
+	});
+
+	it("checks the executable and compiler the profile actually selects", () => {
+		const bin = join(home, "profile-bin");
+		mkdirSync(bin);
+		useProfile({ languageServers: { custom: { command, extensions: { ".js": "javascript" }, rootMarkers: ["package.json"], env: { PATH: bin } } } });
+		const pkg = join(cwd, "nested");
+		mkdirSync(pkg);
+		writeFileSync(join(pkg, "package.json"), "{}");
+		writeFileSync(join(pkg, "main.js"), "");
+		const issues = () => report().findings.filter((finding) => finding.text.includes(command) || finding.text.includes("typescript@5"));
+		expect(issues()).toHaveLength(1);
+		expect(issues()[0].text).toContain("is not installed");
+		writeFileSync(join(bin, command), "", { mode: 0o755 });
+		expect(issues()).toHaveLength(1);
+		expect(issues()[0].text).toContain('No TypeScript installation is reachable from "nested"');
+		installTypeScript(pkg);
+		expect(issues()).toEqual([]);
 	});
 
 	it("names only the packages whose compiler the editor cannot use", () => {

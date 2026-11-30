@@ -9,6 +9,7 @@ import { resetConfigModeForTest } from "../claude-code/mode.ts";
 import { sourceSwitchStatus } from "../../extensions/lib/profile/sources.ts";
 import { pinCatalog, pinReleaseDates } from "../../test/unit/catalog-fixture.ts";
 import { tempHome } from "../../test/unit/helpers/temp-home.ts";
+import { installTypeScript } from "../../test/unit/helpers/lsp-diagnostics.ts";
 
 /** Minimal structural stand-in; the checks read provider/id/api/cost/contextWindow only. */
 const model = (provider: string, id: string, input?: number, api = "anthropic-messages") =>
@@ -91,6 +92,28 @@ describe("buildDoctorReport", () => {
 			.find((line) => line.text.startsWith("typescript-language-server:"));
 		expect(row).toMatchObject({ level: "dim", text: expect.stringContaining("not needed here") });
 		expect(report.findings.some((finding) => finding.text.includes("typescript-language-server"))).toBe(false);
+	});
+
+	it("checks a plugin's own PATH and workspace when it requests typescript-language-server", () => {
+		const env = environment();
+		const command = "typescript-language-server";
+		const plugins = join(env.agentDir, "plugins");
+		const installPath = join(plugins, "fixture");
+		const workspaceFolder = join(cwd, "server-root");
+		const bin = join(workspaceFolder, "bin");
+		mkdirSync(installPath, { recursive: true });
+		mkdirSync(bin, { recursive: true });
+		writeFileSync(join(plugins, "installed_plugins.json"), JSON.stringify({ plugins: { fixture: [{ installPath }] } }));
+		writeFileSync(join(installPath, ".lsp.json"), JSON.stringify({
+			js: { command, workspaceFolder, env: { PATH: bin }, extensionToLanguage: { ".js": "javascript" } },
+		}));
+		writeFileSync(join(cwd, "main.js"), "");
+		writeFileSync(join(bin, command), "", { mode: 0o755 });
+		const check = () => buildDoctorReport({ env, registry: registry([]), session: { modelSource: "none" } }).findings
+			.filter((issue) => issue.text.includes(command) || issue.text.includes("typescript@5"));
+		expect(check()).toEqual([{ level: "warn", text: 'No TypeScript installation is reachable from "server-root". Run `npm install -D typescript@5` there.' }]);
+		installTypeScript(workspaceFolder);
+		expect(check()).toEqual([]);
 	});
 
 	it("is not ready when no provider has credentials, and says how to fix it", () => {

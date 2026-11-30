@@ -43,8 +43,8 @@ import { type DiskChange, LspClient, type LspClientOptions, pathToUri } from "./
 import { filterDiagnostics, formatDiagnostics, type LspDiagnostic, type SeverityFilter } from "./format.ts";
 import { describeStartFailure, INSTALL_HINTS } from "./install-hints.ts";
 import { withKeepAlive } from "../../lib/core/keep-alive.ts";
-import { loadPluginRouting, pluginLanguageId, type ResolvedPluginServer } from "./plugin-servers.ts";
-import { findProjectRoot, routeForExtension, typescriptPreflight } from "./servers.ts";
+import { loadPluginRouting, LSP_ROUTES_CHANNEL, pluginLanguageId, type PluginRoutes, type ResolvedPluginServer } from "./plugin-servers.ts";
+import { rootForRoute, routeForExtension, typescriptPreflight } from "./servers.ts";
 import { computeDelta, DeliveredTracker, fingerprintDiagnostic, formatNewDiagnostics, markDelivered } from "./watcher.ts";
 import { registerLocalCommand } from "../../lib/ui/local-command.ts";
 import { singleFlight } from "../../lib/core/single-flight.ts";
@@ -91,10 +91,13 @@ function lspExtension(pi: ExtensionAPI) {
 	let routing: ReturnType<typeof loadPluginRouting> | undefined;
 	const pluginRouting = (cwd: string) =>
 		(routing ??= loadPluginRouting(discoverPlugins(defaultDiscoverRoots(getAgentDir(), cwd)).enabledPlugins, process.env));
+	pi.events.on(LSP_ROUTES_CHANNEL, (reply) => {
+		if (routing) (reply as (routes: PluginRoutes) => void)(routing.byExtension);
+	});
 
 	/** The target for a file a profile-declared server serves: rooted at the nearest marker, else the session's directory. */
 	const productTarget = (server: ResolvedLanguageServer, path: string, cwd: string): ResolvedTarget => {
-		const root = server.rootMarkers.length > 0 ? findProjectRoot(path, server.rootMarkers, cwd) : cwd;
+		const root = rootForRoute({ kind: "profile", server }, path, cwd);
 		return {
 			key: `profile:${server.name}:${root}`,
 			root,
@@ -114,7 +117,7 @@ function lspExtension(pi: ExtensionAPI) {
 			const pluginServer = match.server;
 			return {
 				key: pluginServer.key,
-				root: pluginServer.workspaceFolder ?? cwd,
+				root: rootForRoute(match, path, cwd),
 				languageId: pluginLanguageId(pluginServer, path),
 				command: pluginServer.command,
 				args: pluginServer.args,
@@ -128,7 +131,7 @@ function lspExtension(pi: ExtensionAPI) {
 			};
 		}
 		if (match.kind === "profile") return productTarget(match.server, path, cwd);
-		const root = findProjectRoot(path, match.config.rootMarkers, cwd);
+		const root = rootForRoute(match, path, cwd);
 		const builtinServerId = match.config.sharedId ?? match.languageId;
 		return {
 			key: `${builtinServerId}:${root}`,

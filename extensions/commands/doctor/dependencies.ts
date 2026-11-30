@@ -21,7 +21,7 @@ import { USERNS_FIX } from "../../lib/shell-run/sandbox-probe.ts";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { getProviderKind } from "pi-web-search/src/api.ts";
 import { installHint } from "../../tools/lsp/install-hints.ts";
-import type { PluginServerSource } from "../../tools/lsp/plugin-servers.ts";
+import type { PluginRoutes, PluginServerSource } from "../../tools/lsp/plugin-servers.ts";
 import { featureEnabled } from "../../lib/profile/profile.ts";
 import type { McpServer } from "../../tools/mcp/config.ts";
 import { BRAVE_KEY_ENV, resolveChain, TAVILY_KEY_ENV, type WebSearchSettings } from "../../tools/web/backends.ts";
@@ -65,6 +65,7 @@ export interface DependencyInput {
 	agentDir?: string;
 	/** The enabled plugins already discovered for this report. */
 	enabledPlugins?: readonly PluginServerSource[];
+	lspRoutes?: PluginRoutes;
 	mcpServers: McpServer[];
 	sessionModel?: Model<Api>;
 	webSearchSettings: WebSearchSettings;
