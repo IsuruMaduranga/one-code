@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Model } from "@earendil-works/pi-ai";
 import { stream } from "@earendil-works/pi-ai/api/anthropic-messages";
+import { prepareResponsesPrompt } from "@earendil-works/pi-ai/api/openai-responses-shared";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import { captureRequest, extendPayload } from "../../extensions/lib/side-calls/request-replay.ts";
 import { cacheSideCallConversation } from "../../extensions/lib/side-calls/side-call-cache.ts";
@@ -33,6 +34,38 @@ async function capture(messages: unknown[], requestModel = model, options: { eff
 const user = (content: string, timestamp: number) => ({ role: "user" as const, content, timestamp });
 const assistant = (content: unknown[], timestamp: number, stopReason = "stop") => ({
 	role: "assistant" as const, content, api: "anthropic-messages", provider: "anthropic", model: "claude-sonnet-5", usage: {}, stopReason, timestamp,
+});
+
+describe("side-call replay through pi-ai's Responses renderer", () => {
+	const responses: Model<"openai-responses"> = { ...model, api: "openai-responses", provider: "openai", id: "gpt-6.1-sol", baseUrl: "https://api.openai.com/v1", reasoning: true };
+	const render = (messages: unknown[], effort: string) => {
+		const { input } = prepareResponsesPrompt(responses, normalizeContext({ messages: messages as never[] }), new Set([responses.provider]), { configurationUpdateEffort: effort });
+		return { input };
+	};
+	const question = user("Initial user", 1);
+	const sideQuestion = user("Side question", 3);
+	const reply = {
+		...assistant([{ type: "text", text: "Earlier answer", textSignature: JSON.stringify({ v: 1, id: "msg_earlier" }) }], 2),
+		api: responses.api, provider: responses.provider, model: responses.id,
+	};
+
+	it.each([["high", "high"], ["high", "medium"], ["medium", "low"]])(
+		"keeps one %s-effort item before the reply and the side question's %s effort",
+		(replyEffort, sideEffort) => {
+			const tail = [{ ...reply, providerThinkingLevel: replyEffort }, sideQuestion];
+			const captured = captureRequest(responses, render([question], "high"))!;
+			const replay = extendPayload(captured, render(tail, sideEffort));
+			expect(replay).toEqual(render([question, ...tail], sideEffort));
+		},
+	);
+
+	it("keeps the capture's effort when a tail supplies no historical effort", () => {
+		const captured = captureRequest(responses, render([question], "high"))!;
+		for (const messages of [[reply, sideQuestion], [sideQuestion]]) {
+			const tail = render(messages, "medium");
+			expect(extendPayload(captured, tail).input).toEqual([...(captured.payload.input as unknown[]), ...tail.input]);
+		}
+	});
 });
 
 describe("side-call cache through pi-ai's Anthropic adapter (offline)", () => {

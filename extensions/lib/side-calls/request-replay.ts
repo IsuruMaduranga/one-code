@@ -255,12 +255,14 @@ export function extendPayload(capture: RequestCapture, tail: Record<string, unkn
 	const base = capture.payload[key] as unknown[];
 	// The tail's own markers are dropped: the capture's mark the entry the session wrote.
 	const extra = stripMarkers(Array.isArray(tail[key]) ? (tail[key] as unknown[]) : [], capture.api === "bedrock-converse-stream");
+	// On Responses the reply's historical effort replaces the capture's trailing effort item.
+	const replacesEffort = key === "input" && isTrailer(extra[0], capture.api) && isTrailer(base.at(-1), capture.api);
 	const list =
 		capture.api === "anthropic-messages"
 			? settleSystemMessages(appendAnthropic(base, extra), capture.api, base.length)
 			: capture.api === "bedrock-converse-stream" || capture.api.startsWith("google-")
 				? joinTurns(base, extra, capture.api.startsWith("google-") ? "parts" : "content")
-				: [...base, ...extra];
+				: (replacesEffort ? base.slice(0, appendPoint(base, capture.api)) : base).concat(extra);
 	let out: Record<string, unknown> = { ...capture.payload, [key]: list };
 	// Google's config carries the request's live abort signal: the side call's own, never the session's.
 	if (capture.api.startsWith("google-") && isPlainObject(out.config)) {
