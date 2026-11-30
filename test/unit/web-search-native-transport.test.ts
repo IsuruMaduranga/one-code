@@ -59,6 +59,42 @@ describe("web_search through the real pi-web-search transport", () => {
 		expect(JSON.parse(init.body as string).tools).toEqual([{ google_search: {} }]);
 	});
 
+	it("numbers Gemini citations against the resolved source list", async () => {
+		const redirect = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/cats";
+		const secondRedirect = `${redirect}-again`;
+		const answer = "猫。 Dogs. Dogs. Chiens.";
+		const response = { candidates: [{
+			content: { parts: [{ text: answer }] },
+			finishReason: "STOP",
+			groundingMetadata: {
+				groundingChunks: [
+					{ web: { title: "Dogs", uri: "https://example.com/dogs?lang=en" } },
+					{ retrievedContext: { title: "Other context" } },
+					{ web: { title: "Cats", uri: redirect } },
+					{ web: { title: "Cats", uri: secondRedirect } },
+					{ web: { title: "Birds", uri: "https://example.com/birds" } },
+					{ web: { title: "Chiens", uri: "https://example.com/dogs?lang=fr" } },
+				],
+				groundingSupports: [
+					{ segment: { text: "猫。", endIndex: 6 }, groundingChunkIndices: [1, 3, 3] },
+					{ segment: { text: "Dogs.", endIndex: 12 }, groundingChunkIndices: [0] },
+					{ segment: { text: "Dogs.", endIndex: 18 }, groundingChunkIndices: [0] },
+					{ segment: { text: "Chiens.", endIndex: 26 }, groundingChunkIndices: [5] },
+				],
+			},
+		}] };
+		vi.stubGlobal("fetch", vi.fn(async (url: string) => url === redirect || url === secondRedirect
+			? new Response(null, { status: 302, headers: { location: "https://example.com/cats" } })
+			: new Response(`data: ${JSON.stringify(response)}\n\n`, { headers: { "content-type": "text/event-stream" } })));
+		const result = await execute();
+		const text = result.content[0].text;
+		expect(text).toContain("猫。[1] Dogs.[2] Dogs.[2] Chiens.[3]");
+		expect(text).toContain("1. [Cats](https://example.com/cats)");
+		expect(text).toContain("2. [Dogs](https://example.com/dogs)");
+		expect(text).toContain("3. [Chiens](https://example.com/dogs)");
+		expect(text).toContain("4. [Birds](https://example.com/birds)");
+	});
+
 	it("preserves OpenAI Responses search tools, sources and labels", async () => {
 		const events = [
 			{ type: "response.output_item.done", item: { type: "web_search_call", id: "ws_1", status: "completed", action: { type: "search", query: "test search", sources: [{ title: "Example", url: "https://example.com/source" }] } } },
