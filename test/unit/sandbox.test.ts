@@ -26,6 +26,8 @@ import { checkDependencies } from "../../extensions/commands/doctor/dependencies
 import { applySandboxPanelKey, applySandboxPick, openSandboxPanel, renderSandboxPanel, sandboxModeOf, sandboxPickOutcome } from "../../extensions/safety/sandbox/panel.ts";
 import { GATE_PROMPT_REQUEST_CHANNEL, type GatePromptRequest, requestGatePrompt } from "../../extensions/lib/consent/gate-prompt.ts";
 import { createHostGate, type HostAnswer } from "../../extensions/safety/sandbox/hosts.ts";
+import { WORKTREE_CHANNEL } from "../../extensions/lib/agents/worktree-channel.ts";
+import sandboxExtension from "../../extensions/safety/sandbox/index.ts";
 import { sandboxSectionText, sandboxStatusLines } from "../../extensions/safety/sandbox/section.ts";
 import { renderTranscript, toolCallEntry } from "../../extensions/safety/permissions/auto-mode/transcript.ts";
 import { createFakeCtx, createFakePi } from "./helpers/fake-pi.ts";
@@ -1190,6 +1192,21 @@ describe("a prompt raised outside the permission gate", () => {
 
 describe("the sandbox section and /sandbox", () => {
 	const facts = { settings: ON, platform: "darwin" as const, unavailable: undefined, cwd: "/work" };
+
+	it.skipIf(!supported)("shows the entered worktree's rules in /sandbox until the session leaves it", async () => {
+		setSandboxForTest(ON, fakeSandbox(ON));
+		const fake = createFakePi();
+		sandboxExtension(fake.pi as never);
+		const notify = vi.fn();
+		const ctx = createFakeCtx({ cwd: "/work", mode: "rpc", hasUI: true, ui: { notify } });
+		const command = fake.commands.get("sandbox")!;
+		fake.events.emit(WORKTREE_CHANNEL, { path: "/feature" });
+		await command.handler("", ctx);
+		expect(notify).toHaveBeenLastCalledWith(expect.stringContaining("Writable: /feature, /tmp/session"), "info");
+		fake.events.emit(WORKTREE_CHANNEL, null);
+		await command.handler("", ctx);
+		expect(notify).toHaveBeenLastCalledWith(expect.stringContaining("Writable: /work, /tmp/session"), "info");
+	});
 
 	it("prints the session's rules for the command's directory", () => {
 		const section = sandboxSectionText(text, { ...facts, active: fakeSandbox(ON) });

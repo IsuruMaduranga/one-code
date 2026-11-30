@@ -71,10 +71,8 @@ const SANDBOX_PANEL_MAX_HEIGHT = 30;
  * workspace directory added since). The main session and every child session
  * do this for themselves; the sandbox they describe is the process's one.
  */
-export function tellSandboxSection(pi: ExtensionAPI): void {
+export function tellSandboxSection(pi: ExtensionAPI, workCwd = followWorkCwd(pi.events)): void {
 	const text = sessionView(pi).text("shell").sandbox;
-	// Where the session's commands run: the worktree it entered, else its own directory.
-	const workCwd = followWorkCwd(pi.events);
 	let cwd = process.cwd();
 	/** The section for a command run in `dir`, or null when no sandbox is configured. */
 	const section = (dir: string): string | null => (sandboxConfigured() ? sandboxSectionText(text, { settings: sandboxSettings(), platform: sandboxPlatform()!, active: activeSandbox(), unavailable: sandboxUnavailable(), cwd: dir }) : null);
@@ -102,6 +100,7 @@ export function tellSandboxSection(pi: ExtensionAPI): void {
 
 function sandboxExtension(pi: ExtensionAPI) {
 	const text = sessionView(pi).text("shell").sandbox;
+	const workCwd = followWorkCwd(pi.events);
 	let mode = "default";
 	// The workspace directories in force, as the permission gate announces them: a directory added mid-session
 	// is writable from the next command, and one a repository names counts only once the user trusts it.
@@ -131,7 +130,7 @@ function sandboxExtension(pi: ExtensionAPI) {
 	const hosts = createHostGate({ mode: () => mode, notListed: text.hostNotListed, prompt: askUser });
 	pi.on("agent_end", () => hosts.endRun());
 
-	const statusLines = (ctx: ExtensionContext) => sandboxStatusLines({ settings: sandboxSettings(), platform: sandboxPlatform(), active: activeSandbox(), unavailable: sandboxUnavailable(), cwd: ctx.cwd, sessionHosts: hosts.sessionHosts() });
+	const statusLines = (ctx: ExtensionContext) => sandboxStatusLines({ settings: sandboxSettings(), platform: sandboxPlatform(), active: activeSandbox(), unavailable: sandboxUnavailable(), cwd: workCwd(ctx.cwd), sessionHosts: hosts.sessionHosts() });
 	registerLocalCommand(pi, "sandbox", {
 		description: "Choose how commands are sandboxed and see the sandbox's rules",
 		handler: async (_args, ctx) => {
@@ -188,7 +187,7 @@ function sandboxExtension(pi: ExtensionAPI) {
 		},
 	});
 
-	tellSandboxSection(pi);
+	tellSandboxSection(pi, workCwd);
 
 	let warned = false;
 	/** The allowRead entries the user was last told the sandbox leaves out. */
