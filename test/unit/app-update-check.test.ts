@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -73,6 +73,12 @@ function harness() {
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+function stampPath() {
+	const dir = mkdtempSync(join(tmpdir(), "onecode-update-"));
+	onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+	return join(dir, "last-update-check");
+}
 
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -156,8 +162,7 @@ describe("offline and cadence gating", () => {
 	});
 
 	it("checkedRecently is true only for a readable stamp inside the interval", () => {
-		const dir = mkdtempSync(join(tmpdir(), "onecode-update-"));
-		const stamp = join(dir, "last-update-check");
+		const stamp = stampPath();
 		expect(checkedRecently(stamp)).toBe(false); // missing
 		writeFileSync(stamp, String(Date.now() - 60_000));
 		expect(checkedRecently(stamp)).toBe(true);
@@ -168,11 +173,10 @@ describe("offline and cadence gating", () => {
 		expect(checkedRecently(undefined)).toBe(false);
 	});
 
-	it("skips the fetch when offline, and stamps + skips within a day", async () => {
+	it("repeats an available update without a second fetch and stops after upgrading", async () => {
 		const fetchMock = vi.fn(async () => ({ ok: true, json: async () => packument("9.9.9", { "9.9.9": 2 * DAY }) }));
 		vi.stubGlobal("fetch", fetchMock);
-		const dir = mkdtempSync(join(tmpdir(), "onecode-update-"));
-		const stamp = join(dir, "last-update-check");
+		const stamp = stampPath();
 
 		vi.stubEnv("PI_OFFLINE", "1");
 		const offline = harness();
@@ -188,7 +192,7 @@ describe("offline and cadence gating", () => {
 		await flush();
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 		expect(first.notify).toHaveBeenCalledTimes(1);
-		expect(Number(readFileSync(stamp, "utf8"))).toBeGreaterThan(0);
+		expect(checkedRecently(stamp)).toBe(true);
 
 		// Same day, next start (or a /clear): no second request.
 		const second = harness();
@@ -196,6 +200,51 @@ describe("offline and cadence gating", () => {
 		second.fire();
 		await flush();
 		expect(fetchMock).toHaveBeenCalledTimes(1);
-		expect(second.notify).not.toHaveBeenCalled();
+		expect(second.notify.mock.calls).toEqual(first.notify.mock.calls);
+
+		const updated = harness();
+		createUpdateCheck({ currentVersion: "9.9.9", upgradeHint: "x", stampPath: stamp })(updated.pi);
+		updated.fire();
+		await flush();
+		expect(updated.notify).not.toHaveBeenCalled();
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+	});
+
+	it("reuses the installable release for each method when npm and Homebrew share an agent directory", async () => {
+		const stamp = stampPath();
+		const fetchMock = vi.fn(async () => ({ ok: true, json: async () => packument("0.4.0", { "0.3.1": 9 * DAY, "0.4.0": 60 * 60 * 1000 }) }));
+		vi.stubGlobal("fetch", fetchMock);
+		const npm = harness();
+		createUpdateCheck({ currentVersion: "0.3.0", upgradeHint: "npm", stampPath: stamp })(npm.pi);
+		npm.fire();
+		await flush();
+		expect(npm.notify).toHaveBeenCalledWith(expect.stringContaining("0.4.0"), "info");
+
+		const brew = harness();
+		createUpdateCheck({ currentVersion: "0.3.0", upgradeHint: "brew", stampPath: stamp, minReleaseAgeMs: DAY })(brew.pi);
+		brew.fire();
+		await flush();
+		expect(brew.notify).toHaveBeenCalledWith(expect.stringContaining("0.3.1"), "info");
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+	});
+
+	it("retains an outstanding update when the next daily fetch fails", async () => {
+		const stamp = stampPath();
+		const fetchMock = vi.fn()
+			.mockResolvedValueOnce({ ok: true, json: async () => packument("0.4.0", {}) })
+			.mockRejectedValueOnce(new Error("unavailable"));
+		vi.stubGlobal("fetch", fetchMock);
+		const { pi, fire, notify } = harness();
+		createUpdateCheck({ currentVersion: "0.3.0", upgradeHint: "upgrade", stampPath: stamp })(pi);
+		fire();
+		await flush();
+		const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + DAY);
+		onTestFinished(() => { clock.mockRestore(); });
+		fire();
+		await flush();
+		fire();
+		await flush();
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+		expect(notify).toHaveBeenCalledTimes(3);
 	});
 });
