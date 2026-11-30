@@ -59,6 +59,11 @@ function press(state: WidgetState, ...keys: (WidgetKey | string)[]) {
 	return result;
 }
 
+function paste(state: WidgetState, text: string) {
+	const key = decodeWidgetKey(`\x1b[200~${text}\x1b[201~`);
+	if (key) return applyWidgetKey(state, key);
+}
+
 const enter: WidgetKey = { kind: "enter" };
 const down: WidgetKey = { kind: "down" };
 const esc: WidgetKey = { kind: "esc" };
@@ -167,6 +172,35 @@ describe("answer flow", () => {
 		expect(state.tab).toBe(0); // multi-select stays until Next
 		press(state, down, enter); // Next
 		expect(collectAnswers(state)[0]).toMatchObject({ selected: ["Python", "Zig"], freeform: false, typed: true });
+	});
+
+	it("starts an Other answer with a clipboard paste beside a checked option", () => {
+		const state = createWidgetState([multiQuestion]);
+		press(state, enter, down, down);
+		paste(state, "feature/preview");
+		press(state, enter, down, enter);
+		expect(press(state, enter)).toMatchObject({ kind: "submit", answers: [{ selected: ["Python", "feature/preview"], typed: true }] });
+	});
+
+	it("inserts a paste into preview notes as clean single-line text", () => {
+		const state = createWidgetState([previewQuestion]);
+		press(state, "n", "Use ");
+		paste(state, "\x1b[32mgreen\x1b[0m\r\n\tbuttons");
+		press(state, enter, enter);
+		expect(collectAnswers(state)[0].notes).toBe("Use green    buttons");
+	});
+
+	it("keeps pasted digits and letters out of the option and notes shortcuts", () => {
+		const state = createWidgetState([previewQuestion, plainQuestion]);
+		paste(state, "1");
+		paste(state, "n");
+		expect(state.tab).toBe(0);
+		expect(state.qs[0].selected).toEqual([]);
+		expect(state.editing).toBeUndefined();
+		press(state, { kind: "nextTab" }, down, down);
+		paste(state, "1");
+		press(state, enter);
+		expect(collectAnswers(state)[1]).toMatchObject({ selected: ["1"], typed: true });
 	});
 
 	it("notes attach to the answer on preview questions", () => {
