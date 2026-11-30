@@ -1,5 +1,5 @@
 /** Check the built-in language servers that the editor would use in this project. */
-import { type Dirent, existsSync, readdirSync } from "node:fs";
+import { type Dirent, existsSync, readdirSync, type Stats, statSync } from "node:fs";
 import { delimiter, extname, join, resolve } from "node:path";
 import { childProcessEnv } from "../../lib/app/app-launch.mjs";
 import { relativeDisplayPath } from "../../lib/profile/paths.ts";
@@ -35,13 +35,23 @@ function scanSources(cwd: string) {
 				break;
 			}
 			remaining--;
-			if (entry.name.startsWith(".")) continue;
-			if (entry.isDirectory()) {
-				if (SCAN_SKIP.has(entry.name)) continue;
-				if (depth < SCAN_MAX_DEPTH && remaining) walk(join(dir, entry.name), depth + 1);
+			if (entry.name.startsWith(".") || SCAN_SKIP.has(entry.name)) continue;
+			let target: Dirent | Stats = entry;
+			if (entry.isSymbolicLink()) {
+				try {
+					target = statSync(join(dir, entry.name));
+				} catch {
+					partial = true;
+					continue;
+				}
+			}
+			if (target.isDirectory()) {
+				// A linked package can contain sources outside this walk, including a link back here.
+				if (entry.isDirectory() && depth < SCAN_MAX_DEPTH && remaining) walk(join(dir, entry.name), depth + 1);
 				else partial = true;
 				continue;
 			}
+			if (!target.isFile()) continue;
 			const extension = extname(entry.name).toLowerCase();
 			if (!LANGUAGE_BY_EXTENSION[extension]) continue;
 			let files = sources.get(extension);

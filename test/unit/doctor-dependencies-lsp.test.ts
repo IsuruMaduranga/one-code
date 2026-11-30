@@ -1,5 +1,5 @@
 /** The doctor's installation advice follows the files the editor would serve. */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { checkDependencies, dependenciesSection } from "../../extensions/commands/doctor/dependencies.ts";
@@ -151,6 +151,16 @@ describe("checkDependencies and the lsp feature", () => {
 		expect(tsRow(report()).text).not.toContain("partial");
 		writeFileSync(join(cwd, "one-more"), "");
 		expect(tsRow(report()).text).toContain("partial");
+	});
+
+	it("leaves a linked package unchecked while skipping a linked dependency directory", () => {
+		const target = join(home, "shared package");
+		mkdirSync(target);
+		writeFileSync(join(target, "main.ts"), "");
+		symlinkSync(target, join(cwd, "node_modules"), "junction");
+		expect(tsRow(report()).text).toContain("not needed here");
+		symlinkSync(target, join(cwd, "linked package"), "junction");
+		expect(tsRow(report()).text).toContain("need unknown");
 	});
 
 	it("says nothing about language servers when the feature is off", () => {
