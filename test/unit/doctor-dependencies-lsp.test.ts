@@ -1,33 +1,134 @@
-/** /doctor checks language servers only for a session that has the language-server tool. */
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+/** The doctor's installation advice follows the files the editor would serve. */
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { checkDependencies } from "../../extensions/commands/doctor/dependencies.ts";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { checkDependencies, dependenciesSection } from "../../extensions/commands/doctor/dependencies.ts";
 import { setActiveProfileForTest } from "../../extensions/lib/profile/profile.ts";
+import { lspResultText } from "../../extensions/tools/lsp/text.ts";
+import { installTypeScript } from "./helpers/lsp-diagnostics.ts";
 import { useProfile } from "./helpers/profile.ts";
+import { tempHome } from "./helpers/temp-home.ts";
 
 describe("checkDependencies and the lsp feature", () => {
-	let cwd: string | undefined;
-	afterEach(() => {
-		setActiveProfileForTest(undefined);
-		if (cwd) rmSync(cwd, { recursive: true, force: true });
+	let cwd: string;
+	let home: string;
+	const command = "typescript-language-server";
+	beforeEach(() => {
+		({ cwd, home } = tempHome("doctor-lsp-"));
 	});
+	afterEach(() => setActiveProfileForTest(undefined));
 
-	const report = () => {
-		cwd = mkdtempSync(join(tmpdir(), "doctor-lsp-"));
-		writeFileSync(join(cwd, "go.mod"), "module x");
-		return checkDependencies({ cwd, env: { PATH: "" }, platform: "darwin", mcpServers: [], webSearchSettings: {} });
-	};
+	const report = () => checkDependencies({ cwd, env: { PATH: home }, platform: "darwin", mcpServers: [], webSearchSettings: {} });
+	const tsRow = (result: ReturnType<typeof report>) => dependenciesSection(result).lines.find((line) => line.text.startsWith(command + ":"))!;
 
 	it("lists the project's language server and warns when it is missing", () => {
+		writeFileSync(join(cwd, "go.mod"), "module x");
 		const { checks, findings } = report();
 		expect(checks.find((check) => check.name === "gopls")).toMatchObject({ found: false, need: "project" });
 		expect(findings.some((finding) => finding.text.includes("gopls is not installed"))).toBe(true);
 	});
 
+	it.each([
+		["main.js", "javascript"],
+		["View.jsx", "javascriptreact"],
+		["View.tsx", "typescriptreact"],
+		["main.ts", "typescript"],
+	])("reports a missing server for a project containing only %s", (file, language) => {
+		writeFileSync(join(cwd, file), "");
+		const result = report();
+		expect(tsRow(result)).toMatchObject({ level: "warn", text: expect.stringContaining("needed for this project") });
+		expect(result.findings).toContainEqual({
+			level: "warn",
+			text: `${command} is not installed, so the model gets no language-server diagnostics after editing ${language} files here.`,
+			fix: expect.stringContaining("npm install -g typescript-language-server"),
+		});
+	});
+
+	it.each([false, true])("uses the profile server for JavaScript with a package manifest present: %s", (manifest) => {
+		useProfile({ languageServers: { custom: { command: process.execPath, extensions: { ".js": "javascript" } } } });
+		if (manifest) writeFileSync(join(cwd, "package.json"), "{}");
+		writeFileSync(join(cwd, "main.js"), "");
+		const result = report();
+		expect(tsRow(result)).toMatchObject({ level: "dim", text: expect.stringContaining("not needed here") });
+		expect(result.findings.some((finding) => finding.text.includes(command))).toBe(false);
+		writeFileSync(join(cwd, "other.ts"), "");
+		expect(tsRow(report()).level).toBe("warn");
+	});
+
+	it("keeps marker-only advice when an extension still routes to the built-in server", () => {
+		useProfile({ languageServers: { custom: { command: process.execPath, extensions: { ".js": "javascript", ".go": "go" } } } });
+		writeFileSync(join(cwd, "tsconfig.json"), "{}");
+		writeFileSync(join(cwd, "go.mod"), "");
+		const { checks } = report();
+		expect(checks.find((check) => check.name === command)?.need).toBe("project");
+		expect(checks.find((check) => check.name === "gopls")?.need).toBe("unused");
+	});
+
+	it("names only the packages whose compiler the editor cannot use", () => {
+		writeFileSync(join(home, command), "", { mode: 0o755 });
+		for (const pkg of ["a", "z"]) {
+			const src = join(cwd, pkg, "src");
+			mkdirSync(src, { recursive: true });
+			writeFileSync(join(cwd, pkg, "package.json"), "{}");
+			writeFileSync(join(src, "main.ts"), "");
+			writeFileSync(join(src, "view.jsx"), "");
+		}
+		installTypeScript(join(cwd, "a"));
+		const warning = 'No TypeScript installation is reachable from "z". Run `npm install -D typescript@5` there.';
+		for (const workspaceManifest of [false, true]) {
+			if (workspaceManifest) writeFileSync(join(cwd, "package.json"), "{}");
+			const result = report();
+			expect(result.findings.filter((finding) => finding.text.includes("typescript@5"))).toEqual([{ level: "warn", text: warning }]);
+			expect(tsRow(result)).toMatchObject({ level: "warn", text: expect.stringContaining(warning) });
+		}
+		const old = join(cwd, "old");
+		mkdirSync(join(old, "node_modules", "typescript"), { recursive: true });
+		writeFileSync(join(old, "package.json"), "{}");
+		writeFileSync(join(old, "main.ts"), "");
+		expect(tsRow(report()).text).toContain('No TypeScript installation is reachable from "z". TypeScript has no lib/tsserver.js for "old". Run `npm install -D typescript@5` in each affected package.');
+		installTypeScript(cwd);
+		expect(tsRow(report()).text).toContain('TypeScript has no lib/tsserver.js for "old". Run `npm install -D typescript@5` there.');
+		installTypeScript(old);
+		expect(tsRow(report()).level).toBe("ok");
+	});
+
+	it("keeps the existing compiler advice for a single project at the working directory", () => {
+		writeFileSync(join(home, command), "", { mode: 0o755 });
+		writeFileSync(join(cwd, "tsconfig.json"), "{}");
+		expect(report().findings).toContainEqual({
+			level: "warn", text: lspResultText.failure({ kind: "noTypescript", install: "npm install -D typescript@5" }),
+		});
+	});
+
+	it("marks the scan partial at its depth limit without inspecting excluded directories", () => {
+		for (const excluded of ["node_modules", ".git"]) {
+			mkdirSync(join(cwd, excluded));
+			writeFileSync(join(cwd, excluded, "hidden.ts"), "");
+		}
+		expect(tsRow(report()).text).toContain("not needed here");
+		expect(tsRow(report()).text).not.toContain("partial");
+		const deep = join(cwd, "a", "b", "c", "d");
+		mkdirSync(join(deep, "e"), { recursive: true });
+		writeFileSync(join(deep, "e", "unseen.ts"), "");
+		const unknown = tsRow(report());
+		expect(unknown.text).toContain("partial");
+		expect(unknown.text).not.toMatch(/not needed here|install:/);
+		writeFileSync(join(deep, "seen.ts"), "");
+		const needed = tsRow(report());
+		expect(needed.level).toBe("warn");
+		expect(needed.text).toContain("partial");
+	});
+
+	it("marks the scan partial only when the 5,000-entry budget leaves more to check", () => {
+		for (let n = 0; n < 5000; n++) writeFileSync(join(cwd, String(n)), "");
+		expect(tsRow(report()).text).not.toContain("partial");
+		writeFileSync(join(cwd, "one-more"), "");
+		expect(tsRow(report()).text).toContain("partial");
+	});
+
 	it("says nothing about language servers when the feature is off", () => {
 		useProfile({ features: { lsp: false } });
+		writeFileSync(join(cwd, "go.mod"), "module x");
 		const { checks, findings } = report();
 		expect(checks.some((check) => check.name === "gopls")).toBe(false);
 		expect(findings.some((finding) => finding.text.includes("language-server"))).toBe(false);

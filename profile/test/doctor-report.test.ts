@@ -75,6 +75,24 @@ describe("summarizeProviders", () => {
 });
 
 describe("buildDoctorReport", () => {
+	it("uses the installed plugin's language server when checking the project", () => {
+		const env = environment();
+		const plugins = join(env.agentDir, "plugins");
+		const installPath = join(plugins, "fixture");
+		mkdirSync(installPath, { recursive: true });
+		writeFileSync(join(plugins, "installed_plugins.json"), JSON.stringify({ plugins: { fixture: [{ installPath }] } }));
+		writeFileSync(join(installPath, ".lsp.json"), JSON.stringify({
+			custom: { command: process.execPath, extensionToLanguage: { ".js": "javascript" } },
+		}));
+		writeFileSync(join(cwd, "package.json"), "{}");
+		writeFileSync(join(cwd, "main.js"), "");
+		const report = buildDoctorReport({ env, registry: registry([]), session: { modelSource: "none" } });
+		const row = report.sections.find((section) => section.title === "Dependencies")!.lines
+			.find((line) => line.text.startsWith("typescript-language-server:"));
+		expect(row).toMatchObject({ level: "dim", text: expect.stringContaining("not needed here") });
+		expect(report.findings.some((finding) => finding.text.includes("typescript-language-server"))).toBe(false);
+	});
+
 	it("is not ready when no provider has credentials, and says how to fix it", () => {
 		const report = buildDoctorReport({ env: environment(), registry: registry([]), session: { modelSource: "none" } });
 		expect(report.ready).toBe(false);

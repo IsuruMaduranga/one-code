@@ -21,7 +21,7 @@ export interface ServerConfig {
 	rootMarkers: string[];
 }
 
-const LANGUAGE_BY_EXTENSION: Record<string, string> = {
+export const LANGUAGE_BY_EXTENSION: Readonly<Record<string, string>> = {
 	".ts": "typescript",
 	".tsx": "typescriptreact",
 	".mts": "typescript",

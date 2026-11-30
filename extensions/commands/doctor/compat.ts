@@ -87,6 +87,7 @@ export interface CompatReport {
 	skills: { user: number; project: number; plugin: number; bundled: number; noDescription: string[] };
 	commands: number;
 	plugins: { claude: { total: number; enabled: number }; product: { total: number; enabled: number } };
+	enabledPlugins: DiscoveredPlugins["enabledPlugins"];
 	hooks: { sources: HooksSource[]; commands: number; diagnostics: string[] };
 	mcp: { servers: McpServer[]; disabled: Set<string>; configErrors: string[] };
 	findings: Finding[];
@@ -536,6 +537,7 @@ export function collectCompat(input: CompatInput): CompatReport {
 		skills,
 		commands: promptTemplateNames(cwd, home, agentDir).length,
 		plugins: { claude: pluginCounts("claude"), product: pluginCounts("product") },
+		enabledPlugins: discovered?.enabledPlugins ?? [],
 		hooks: { sources: hookSources, commands: hookCommands, diagnostics: hookDiagnostics },
 		mcp: { servers, disabled: readDisabledMcpServers(cwd, home, env), configErrors },
 		findings,
