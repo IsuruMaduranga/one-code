@@ -9,7 +9,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isPlainObject } from "./plain-object.ts";
 
@@ -73,7 +73,7 @@ export function readBooleanMap(path: string): Record<string, boolean> {
 }
 
 export function setBooleanMapEntry(path: string, key: string, value: boolean): void {
-	const existing = existsSync(path) ? readJsonFile<unknown>(path) : {};
+	const existing = lstatSync(path, { throwIfNoEntry: false }) ? readJsonFile<unknown>(path) : {};
 	if (!isPlainObject(existing)) throw new Error(`Cannot update ${path}. Check that the file is readable and contains a JSON object, then retry.`);
 	writeJsonAtomic(path, { ...existing, [key]: value });
 }

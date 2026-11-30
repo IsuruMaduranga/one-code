@@ -61,6 +61,20 @@ describe("atomic-write", () => {
 });
 
 describe("override stores", () => {
+	it("keeps a linked plugin override file when its target is unavailable", ({ skip }) => {
+		const path = join(root, "overrides.json");
+		const target = join(root, "shared.json");
+		try {
+			symlinkSync(target, path, "file");
+		} catch (error) {
+			if (process.platform === "win32" && (error as NodeJS.ErrnoException).code === "EPERM") return skip();
+			throw error;
+		}
+		expect(() => setOverride(root, "two@test", true)).toThrow(path);
+		writeFileSync(target, '{"one@test":false}');
+		expect(readOverrides(root)).toEqual({ "one@test": false });
+	});
+
 	it.each(['{"one@test":false,}', '["one@test"]'])("preserves invalid plugin overrides until the file is repaired", (original) => {
 		const path = join(root, "overrides.json");
 		writeFileSync(path, original);
