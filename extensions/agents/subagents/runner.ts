@@ -665,6 +665,7 @@ export class SubagentRuntime {
 				}
 				return withNote(tracker.turnOutcome(), spawnNote);
 			} catch (error) {
+				if (tracker.aborted) return withNote(tracker.turnOutcome(), spawnNote);
 				// Keep the fallback note if the model was swapped before the turn failed.
 				return withNote(
 					// The turn's own note too: a web-fetch agent may have saved files before the failure.

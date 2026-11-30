@@ -38,6 +38,18 @@ function fakeSession() {
 }
 
 describe("blocking run startup cancellation", () => {
+	it("keeps the requested stop when the pending session build rejects", async () => {
+		const runtime = await SubagentRuntime.create(agentDir);
+		let rejectBuild!: (reason: Error) => void;
+		vi.spyOn(SubagentRuntime.prototype as never, "buildChildSession").mockImplementation(
+			() => new Promise<never>((_resolve, reject) => { rejectBuild = reject; }),
+		);
+		const handle = runtime.run({ cwd: agentDir, task: "must not run", onProgress: vi.fn() });
+		handle.kill();
+		rejectBuild(new Error("Model is unavailable"));
+		await expect(handle.result).resolves.toMatchObject({ failed: true, aborted: "stopped" });
+	});
+
 	it.each(["build", "prefix"])("does not prompt after kill() during the %s wait", async (wait) => {
 		const runtime = await SubagentRuntime.create(agentDir);
 		const session = { ...fakeSession(), prompt: vi.fn(async () => {}) };
