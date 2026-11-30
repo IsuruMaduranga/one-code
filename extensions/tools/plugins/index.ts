@@ -27,7 +27,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { readFavorites, toggleFavorite } from "./favorites.ts";
 import { announceArgumentHint, type CommandHint, frontmatterCommandHint } from "../../lib/ui/argument-hints.ts";
 import { MCP_STATUS_CHANNEL, MCP_STATUS_REQUEST_CHANNEL, type McpStatusEvent } from "../../lib/plugins/mcp-status.ts";
-import { canShowCustomUi, notifyOrPrint, notifyRpcReadOnly } from "../../lib/notify/headless-output.ts";
+import { canShowCustomUi, notifyOrPrint, notifyRpcReadOnly, printAnswer } from "../../lib/notify/headless-output.ts";
 import { createUserMessageSender, sessionOutlivesTurn } from "../../lib/notify/notifications.ts";
 import { ONE_SHOT_COMMAND_FAILED_CHANNEL } from "../../lib/notify/interrupt.ts";
 import { persistIfLarge, sessionResultsDir } from "../../lib/request/persisted-output.ts";
@@ -506,10 +506,6 @@ function pluginsExtension(pi: ExtensionAPI) {
 			}
 			notifyRpcReadOnly(ctx, "/plugins", "install or manage plugins and marketplaces");
 			// Non-interactive fallback: the old text listing.
-			if (discovered.plugins.length === 0) {
-				ctx.ui.notify("No plugins installed.", "info");
-				return;
-			}
 			const lines = discovered.plugins.map((plugin) => {
 				const summary = discovered.byPlugin.get(plugin.id);
 				const parts: string[] = [];
@@ -521,7 +517,9 @@ function pluginsExtension(pi: ExtensionAPI) {
 				const state = plugin.enabled ? "" : " (disabled)";
 				return `${plugin.name}${plugin.version && plugin.version !== "unknown" ? ` ${plugin.version}` : ""}${state} — ${parts.join(", ") || "nothing usable"}`;
 			});
-			ctx.ui.notify(lines.join("\n"), "info");
+			const listing = lines.length ? lines.join("\n") : "No plugins installed.";
+			if (ctx.hasUI) ctx.ui.notify(listing, "info");
+			else printAnswer(ctx, listing);
 		},
 	});
 }

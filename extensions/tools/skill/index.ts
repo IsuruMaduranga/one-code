@@ -23,7 +23,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getAgentDir, getMarkdownTheme, UserMessageComponent } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { canShowCustomUi, notifyOrPrint, notifyRpcReadOnly } from "../../lib/notify/headless-output.ts";
+import { canShowCustomUi, notifyOrPrint, notifyRpcReadOnly, printAnswer } from "../../lib/notify/headless-output.ts";
 import { pluginRoot } from "../../lib/plugins/plugin-root.ts";
 import { defaultDiscoverRoots, discoverPlugins } from "../../lib/plugins/plugins.ts";
 import { awaitOneShotTurn, sessionOutlivesTurn } from "../../lib/notify/notifications.ts";
@@ -872,20 +872,16 @@ function skillExtension(pi: ExtensionAPI) {
 				return "Skills dialog dismissed";
 			}
 			const readOnly = notifyRpcReadOnly(ctx, "/skills", "change skill states");
-			const withNotice = (text: string) => (readOnly ? `${readOnly}\n${text}` : text);
 			// Non-interactive fallback: a flat listing with each skill's state.
-			const all = skillsOnly(ctx.cwd);
-			if (all.length === 0) {
-				ctx.ui.notify("No skills available.", "info");
-				return withNotice("No skills available.");
-			}
-			const lines = all.map((skill) => {
+			const lines = skillsOnly(ctx.cwd).map((skill) => {
 				const label = skill.source === "plugin" ? "plugin" : skill.state;
 				const desc = skill.description ? `: ${skill.description.split("\n")[0]}` : "";
 				return `- ${skill.name} [${label}]${desc}`;
 			});
-			ctx.ui.notify(`Skills:\n${lines.join("\n")}`, "info");
-			return withNotice(`Skills:\n${lines.join("\n")}`);
+			const listing = lines.length ? `Skills:\n${lines.join("\n")}` : "No skills available.";
+			if (ctx.hasUI) ctx.ui.notify(listing, "info");
+			else printAnswer(ctx, listing);
+			return readOnly ? `${readOnly}\n${listing}` : listing;
 		},
 	});
 }
