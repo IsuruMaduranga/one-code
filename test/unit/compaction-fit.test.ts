@@ -128,6 +128,19 @@ describe("fitToBudget", () => {
 		expect(out.messages[2]).toBe(req.messages[2]);
 	});
 
+	it("keeps tool results that a clearing notice would make larger", () => {
+		const m = model(32_000, 16_000);
+		const short = toolResult("Saved");
+		const almostAllPreview = toolResult("x".repeat(CLEARED_RESULT_HEAD_CHARS + 1));
+		const req = request([user(tokensOf(23_000)), almostAllPreview, short]);
+		const room = clampMaxTokensToContext(m, req, m.maxTokens);
+		expect(room).toBeLessThan(STANDALONE_SUMMARY_TOKENS);
+		const { request: out, cleared } = fitToBudget(m, req, m.maxTokens, compactionResultText.clearedResult);
+		expect(cleared).toBe(0);
+		expect(out.messages).toEqual(req.messages);
+		expect(clampMaxTokensToContext(m, out, m.maxTokens)).toBe(room);
+	});
+
 	it("stops when nothing is left to clear (the provider then decides)", () => {
 		const req = request([user(tokensOf(50_000))]);
 		expect(fitToBudget(model(40_000), req, 32_000, compactionResultText.clearedResult)).toEqual({ request: { ...req, messages: [...req.messages] }, cleared: 0 });

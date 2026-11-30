@@ -83,9 +83,11 @@ export function fitToBudget(model: Model<Api>, request: Context, maxTokens: numb
 
 	let cleared = 0;
 	const target = Math.min(STANDALONE_SUMMARY_TOKENS, maxTokens);
-	for (const { index } of candidates) {
+	for (const { index, tokens } of candidates) {
 		if (clampMaxTokensToContext(model, normalizeContext(fitted), maxTokens) >= target) break;
-		messages[index] = clearToolResult(messages[index], note);
+		const replacement = clearToolResult(messages[index], note);
+		if (estimateMessageTokens(replacement) >= tokens) continue;
+		messages[index] = replacement;
 		cleared++;
 	}
 	return { request: fitted, cleared };
