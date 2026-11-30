@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentRunner } from "../../extensions/agents/workflow/agent-session.ts";
 import { WorkflowRunManager } from "../../extensions/agents/workflow/run-manager.ts";
 import { WorkflowScriptError } from "../../extensions/agents/workflow/types.ts";
+import { MAX_STATUS_ROWS } from "../../extensions/agents/workflow/viewer.ts";
 
 vi.mock("../../extensions/agents/workflow/agent-session.ts", () => ({ AgentRunner: { create: vi.fn() } }));
 
@@ -25,9 +26,19 @@ describe("workflow worker lifecycle", () => {
 		rmSync(sessionDir, { recursive: true, force: true });
 	});
 
-	const start = (body: string) => manager.start({
-		script: META + body, args: undefined, tokenBudget: null,
+	const start = (body: string, resumeFromRunId?: string) => manager.start({
+		script: META + body, args: undefined, tokenBudget: null, resumeFromRunId,
 		cwd: sessionDir, sessionDir, defaultModel: undefined,
+	});
+
+	it("shows a resumed run first even when its original run fell outside the status strip", async () => {
+		const original = await start("return 'done'").finished;
+		for (let i = 0; i < MAX_STATUS_ROWS; i++) await start("return 'done'").finished;
+		const resumed = start("return 'resumed'", original.runId);
+		const firstRow = manager.snapshots(MAX_STATUS_ROWS)[0];
+		await resumed.finished;
+		expect(firstRow).toMatchObject({ runId: original.runId, status: "running" });
+		expect(manager.list()).toHaveLength(MAX_STATUS_ROWS + 1);
 	});
 
 	it("closes the child row when an invalid call fails the script", async () => {
