@@ -705,7 +705,9 @@ function hooksExtension(pi: ExtensionAPI) {
 			trigger,
 			custom_instructions: event.customInstructions ?? "",
 		};
-		const outcome = await dispatch(ctx, "PreCompact", { candidates: [trigger] }, payload);
+		// Pi cancels compaction separately from the active agent turn.
+		const signal = ctx.signal ? AbortSignal.any([ctx.signal, event.signal]) : event.signal;
+		const outcome = await dispatch({ ...ctx, signal }, "PreCompact", { candidates: [trigger] }, payload);
 		if (outcome.block) {
 			notify(ctx, `Compaction cancelled by PreCompact hook: ${outcome.block.reason}`);
 			return { cancel: true };

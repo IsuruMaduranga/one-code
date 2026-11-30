@@ -672,6 +672,30 @@ describe("hooks wiring", () => {
 		expect(instructions).toEqual([]);
 	});
 
+	it.each(["compaction", "turn", "session"])("cancels a running PreCompact hook when its %s ends", async (source) => {
+		vi.stubEnv("HOME", root);
+		vi.stubEnv("PI_CODING_AGENT_DIR", join(root, "agent"));
+		const compaction = new AbortController();
+		const turn = new AbortController();
+		const context = { ...ctx(), signal: turn.signal };
+		const executor = await import("../../extensions/safety/hooks/executor.ts");
+		const run = vi.spyOn(executor, "runHookCommand").mockImplementation(async () => {
+			if (source === "session") await fake.fireOne("session_shutdown", { reason: "reload" }, context);
+			else (source === "compaction" ? compaction : turn).abort();
+			return { exitCode: 0, stdout: "Output racing cancellation", stderr: "", timedOut: false, durationMs: 0 };
+		});
+		onTestFinished(() => run.mockRestore());
+		writeUserHooks({ PreCompact: [{ hooks: [{ type: "command", command: "echo backup" }] }] });
+		const instructions: unknown[] = [];
+		fake.events.on(PRECOMPACT_INSTRUCTIONS_CHANNEL, (data) => instructions.push(data));
+		mount();
+
+		await fake.fireOne("session_before_compact", { reason: "manual", signal: compaction.signal }, context);
+		expect(run).toHaveBeenCalledOnce();
+		expect(run.mock.calls[0][2].signal?.aborted).toBe(true);
+		expect(instructions).toEqual([]);
+	});
+
 	it("an auto PreCompact sends custom_instructions as an empty string, like Claude Code", async () => {
 		const pre = join(root, "pre-auto-stdin.json");
 		const hookPre = script("hook-pre-auto.sh", `#!/bin/sh\ncat > "${pre}"\n`);
