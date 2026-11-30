@@ -25,13 +25,14 @@ import type { Worktree } from "../../extensions/lib/agents/agent-worktree.ts";
 import { emptyUsage } from "../../extensions/lib/agents/usage.ts";
 import { claimChordKey } from "../../extensions/lib/ui/ctrl-x-chord.ts";
 import { createFakeCtx, createFakePi } from "./helpers/fake-pi.ts";
-import { subagentModelWordsInForce } from "../../extensions/lib/models/subagent-model.ts";
+import { SUBAGENT_STATUS_CHANNEL, subagentModelWordsInForce, type SubagentStatus } from "../../extensions/lib/models/subagent-model.ts";
 import { toolResultsText } from "../../extensions/lib/request/tool-results-text.ts";
 import { notificationWords } from "../../extensions/lib/notify/notification-words.ts";
 import { subagentResultText } from "../../extensions/lib/agents/subagent-text.ts";
 import { launchToolFilter, PRODUCT_DIR, PROFILE_DIR, resolveProfile, setActiveProfileForTest, toolLive } from "../../extensions/lib/profile/profile.ts";
 import { profile as shipped } from "./helpers/default-profile.ts";
 import { useShippedProfileWithAllTools } from "./helpers/profile.ts";
+import { pinCatalog } from "./catalog-fixture.ts";
 
 const model = (id: string, input: string[], cost: number) => ({
 	provider: "openai", id, name: id, input, cost: { input: cost, output: cost * 4 },
@@ -90,6 +91,21 @@ async function mount(records: AgentRunRecord[] = [], sessionModel = session, mod
 }
 
 describe("subagent model command", () => {
+	it("keeps the default across a catalog refresh and recomputes it after switching models", async () => {
+		const h = await mount();
+		const models: Array<string | undefined> = [];
+		h.fake.events.on(SUBAGENT_STATUS_CHANNEL, (data) => models.push((data as SubagentStatus).model));
+		await h.fake.fire("model_select", { model: session }, h.ctx);
+		pinCatalog([{ id: `openai/${vision.id}`, released: "2026-11-01", price: [0.7, 2.8] }]);
+		await h.fake.fire("session_compact", {}, h.ctx);
+		expect(models).toEqual([`openai/${session.id}`, `openai/${session.id}`]);
+		await h.fake.commands.get("subagent")!.handler("status", h.ctx);
+		expect(h.notices()).toContain(`effective: openai/${vision.id}`);
+		await h.fake.fire("model_select", { model: vision }, h.ctx);
+		await h.fake.fire("model_select", { model: session }, h.ctx);
+		expect(models.at(-1)).toBe(`openai/${vision.id}`);
+	});
+
 	it("reports the image-capable effective default for an existing text-only setting", async () => {
 		const setting = { spec: "openai/gpt-5-flash-text", source: "subagentModel setting" } as const;
 		vi.mocked(defaults.loadSubagentDefault).mockReturnValue(setting);

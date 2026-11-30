@@ -171,8 +171,8 @@ release, and anything deprecated or unable to call tools. The price-based
 rule also skips unpriced alternatives.
 Provider aliases such as `:free` or `:online` variants are skipped too.
 
-`/doctor report` shows the model each role gets and why, and `/doctor
-presets` offers three coordinated presets; see
+`/doctor report` shows how One Code selects a model for each role.
+`/doctor presets` offers three coordinated presets. See
 [Model presets](doctor.md#model-presets).
 
 ## Prompting adapts to the model
@@ -227,13 +227,23 @@ A model no catalog knows is tiny when its name gives a small size (`27b`)
 or one of those small-model words, or when it has no price or runs on a
 custom provider. Otherwise it's cheap.
 
-One Code ships with a copy of all three catalogs and refreshes them once a
-day in the background from interactive sessions; a one-shot `-p` run only
-reads the copy on disk. A refresh changes the subagent default, the reader
-and the permission checks right away. The prompt tier and the classifier
-pick change at your next session or model switch, never in the middle of
-one. Set `"refreshModelCatalog": false` in `~/.onecode/settings.json` (or
-`PI_OFFLINE=1`) to stay on the copy you have.
+One Code ships with a copy of all three catalogs. When an interactive
+session starts, it checks whether the catalogs are more than a day old
+and refreshes them in the background if needed. A one-shot `-p` run reads
+the copy on disk at startup. You can also check for a refresh with
+`/doctor report`. Readers, workflow agents and permission checks use the
+refreshed catalog on their next lookup.
+
+An ordinary subagent keeps its automatic default after a catalog refresh.
+One Code picks again when you start a session, change the session model,
+or change the subagent default. It also picks again if your provider reports
+that a model is unavailable for your account. After a refresh,
+`/subagent status` and `/doctor report` can show the model a fresh selection
+would use while ordinary subagents still use their earlier default.
+The prompt tier and automatic classifier pick up refreshed data when you
+start a session or switch models. To turn off catalog downloads, set
+`"refreshModelCatalog": false` in `~/.onecode/settings.json` or set
+`PI_OFFLINE=1`.
 
 If you disagree with a tier, set it yourself in `~/.onecode/settings.json`.
 Key it by `provider/id`, or by the model id alone, spelled exactly as the
