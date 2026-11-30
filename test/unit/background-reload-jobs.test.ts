@@ -3,7 +3,7 @@
  * keeps running, so the session's crons and wakeups come back from the branch.
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,6 +26,7 @@ it("restores scheduled work only within the process and session that created it"
 	try {
 		const original = run();
 		expect(original).toMatchObject({ startup: 0, beforeScheduling: 0, afterTree: 2, afterReload: 2, afterFork: 0, afterNew: 0, afterResume: 0 });
+		expect(readFileSync(original.file, "utf8")).toContain("Review the calendar.");
 		expect(run(original.file)).toMatchObject({ startup: 0, beforeScheduling: 0, afterTree: 0, afterReload: 0, withNewJob: 1 });
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
