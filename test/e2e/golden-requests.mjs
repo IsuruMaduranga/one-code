@@ -666,7 +666,7 @@ async function sweep() {
 }
 if (opts.sweep) {
 	// The sweep runs its own fixed set of feature combinations; a filter would be ignored.
-	if (opts.only) {
+	if (opts.only !== undefined) {
 		console.error("--only does not apply to --sweep: the sweep always runs every combination");
 		process.exit(2);
 	}

@@ -13,8 +13,8 @@ it.each([
 	expect(result.stdout).toBe("");
 });
 
-it("rejects a case filter combined with the golden sweep, which would ignore it", () => {
-	const result = spawnSync(process.execPath, [resolve("test/e2e/golden-requests.mjs"), "--sweep", "--only", "not-a-case"], { encoding: "utf8" });
+it.each(["not-a-case", ""])("rejects the case filter %j combined with the golden sweep, which would ignore it", (only) => {
+	const result = spawnSync(process.execPath, [resolve("test/e2e/golden-requests.mjs"), "--sweep", `--only=${only}`], { encoding: "utf8" });
 	expect(result.status).toBe(2);
 	expect(result.stderr).toContain("--only does not apply to --sweep");
 	expect(result.stdout).toBe("");
