@@ -71,6 +71,16 @@ describe("modelPickerComponent", () => {
 		picker.handleInput("\r");
 		expect(choices).toEqual([entries[3]]);
 	});
+
+	it("erases a whole pasted character before confirming the filter", () => {
+		const choices: unknown[] = [];
+		const picker = modelPickerComponent({ entries, ...header }, { requestRender() {} }, undefined, (choice) => choices.push(choice));
+		picker.handleInput("\x1b[200~openrouter/z-ai/glm-4.6👍🏽\x1b[201~");
+		picker.handleInput("\x7f");
+		expect(picker.render(80)).toContain("  filter: openrouter/z-ai/glm-4.6▏");
+		picker.handleInput("\r");
+		expect(choices).toEqual([entries[3]]);
+	});
 });
 
 describe("windowStart", () => {

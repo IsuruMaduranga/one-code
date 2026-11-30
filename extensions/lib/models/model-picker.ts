@@ -8,6 +8,7 @@
 import { truncateLine } from "../ui/tui-render.ts";
 import { keyId, keyText, PASTE_END, PASTE_START } from "../ui/key-input.ts";
 import { sanitizeTitle } from "../ui/terminal-text.ts";
+import { removeLastGrapheme } from "../ui/text-width.ts";
 
 export interface PickerEntry {
 	provider: string;
@@ -184,7 +185,7 @@ export function modelPickerComponent(
 			if (key.kind === "up") index = Math.max(0, index - 1);
 			else if (key.kind === "down") index = Math.max(0, Math.min(filtered.length - 1, index + 1));
 			else {
-				query = key.kind === "backspace" ? query.slice(0, -1) : query + key.text;
+				query = key.kind === "backspace" ? removeLastGrapheme(query) : query + key.text;
 				filtered = filterEntries(options.entries, query);
 				index = 0;
 			}
