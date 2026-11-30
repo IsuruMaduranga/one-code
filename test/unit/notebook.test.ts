@@ -63,6 +63,17 @@ describe("applyEdit", () => {
 		expect(notebook.cells[1].execution_count).toBeUndefined();
 	});
 
+	it.each(["markdown", "raw"])("keeps a %s cell's attachments until it becomes code", (cellType) => {
+		const attachments = { "diagram.svg": { "image/svg+xml": "<svg/>" } };
+		const notebook = { ...nb(), cells: [{ ...nb().cells[0], cell_type: cellType, attachments }] };
+		const request = { cellId: "aaa", editMode: "replace", newSource: "![Diagram](attachment:diagram.svg)" } as const;
+		const kept = applyEdit(notebook, request, ids).notebook;
+		expect(kept.cells[0]).toHaveProperty("attachments", attachments);
+
+		const converted = applyEdit(kept, { ...request, cellType: "code", newSource: "print(1)" }, ids).notebook;
+		expect(converted.cells[0]).not.toHaveProperty("attachments");
+	});
+
 	it("inserts after the given cell", () => {
 		const { notebook } = applyEdit(
 			nb(),
