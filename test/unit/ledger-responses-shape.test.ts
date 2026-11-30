@@ -94,6 +94,30 @@ describe("spliceRequest on a pi 1.4.0 record", () => {
 		expect(added.tools.map((tool) => tool.name)).toEqual(["read"]);
 	});
 
+	it("restores an earlier schema after a later declaration replaced it", () => {
+		const original = startingTools.find((tool) => tool.name === "read")!;
+		const revised = { ...original, parameters: { type: "object", properties: { id: { type: "integer" } } } };
+		const changedTools = startingTools.map((tool) => tool === original ? revised : tool);
+		const changed = recorded(spliceRequest(base, tail2(changedTools), api));
+		const restored = spliceRequest(changed, tail2(startingTools), api);
+		expect(input(restored).slice(0, changed.list.length - 1)).toEqual(changed.list.slice(0, -1));
+		const versions = input(restored).flatMap((item) => item.type === "additional_tools" ? (item.tools as Item[]).filter((tool) => tool.name === "read") : []);
+		expect(versions).toEqual([original, revised, original]);
+	});
+
+	it.each([false, true])("updates a tool first declared after the opening request (top-level tools: %s)", (topLevel) => {
+		const lookup = (type: string) => ({ type: "function", name: "lookup", parameters: { type: "object", properties: { id: { type } } } });
+		const first = recorded({
+			...body, ...(topLevel ? { tools: startingTools } : {}),
+			input: [prompt, userStack, toolsItem([lookup("number")]), loadOutput],
+		});
+		const tools = [...(topLevel ? startingTools : []), lookup("string")];
+		const live = topLevel ? { ...body, tools, input: [prompt, budget] } : { ...body, input: [toolsItem(tools), prompt, budget] };
+		const out = spliceRequest(first, live, api);
+		expect(input(out)).toEqual([...first.list, toolsItem([lookup("string")]), budget]);
+		expect(out.tools).toEqual(topLevel ? startingTools : undefined);
+	});
+
 	it("never adds a top-level tools array, even when pi renders one (a 1.3.0 pi on a 1.4.0 record)", () => {
 		const live = { ...body, tools: [...startingTools, webFetch], input: [prompt, configuration, loadCall, loadOutput] };
 		const out = spliceRequest(base, live, api);
