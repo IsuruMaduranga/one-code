@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchInstallCounts, formatInstallCount, readCachedCounts } from "../../extensions/tools/plugins/counts.ts";
 import { installPlugin, uninstallPlugin } from "../../extensions/tools/plugins/install/install.ts";
@@ -177,6 +177,45 @@ describe("known marketplaces registry", () => {
 });
 
 describe("syncMarketplace (offline sources)", () => {
+	it.each([
+		["catalog.json", "."],
+		[join(".claude-plugin", "marketplace.json"), "."],
+		[join(".claude-plugin", "catalog.json"), ".claude-plugin"],
+	])("installs a relative plugin from the selected manifest %s", async (manifestFile, contentDir) => {
+		const catalog = join(root, "team");
+		const manifest = join(catalog, manifestFile);
+		mkdirSync(dirname(manifest), { recursive: true });
+		writeFileSync(manifest, JSON.stringify({ name: "team", plugins: [{ name: "demo", source: "./plugins/demo" }] }));
+		const plugin = join(catalog, contentDir, "plugins", "demo");
+		mkdirSync(plugin, { recursive: true });
+		writeFileSync(join(plugin, "README.md"), "Team plugin");
+
+		const snapshot = await syncMarketplace(root, "team", {
+			source: { source: "file", path: manifest }, installLocation: manifest, lastUpdated: "",
+		});
+		expect(snapshot.errors).toEqual([]);
+		const installed = await installPlugin(root, "team", snapshot.manifest!.plugins[0], snapshot.contentRoot);
+		expect(readFileSync(join(installed.installPath, "README.md"), "utf8")).toBe("Team plugin");
+	});
+
+	it("uses the standard root for a different capitalization only when it opens the same manifest", async () => {
+		const standard = join(root, ".claude-plugin", "marketplace.json");
+		const selected = join(root, ".CLAUDE-PLUGIN", "Marketplace.json");
+		const manifest = JSON.stringify({ name: "team", plugins: [] });
+		mkdirSync(dirname(standard));
+		writeFileSync(standard, manifest);
+		const sameFile = existsSync(selected);
+		if (!sameFile) {
+			mkdirSync(dirname(selected), { recursive: true });
+			writeFileSync(selected, manifest);
+		}
+		const snapshot = await syncMarketplace(root, "team", {
+			source: { source: "file", path: selected }, installLocation: selected, lastUpdated: "",
+		});
+		expect(snapshot.errors).toEqual([]);
+		expect(snapshot.contentRoot).toBe(sameFile ? root : dirname(selected));
+	});
+
 	it("directory source reads .claude-plugin/marketplace.json in place", async () => {
 		const dir = join(root, "local-mp");
 		mkdirSync(join(dir, ".claude-plugin"), { recursive: true });
