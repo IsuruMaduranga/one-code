@@ -187,23 +187,16 @@ function expandImportsInner(
 	if (!content.includes("@")) return content;
 
 	const out: string[] = [];
-	let inFence = false;
-	let fenceMarker = "";
+	let openFence = "";
 	for (const line of content.split("\n")) {
 		const fence = line.match(/^\s*(`{3,}|~{3,})/);
 		if (fence) {
-			const marker = fence[1][0];
-			if (!inFence) {
-				inFence = true;
-				fenceMarker = marker;
-			} else if (marker === fenceMarker) {
-				inFence = false;
-				fenceMarker = "";
-			}
+			if (!openFence) openFence = fence[1];
+			else if (fence[1].startsWith(openFence) && /^[ \t]*\r?$/.test(line.slice(fence[0].length))) openFence = "";
 			out.push(line);
 			continue;
 		}
-		out.push(inFence ? line : expandImportLine(line, baseDir, home, read, stack, depth, onResolve));
+		out.push(openFence ? line : expandImportLine(line, baseDir, home, read, stack, depth, onResolve));
 	}
 	return out.join("\n");
 }
