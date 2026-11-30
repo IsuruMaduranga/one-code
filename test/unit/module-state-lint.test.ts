@@ -22,7 +22,6 @@ const ALLOWED: Record<string, string> = {
 	"extensions/safety/hooks/settings.ts cache": "mtime cache of the hook settings files",
 	"extensions/safety/hooks/trust.ts pendingPrompts": "trust prompts in flight, shared by concurrent dispatches; the decisions are process state",
 	"extensions/lib/request/anthropic-auth.ts authCache": "auth.json read, keyed by its mtime",
-	"extensions/lib/core/atomic-write.ts sequence": "temp-file name counter, unique within the process",
 	"extensions/lib/context/claude-rules.ts touched": "stat cache of rule files",
 	"extensions/lib/context/claude-rules.ts matchers": "compiled glob matchers, a memo of pure inputs",
 	"extensions/lib/context/claude-rules.ts walks": "rule-directory walks, reused while their stats match",
