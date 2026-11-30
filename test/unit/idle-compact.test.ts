@@ -218,6 +218,15 @@ describe("idle-compact wiring, beside the compaction extension's capture", () =>
 		expect(compact).not.toHaveBeenCalled();
 	});
 
+	it.each([true, false])("uses the running session's auto-compaction setting (%s)", async (enabled) => {
+		writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ compaction: { enabled: !enabled } }));
+		const { fake, turn, compact } = await mount();
+		Object.assign(fake.pi, { getSettings: () => ({ compaction: { enabled } }) });
+		await turn();
+		vi.advanceTimersByTime(FIRE_MS);
+		expect(compact).toHaveBeenCalledTimes(enabled ? 1 : 0);
+	});
+
 	type Run = Awaited<ReturnType<typeof mount>>;
 	it.each<[string, Record<string, unknown>, (run: Run) => Promise<void>]>([
 		["a small session", { getContextUsage: () => ({ tokens: 120_000, contextWindow: 1_000_000, percent: 12 }) }, (run) => run.turn()],
