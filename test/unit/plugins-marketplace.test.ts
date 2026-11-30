@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -243,6 +243,20 @@ describe("installPlugin (local sources)", () => {
 		expect(result.installPath).toBe(join(root, "cache", "mp", "demo", "2.1.0"));
 		expect(existsSync(join(result.installPath, "README.md"))).toBe(true);
 		expect(installedEntry(root, "demo@mp")).toMatchObject({ scope: "user", enabled: true, version: "2.1.0" });
+	});
+
+	it("removes the temporary install directory when a Git clone fails", async () => {
+		// Keep the staging directory inside the fixture even on a failing assertion.
+		for (const key of ["TMPDIR", "TEMP", "TMP"]) vi.stubEnv(key, root);
+		try {
+			vi.spyOn(pluginGit, "gitClone").mockRejectedValue(new Error("repository unavailable"));
+			await expect(installPlugin(root, "mp", {
+				name: "demo", source: { source: "github", repo: "example/demo" }, raw: {},
+			}, undefined)).rejects.toThrow("repository unavailable");
+			expect(readdirSync(root)).toEqual([]);
+		} finally {
+			vi.unstubAllEnvs();
+		}
 	});
 
 	it("rejects escaping sources, dependencies, sha pinning, and unsupported kinds by name", async () => {
