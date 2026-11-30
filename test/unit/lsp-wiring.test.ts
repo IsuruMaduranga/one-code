@@ -16,6 +16,7 @@ import { pathToUri } from "../../extensions/tools/lsp/client.ts";
 import lspExtension from "../../extensions/tools/lsp/index.ts";
 import { REMINDER_CHANNEL } from "../../extensions/lib/request/reminders.ts";
 import { createFakeCtx, createFakePi, type FakePi } from "./helpers/fake-pi.ts";
+import { diag } from "./helpers/lsp-diagnostics.ts";
 import { lspResultText } from "../../extensions/tools/lsp/text.ts";
 
 const state = vi.hoisted(() => ({
@@ -142,7 +143,7 @@ describe("lsp wiring", () => {
 		await fake.fireOne("tool_result", editEvent(dependency), ctx);
 		const client = state.instances[0];
 		const uri = pathToUri(dependency);
-		client.diagnosticsMap.set(uri, [{ range: { start: { line: 0, character: 0 } }, severity: 1, message: "unknown type" }]);
+		client.diagnosticsMap.set(uri, [diag("unknown type", 1)]);
 		client.publishCountValue++;
 		await fake.fireOne("agent_start", {}, ctx);
 		expect(delivered).toHaveLength(1);
@@ -220,9 +221,7 @@ describe("lsp wiring", () => {
 		expect(client.refreshOpenFiles).not.toHaveBeenCalled();
 		const uri = pathToUri(file);
 		client.publishCountValue = 1;
-		client.diagnosticsMap.set(uri, [
-			{ range: { start: { line: 0, character: 0 } }, severity: 1, message: "unresolved name x" },
-		]);
+		client.diagnosticsMap.set(uri, [diag("unresolved name x", 1)]);
 
 		// Every tool_result re-checks the delta; nothing changed since the last
 		// check (still count 0 -> going to 1 for the FIRST time here), so this
@@ -260,9 +259,7 @@ describe("lsp wiring", () => {
 
 		// The server publishes after the turn settled: nothing is sent now…
 		client.publishCountValue = 1;
-		client.diagnosticsMap.set(pathToUri(file), [
-			{ range: { start: { line: 0, character: 0 } }, severity: 1, message: "unresolved name y" },
-		]);
+		client.diagnosticsMap.set(pathToUri(file), [diag("unresolved name y", 1)]);
 		expect(delivered).toHaveLength(0);
 
 		// …and the next run — a harness notification's as much as a prompt's,
