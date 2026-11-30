@@ -94,7 +94,7 @@ describe("buildDoctorReport", () => {
 		expect(report.findings.some((finding) => finding.text.includes("typescript-language-server"))).toBe(false);
 	});
 
-	it("checks a plugin's own PATH and workspace when it requests typescript-language-server", () => {
+	it.each([[".js", "javascript"], [".vue", "vue"]])("checks a plugin's own PATH and workspace for %s before inferring a global server", (suffix, language) => {
 		const env = environment();
 		const command = "typescript-language-server";
 		const plugins = join(env.agentDir, "plugins");
@@ -105,15 +105,18 @@ describe("buildDoctorReport", () => {
 		mkdirSync(bin, { recursive: true });
 		writeFileSync(join(plugins, "installed_plugins.json"), JSON.stringify({ plugins: { fixture: [{ installPath }] } }));
 		writeFileSync(join(installPath, ".lsp.json"), JSON.stringify({
-			js: { command, workspaceFolder, env: { PATH: bin }, extensionToLanguage: { ".js": "javascript" } },
+			custom: { command, workspaceFolder, env: { PATH: bin }, extensionToLanguage: { [suffix]: language } },
 		}));
-		writeFileSync(join(cwd, "main.js"), "");
+		writeFileSync(join(cwd, "package.json"), "{}");
+		writeFileSync(join(cwd, "main" + suffix), "");
 		writeFileSync(join(bin, command), "", { mode: 0o755 });
 		const check = () => buildDoctorReport({ env, registry: registry([]), session: { modelSource: "none" } }).findings
 			.filter((issue) => issue.text.includes(command) || issue.text.includes("typescript@5"));
 		expect(check()).toEqual([{ level: "warn", text: 'No TypeScript installation is reachable from "server-root". Run `npm install -D typescript@5` there.' }]);
 		installTypeScript(workspaceFolder);
 		expect(check()).toEqual([]);
+		writeFileSync(join(cwd, "main.ts"), "");
+		expect(check()).toEqual([expect.objectContaining({ text: expect.stringContaining("after editing typescript files here") })]);
 	});
 
 	it("is not ready when no provider has credentials, and says how to fix it", () => {
