@@ -66,10 +66,18 @@ describe("cache-probe session read check with errored requests", () => {
 		expect(result.out).toContain("assistant reply 2 has no usable prompt token counts");
 	});
 
+	it("requires usage for a completed reply between two measured replies", () => {
+		const unmeasured = { type: "message_end", message: { role: "assistant", stopReason: "toolUse" } };
+		const result = probe([answered(18753, 0), unmeasured, answered(162, 18816)]);
+		expect(result.status).toBe(1);
+		expect(result.out).toContain("assistant reply 2 has no usable prompt token counts");
+		expect(result.out).not.toContain("miss of");
+	});
+
 	it("still measures two answered replies when an SDK retry adds a wire request", () => {
 		const result = probe([answered(18753, 0), answered(242, 18688)]);
 		expect(result.status).toBe(0);
-		expect(result.out).toContain("5 requests dumped but 2 assistant usages seen");
+		expect(result.out).toContain("5 requests dumped but 2 assistant replies seen");
 	});
 
 	it.each(["aborted", "error"])("fails when the last reply is %s after a measured cache hit", (stopReason) => {

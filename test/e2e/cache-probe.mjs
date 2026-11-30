@@ -113,11 +113,10 @@ const isSession = (p) => hasTools(p) && p.model === sessionModel;
 const requests = dumped.filter(isSession);
 const skipped = dumped.length - requests.length;
 const events = lines(positional[1]);
-const assistantMessages = events
+const responses = events
 	.filter((e) => e.type === "message_end" && e.message?.role === "assistant")
 	.map((e) => e.message);
-const responses = assistantMessages.filter((message) => message.usage);
-const usages = responses.map((m) => m.usage);
+const usages = responses.map((m) => m.usage ?? {});
 const unanswered = (message) => message.stopReason === "error" || message.stopReason === "aborted";
 /** Whether request i's response errored; only knowable when every request has a response. */
 const isErrored = (i) => responses.length === requests.length && unanswered(responses[i]);
@@ -141,7 +140,7 @@ const failures = [];
 const warnings = [];
 
 if (requests.length < 2) failures.push(`only ${requests.length} request(s) dumped; a prefix check needs at least two`);
-const lastReply = assistantMessages.at(-1);
+const lastReply = responses.at(-1);
 if (lastReply && unanswered(lastReply)) failures.push(`last assistant reply ended with ${lastReply.stopReason}`);
 
 /** The value with every `cache_control` marker removed — breakpoints move, bytes must not. */
@@ -270,8 +269,8 @@ if (prompt) {
 if (skipped > 0) console.log(`(${skipped} side-call request${skipped === 1 ? "" : "s"} skipped)`);
 const erroredCount = requests.filter((_, i) => isErrored(i)).length;
 if (erroredCount > 0) console.log(`(${erroredCount} errored request${erroredCount === 1 ? "" : "s"} left out of the head and read checks)`);
-if (usages.length !== requests.length) {
-	warnings.push(`${requests.length} requests dumped but ${usages.length} assistant usages seen (retry or a request that did not complete?)`);
+if (responses.length !== requests.length) {
+	warnings.push(`${requests.length} requests dumped but ${responses.length} assistant replies seen (retry or a request that did not complete?)`);
 }
 
 console.log("request  input  cacheRead  cacheWrite  expected>=");
@@ -283,12 +282,13 @@ for (let i = 0; i < usages.length; i++) {
 	const need = !unfinished && lastAnswered !== undefined ? readFloor(i, usages[lastAnswered]) : undefined;
 	const expected = need !== undefined ? String(need) : unfinished ? "errored" : "-";
 	console.log(
-		`${String(i + 1).padStart(7)}  ${String(u.input ?? 0).padStart(5)}  ${String(u.cacheRead ?? 0).padStart(9)}  ${String(u.cacheWrite ?? 0).padStart(10)}  ${expected.padStart(10)}${hostNote(hostOf(i))}`,
+		`${String(i + 1).padStart(7)}  ${String(u.input ?? "-").padStart(5)}  ${String(u.cacheRead ?? "-").padStart(9)}  ${String(u.cacheWrite ?? "-").padStart(10)}  ${expected.padStart(10)}${hostNote(hostOf(i))}`,
 	);
 	if (unfinished) continue;
 	const counts = [u.input, u.cacheRead, u.cacheWrite];
 	if (!counts.every((n) => Number.isFinite(n) && n >= 0) || counts.every((n) => n === 0)) {
 		failures.push(`assistant reply ${i + 1} has no usable prompt token counts`);
+		continue;
 	}
 	if (need !== undefined && (u.cacheRead ?? 0) < need) {
 		failures.push(`request ${i + 1} read ${u.cacheRead ?? 0} cached tokens; it should have read at least ${need} of what request ${lastAnswered + 1} sent (miss of ${need - (u.cacheRead ?? 0)} tokens)${hostNote(hostOf(i))}`);
