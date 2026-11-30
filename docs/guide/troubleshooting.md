@@ -56,7 +56,7 @@ footer badge names it.
 
 **Everything prompts, even in auto mode.** Auto mode pauses after several
 blocked actions in a row and prompts you once; approving resumes it. Also
-check `/permissions`: an `ask` rule prompts in every mode.
+check `/permissions` for an `ask` rule that covers the action.
 
 **An allow rule I wrote has no effect in auto mode.** Broad execution rules
 (`Bash(*)`, wildcarded shells, interpreters and wrappers, delegation rules)
@@ -65,12 +65,13 @@ grants from the approval prompt are also ignored there. Narrow the rule or switc
 accept-edits or manual mode.
 
 **A project's `defaultMode: "auto"` is ignored.** Project-scope settings
-may not select auto or bypass mode. Set it in `~/.claude/settings.json`
+may not select auto or bypass mode. Set the default in your user settings
 or pass `--permission-mode auto`.
 
-**`defaultMode` in `~/.onecode/settings.json` does nothing.** The
-permission loader doesn't read that key from One Code's file. Use a Claude
-Code settings file or the flag.
+**My default permission mode has no effect.** Put `defaultMode` inside
+`permissions` in `~/.claude/settings.json` for Claude-compatible mode or
+`~/.onecode/settings.json` for independent mode. Launch flags and a
+resumed branch's saved mode take precedence over that default.
 
 **The model is denied a write to `.claude/settings.json`.** The auto-mode
 safety floor never lets the model change the gate's own configuration
@@ -164,8 +165,10 @@ get the question again. See [Where hooks come from](hooks.md#where-hooks-come-fr
 **My background shells are gone after `/clear`.** Background work ends
 with the session. The new session lists what was stopped.
 
-**A resumed session is in a different permission mode.** Modes aren't
-saved with the session. Pass `--permission-mode` or set a default.
+**A resumed session is in a different permission mode.** One Code restores
+the branch's saved mode. A mode flag takes precedence when you launch the
+process, and a saved bypass mode needs separate authorization. See
+[Choose the starting mode](permissions-modes-and-auto-mode.md#choose-the-starting-mode).
 
 **The `/effort` level reset after a restart.** `/effort` saves `low`,
 `medium`, `high` and `xhigh` for the model you're on, so a level set on a

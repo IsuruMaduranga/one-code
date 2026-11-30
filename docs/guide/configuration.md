@@ -205,8 +205,8 @@ start a session in a given mode:
 onecode --permission-mode plan
 ```
 
-A persistent default goes in a Claude Code settings file, not in
-`~/.onecode/settings.json`. See
+Set `permissions.defaultMode` in `~/.claude/settings.json` for
+Claude-compatible mode or `~/.onecode/settings.json` for independent mode. See
 [Choose the starting mode](permissions-modes-and-auto-mode.md#choose-the-starting-mode).
 
 ## Language-server diagnostics

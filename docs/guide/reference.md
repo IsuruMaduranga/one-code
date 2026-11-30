@@ -92,7 +92,7 @@ These come from pi and are available in every One Code session.
 
 | Shortcut | What it does |
 |---|---|
-| **ctrl+q** (**alt+m** on Windows and WSL) | Cycle the permission mode: manual, accept edits, plan, auto. |
+| **ctrl+q** (**alt+m** on Windows and WSL) | Cycle through the [permission modes available in this session](permissions-modes-and-auto-mode.md#cycle-modes-with-ctrlq-altm-on-windows-and-wsl). |
 | **↓** (empty editor) | Focus the panel below the editor: background shells, then subagents, then workflows. |
 | **ctrl+x** then **ctrl+k**, twice | Stop every running background agent. Works from the prompt; the first press asks, a second within three seconds stops them. |
 | **x** | Stop the selected agent, shell, or workflow (in a panel). |

@@ -39,7 +39,7 @@ so nothing surprises you.
 | Approving a call auto mode denied | `/permissions` tells the model permission was granted; the retry is judged again. | The approval lets that exact call run once without the classifier. |
 | Auto-mode built-in rules | A section's built-in rules can be switched off. | Always in effect; your rules only add to them. |
 | Workspace directories | Reads, edits in accept-edits mode, and auto-mode writes. | The same, except that credential files there still prompt. With cheap and tiny models, auto-mode writes there go to the classifier. |
-| Bypass mode | Protected paths stay protected. | Bypass mode bypasses everything, including protected paths. |
+| Bypass mode | Protected paths stay protected. | Bypass skips protected-path checks. Matching `deny` rules still block calls. |
 | First-run consent for auto mode | Asked once. | Not asked. Auto mode is on from the first session. |
 | OS sandbox | Paired with auto mode. | The same sandbox for shell commands, off until you turn it on. A project's settings can only tighten it, and changes apply from the next start. On macOS and Linux, a sandboxed PowerShell command runs through Bash, so the sandbox needs a Bash on your `PATH`. See [The command sandbox](sandbox.md). |
 | Cost display | Main conversation. | All-in: subagents, classifier, reader, and recap calls included. |

@@ -141,8 +141,10 @@ applies. Any PowerShell line that names a permission settings file
 (`.claude/settings.json`, `~/.onecode/settings.json`, `.claude.json`,
 managed settings) stops for you, whether it reads or writes.
 
-Plan mode allows the read-only commands and refuses the rest, as it does for
-bash.
+In plan mode, PowerShell commands that One Code recognizes as read-only can
+run. A command that visibly writes outside the plan file is refused. A
+parsed command it can't confirm is read-only, such as `git status`, can
+ask for your approval. See [Plan mode](permissions-modes-and-auto-mode.md#plan-mode).
 
 ## Hooks
 
