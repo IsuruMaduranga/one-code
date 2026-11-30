@@ -57,7 +57,10 @@ export function sandboxStatusLines(facts: SandboxFacts): string[] {
 
 function settingsStatusLines(facts: SandboxFacts): string[] {
 	const how = 'Turn it on with "sandbox": { "enabled": true } in your user settings; it applies from the next start.';
-	if (!facts.platform) return ["Command sandbox: not available on this platform (commands run unsandboxed)."];
+	if (!facts.platform) {
+		if (facts.settings.enabled && facts.settings.failIfUnavailable) return ["Command sandbox: not available on this platform.", "Shell commands are refused (sandbox.failIfUnavailable)."];
+		return ["Command sandbox: not available on this platform (commands run unsandboxed)."];
+	}
 	if (!facts.settings.enabled) return ["Command sandbox: off.", how];
 	if (!facts.active) {
 		return [

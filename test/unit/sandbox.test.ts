@@ -1206,6 +1206,14 @@ describe("the sandbox section and /sandbox", () => {
 		expect(sandboxSectionText(text, { ...facts, settings: { ...ON, failIfUnavailable: true }, active: undefined, unavailable: "no bwrap" })).toBe('unavailable {"reason":"no bwrap","required":true}');
 	});
 
+	it("reports command refusal on an unsupported platform when the sandbox is required", () => {
+		const status = (enabled: boolean, failIfUnavailable: boolean) =>
+			sandboxStatusLines({ ...facts, platform: undefined, active: undefined, settings: { ...ON, enabled, failIfUnavailable } }).join("\n");
+		expect(status(true, true)).toContain("Shell commands are refused (sandbox.failIfUnavailable).");
+		expect(status(true, false)).toContain("commands run unsandboxed");
+		expect(status(false, true)).toContain("commands run unsandboxed");
+	});
+
 	it("tells the user the state in each case", () => {
 		expect(sandboxStatusLines({ ...facts, platform: undefined, active: undefined })[0]).toContain("not available on this platform");
 		expect(sandboxStatusLines({ ...facts, settings: SANDBOX_OFF, active: undefined })[0]).toBe("Command sandbox: off.");
