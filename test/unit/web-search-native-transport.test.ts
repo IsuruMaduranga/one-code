@@ -112,7 +112,10 @@ describe("web_search through the real pi-web-search transport", () => {
 		expect(JSON.parse(init.body as string).tools).toEqual([{ type: "web_search" }]);
 	});
 
-	it("preserves Anthropic-compatible native search without taking the first-party route", async () => {
+	it.each([
+		{ provider: "anthropic-proxy", id: "claude-test", baseUrl: "https://anthropic.example.test", endpoint: "https://anthropic.example.test/v1/messages" },
+		{ provider: "openrouter", id: "anthropic/claude-sonnet-4.6", baseUrl: "https://openrouter.ai/api/v1", endpoint: "https://openrouter.ai/api/v1/messages" },
+	])("uses the native Messages search route on $provider", async ({ provider, id, baseUrl, endpoint }) => {
 		const events = [
 			{ type: "content_block_start", content_block: { type: "server_tool_use", name: "web_search", id: "ws_1", input: { query: "test search" } } },
 			{ type: "content_block_start", content_block: { type: "web_search_tool_result", tool_use_id: "ws_1", content: [{ type: "web_search_result", title: "Example", url: "https://example.com/source" }] } },
@@ -122,12 +125,12 @@ describe("web_search through the real pi-web-search transport", () => {
 		];
 		const fetch = vi.fn(async () => new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } }));
 		vi.stubGlobal("fetch", fetch);
-		const result = await execute({ ...model, provider: "anthropic-proxy", api: "anthropic-messages", id: "claude-test", baseUrl: "https://anthropic.example.test" });
-		expect(result.details.backend).toBe("anthropic-proxy/claude-test");
+		const result = await execute({ ...model, provider, api: "anthropic-messages", id, baseUrl });
+		expect(result.details.backend).toBe(`${provider}/${id}`);
 		expect(result.content[0].text).toContain("The sourced answer.");
 		expect(result.content[0].text).toContain("https://example.com/source");
 		const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
-		expect(url).toBe("https://anthropic.example.test/v1/messages");
+		expect(url).toBe(endpoint);
 		expect(JSON.parse(init.body as string).tools[0].type).toBe("web_search_20250305");
 	});
 

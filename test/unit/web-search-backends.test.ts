@@ -26,6 +26,9 @@ const jsonResponse = (body: unknown, init: { status?: number; contentType?: stri
 		headers: { "content-type": init.contentType ?? "application/json" },
 	});
 
+// Two public hits recorded from Exa on 2026-12-01. Each keeps its first highlight line.
+const exaReply = () => jsonResponse(readFileSync(new URL("./fixtures/exa-web-search.sse", import.meta.url), "utf8"), { contentType: "text/event-stream" });
+
 describe("webSearchSettingsFrom", () => {
 	it("keeps known backends in order and trims keys", () => {
 		expect(webSearchSettingsFrom({ order: ["tavily", "nope", "brave"], apiKeys: { brave: " k1 ", tavily: "", other: "x" } })).toEqual({
@@ -174,9 +177,7 @@ describe("backends over a fake fetch", () => {
 	});
 
 	it("sends domain filters to Exa and checks the hosts in its streamed reply", async () => {
-		// Two public hits recorded from Exa on 2026-12-01. Each keeps its first highlight line.
-		const reply = readFileSync(new URL("./fixtures/exa-web-search.sse", import.meta.url), "utf8");
-		const fetchImpl = vi.fn<FetchLike>(async () => jsonResponse(reply, { contentType: "text/event-stream" }));
+		const fetchImpl = vi.fn<FetchLike>(async () => exaReply());
 		const results = await exaFreeBackend(fetchImpl).search("IANA example domains", { allowed: ["ietf.org"], blocked: ["iana.org"] }, 4, undefined);
 		const [url, init] = fetchImpl.mock.calls[0];
 		expect(url).toBe(EXA_MCP_URL);
@@ -205,6 +206,16 @@ describe("runChain", () => {
 		expect(outcome.attempts).toEqual([{ label: "brave", failure: { kind: "other", osMessage: "down" } }]);
 		expect(outcome.backend.keyless).toBe(true);
 		expect(outcome.results).toEqual(ONE_RESULT);
+	});
+
+	it("can return a keyless result after a configured Brave key hits a rate limit", async () => {
+		const chain = resolveChain({ [BRAVE_KEY_ENV]: "test-key" }, {}, async (url) =>
+			url === EXA_MCP_URL ? exaReply() : new Response(null, { status: 429 }),
+		);
+		const outcome = await runChain(chain, "IANA example domains", {}, 2, undefined);
+		expect(outcome.backend).toMatchObject({ name: "exa-free", keyless: true });
+		expect(outcome.results).toHaveLength(2);
+		expect(outcome.attempts).toMatchObject([{ label: "Brave Search", failure: { kind: "http", status: 429 } }]);
 	});
 
 	it("reports a keyed backend with no results as such", async () => {

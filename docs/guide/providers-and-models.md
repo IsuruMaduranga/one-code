@@ -273,16 +273,18 @@ because it states what the model is.
 
 ## Web search on providers without a search API
 
-Web search uses your provider's own search when it has one (Anthropic,
-OpenAI, Gemini, xAI). On any other provider (OpenRouter, Z.ai, Ollama,
-DeepSeek direct, and the rest) One Code falls back to a third-party search
-API, in this order:
+One Code first tries your provider's own web search when it has one
+(Anthropic, OpenAI, Gemini, or xAI). If that search fails, or if your
+provider has no native search, One Code tries the following services in
+order. For example, OpenRouter models that use the Chat Completions API
+use this fallback.
 
 1. **Brave Search**, when `BRAVE_SEARCH_API_KEY` is set.
 2. **Tavily**, when `TAVILY_API_KEY` is set.
-3. **Exa's free keyless endpoint**, when neither key is set. It's
-   rate-limited and best-effort, so One Code warns you the first time a
-   session uses it and labels every result that came from it.
+3. **Exa's free keyless endpoint** can answer when you have no key or when
+   the configured services fail. Exa rate-limits this endpoint. One Code
+   labels every Exa result. In the terminal, you also see a warning the
+   first time Exa answers in a session.
 
 Both Brave and Tavily have free tiers. If you would rather not use
 environment variables, put the keys in `~/.onecode/settings.json`:
