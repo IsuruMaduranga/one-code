@@ -21,7 +21,7 @@ import { feature } from "../../lib/profile/feature.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { linesComponent, safeThemePaint } from "../../lib/ui/tui-render.ts";
 import { formatModel, isRealModel } from "../../lib/rules/modes.ts";
-import { ULTRACODE_STATUS_KEY } from "../../lib/ui/effort-slider.ts";
+import { ULTRACODE_MODE_CHANNEL, ULTRACODE_STATUS_KEY } from "../../lib/ui/effort-slider.ts";
 import { USAGE_CHANNEL } from "../../lib/notify/usage-bus.ts";
 import { buildFooterLines, computeMainUsage, footerLocation, type FooterData } from "./footer-line.ts";
 import { WORKTREE_CHANNEL, type WorktreeLocation } from "../../lib/agents/worktree-channel.ts";
@@ -209,6 +209,7 @@ function footerExtension(pi: ExtensionAPI) {
 	// Model/effort switches change only the label; no main-usage recompute needed.
 	pi.on("model_select", () => repaint());
 	pi.on("thinking_level_select", () => repaint());
+	pi.events.on(ULTRACODE_MODE_CHANNEL, () => repaint());
 }
 
 /** Current effort/thinking level as a short label, or undefined if unavailable. */
