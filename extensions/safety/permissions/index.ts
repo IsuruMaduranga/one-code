@@ -1309,8 +1309,8 @@ function permissionsExtension(pi: ExtensionAPI) {
 		const request = data as GatePromptRequest;
 		request.taken = true;
 		void serializePrompt(() => openGatePrompt({ events: pi.events, attention: request.attention, signal: request.signal, hasUI: request.hasUI, open: request.open }), request.signal).then(
-			(answer) => request.settle(answer),
-			() => request.settle(undefined),
+			request.settle,
+			request.reject,
 		);
 	});
 

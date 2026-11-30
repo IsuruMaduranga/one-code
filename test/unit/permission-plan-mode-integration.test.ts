@@ -98,11 +98,10 @@ describe("permission mode cycle with plan-mode mounted", () => {
 		expect(boundTo("approve-plan")).toHaveLength(2);
 	});
 
-	it.each([false, true])("waits for an open permission question unless the plan approval is cancelled (cancelled=%s)", async (cancelled) => {
+	async function startRpcPlan(ui: Record<string, unknown>) {
 		fake.flags.delete("dangerously-skip-permissions");
-		const select = vi.fn(async (_title: string, choices: string[]) => choices[0]);
 		const ctx = createFakeCtx({
-			cwd: stateDir, hasUI: true, mode: "rpc", ui: { select },
+			cwd: stateDir, hasUI: true, mode: "rpc", ui,
 			modelRegistry: { getAvailable: () => [] },
 			sessionManager: { getSessionDir: () => stateDir, getBranch: () => fake.branch },
 		});
@@ -110,6 +109,22 @@ describe("permission mode cycle with plan-mode mounted", () => {
 		fake.events.emit(MODE_CHANNEL, { mode: "plan" });
 		mkdirSync(join(stateDir, "plans"), { recursive: true });
 		writeFileSync(planFile!, "# Plan");
+		return ctx;
+	}
+
+	it.each(["select", "input"])("reports a failed approval %s as a dialog error", async (dialog) => {
+		const failure = new Error("Approval transport disconnected");
+		const ui = {
+			select: async (_title: string, choices: string[]) => choices.at(-1), // Keep planning opens the feedback input.
+			[dialog]: async () => { throw failure; },
+		};
+		const ctx = await startRpcPlan(ui);
+		await expect(fake.tools.get("exit_plan_mode")!.execute("exit", {}, undefined, undefined, ctx)).rejects.toThrow(failure);
+	});
+
+	it.each([false, true])("waits for an open permission question unless the plan approval is cancelled (cancelled=%s)", async (cancelled) => {
+		const select = vi.fn(async (_title: string, choices: string[]) => choices[0]);
+		const ctx = await startRpcPlan({ select });
 
 		let closeQuestion!: () => void;
 		const question = requestGatePrompt(fake.events, { hasUI: true }, undefined, undefined,
