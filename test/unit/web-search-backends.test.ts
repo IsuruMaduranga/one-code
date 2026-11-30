@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
 	BRAVE_KEY_ENV,
@@ -163,20 +164,21 @@ describe("backends over a fake fetch", () => {
 		expect(JSON.parse(init?.body as string)).toEqual({ query: "q", max_results: 3, include_domains: ["a.com"], exclude_domains: ["b.com"] });
 	});
 
-	it("exa-free calls tools/call web_search_exa and reads an SSE reply", async () => {
-		const fetchImpl = vi.fn<FetchLike>(async () =>
-			jsonResponse(
-				'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"Title: A\\nURL: https://a.com/\\nHighlights:\\nhi"}]}}\n\n',
-				{ contentType: "text/event-stream" },
-			),
-		);
-		const results = await exaFreeBackend(fetchImpl).search("q", {}, 4, undefined);
+	it("sends domain filters to Exa and checks the hosts in its streamed reply", async () => {
+		// Two public hits recorded from Exa on 2026-12-01. Each keeps its first highlight line.
+		const reply = readFileSync(new URL("./fixtures/exa-web-search.sse", import.meta.url), "utf8");
+		const fetchImpl = vi.fn<FetchLike>(async () => jsonResponse(reply, { contentType: "text/event-stream" }));
+		const results = await exaFreeBackend(fetchImpl).search("IANA example domains", { allowed: ["ietf.org"], blocked: ["iana.org"] }, 4, undefined);
 		const [url, init] = fetchImpl.mock.calls[0];
 		expect(url).toBe(EXA_MCP_URL);
 		const body = JSON.parse(init?.body as string);
 		expect(body.method).toBe("tools/call");
-		expect(body.params).toEqual({ name: "web_search_exa", arguments: { query: "q", numResults: 4 } });
-		expect(results).toEqual([{ title: "A", url: "https://a.com/", snippet: "hi" }]);
+		expect(body.params).toEqual({ name: "web_search_exa", arguments: { query: "IANA example domains site:ietf.org -site:iana.org", numResults: 4 } });
+		expect(results).toEqual([{
+			title: "RFC 2606 - Reserved Top Level DNS Names",
+			url: "https://datatracker.ietf.org/doc/html/rfc2606.html",
+			snippet: "RFC 2606 - Reserved Top Level DNS Names",
+		}]);
 	});
 
 	it("exa-free surfaces a rate limit and a JSON-RPC error loudly", async () => {
