@@ -23,6 +23,7 @@ import {
 	unescapeLiteral,
 } from "../../extensions/lib/rules/matcher.ts";
 import { isProtectedPath } from "../../extensions/lib/rules/protected-paths.ts";
+import { shellQuote } from "../../extensions/lib/shell/shell-quote.ts";
 import { brand } from "../../extensions/lib/profile/brand.mjs";
 import { HAVE_POWERSHELL, psParse, POWERSHELL_TEST_TIMEOUT } from "./helpers/powershell-parse.ts";
 
@@ -964,10 +965,11 @@ describe("decide", () => {
 			const root = realpathSync.native(mkdtempSync(join(tmpdir(), "oc-ws-")));
 			try {
 				const project = join(root, "project");
-				const workspace = join(root, "extra");
+				const workspace = join(root, "extra workspace");
 				mkdirSync(project);
 				mkdirSync(workspace);
-				const call = { ...base, cwd: project, mode: "auto" as const, toolName: "bash", subject: `touch ${forwardSlashes(join(workspace, "x"))}`, workspaceDirs: [workspace] };
+				const target = shellQuote(forwardSlashes(join(workspace, "x")));
+				const call = { ...base, cwd: project, mode: "auto" as const, toolName: "bash", subject: `touch ${target}`, workspaceDirs: [workspace] };
 				expect(decide({ ...call, claudeCodeFastPaths: true }).decision).toBe("allow");
 				expect(decide(call).decision).toBe("classify");
 			} finally {
@@ -1525,7 +1527,7 @@ describe("PERMISSIONS-REVIEW-2026-09-05 medium findings", () => {
 describe("an allow rule never covers a redirect outside the working space (PR #12 review)", () => {
 	const allow = parseRules(["Bash(echo:*)", "Bash(npm test:*)", "Bash(cat:*)", "Bash(cd:*)", "Bash(echo x > /etc/hosts)"]);
 	// A real directory: redirect targets are judged where they resolve.
-	const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), "redirects-")));
+	const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), "redirect targets-")));
 	afterAll(() => rmSync(cwd, { recursive: true, force: true }));
 	const at = (command: string, mode: "default" | "auto" | "dontAsk" | "acceptEdits" = "default") =>
 		decide({ toolName: "bash", subject: command, cwd, resolvedCwd: cwd, mode, deny: [], ask: [], allow });
@@ -1550,15 +1552,15 @@ describe("an allow rule never covers a redirect outside the working space (PR #1
 		expect(decide({ toolName: "bash", subject: 'echo "unterminated > /etc/passwd', cwd, resolvedCwd: cwd, mode: "default", deny: [], ask: [], allow: bare }).decision).toBe("ask");
 	});
 
-	it("sends an auto-mode write into a workspace directory to the classifier, and allows a read there", () => {
-		const shared = realpathSync.native(mkdtempSync(join(tmpdir(), "redirects-ws-")));
+	it("sends an auto-mode write into a workspace directory to the classifier, and allows a read there", ({ onTestFinished }) => {
+		const shared = realpathSync.native(mkdtempSync(join(tmpdir(), "redirect workspace-")));
+		onTestFinished(() => rmSync(shared, { recursive: true, force: true }));
 		const inWorkspace = (command: string, mode: "default" | "auto") =>
 			decide({ toolName: "bash", subject: command, cwd, resolvedCwd: cwd, mode, deny: [], ask: [], allow, workspaceDirs: [shared] }).decision;
-		const file = forwardSlashes(join(shared, "build.sh"));
+		const file = shellQuote(forwardSlashes(join(shared, "build.sh")));
 		expect(inWorkspace(`echo x > ${file}`, "auto")).toBe("classify");
 		expect(inWorkspace(`echo x > ${file}`, "default")).toBe("allow");
 		expect(inWorkspace(`cat < ${file}`, "auto")).toBe("allow");
-		rmSync(shared, { recursive: true, force: true });
 	});
 
 	it("never lets a PowerShell rule cover a redirection into a file, judged from the parse", { timeout: POWERSHELL_TEST_TIMEOUT }, async () => {
@@ -1577,7 +1579,8 @@ describe("an allow rule never covers a redirect outside the working space (PR #1
 	});
 
 	it("still allows redirects inside the working space and to devices", () => {
-		for (const command of ["echo x > out.txt", "npm test > logs/test.log 2>&1", "npm test 2>/dev/null", "echo x >&2", "cat < README.md", "npm test > out.log && cd dist", `echo x > ${forwardSlashes(join(cwd, "a.txt"))}`]) {
+		const file = shellQuote(forwardSlashes(join(cwd, "a.txt")));
+		for (const command of ["echo x > out.txt", "npm test > logs/test.log 2>&1", "npm test 2>/dev/null", "echo x >&2", "cat < README.md", "npm test > out.log && cd dist", `echo x > ${file}`]) {
 			expect(at(command).decision, command).toBe("allow");
 		}
 	});
