@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -85,6 +85,26 @@ afterEach(() => {
 });
 
 describe("createUpdateCheck", () => {
+	it("keeps invalid registry versions out of notices and the daily stamp", async () => {
+		const invalid = `${"9".repeat(260)}.0.0`;
+		const stamp = stampPath();
+		const fetchMock = vi.fn(async () => ({ ok: true, json: async () => packument(invalid, { [invalid]: 2 * DAY }) }));
+		vi.stubGlobal("fetch", fetchMock);
+		const tui = harness();
+		createUpdateCheck({ currentVersion: "0.1.0", upgradeHint: "upgrade", stampPath: stamp })(tui.pi);
+		tui.fire();
+		await flush();
+		expect(fetchMock).toHaveBeenCalledOnce();
+		expect(tui.notify).not.toHaveBeenCalled();
+		expect(readFileSync(stamp, "utf8")).not.toContain(invalid);
+
+		writeFileSync(stamp, JSON.stringify({ checkedAt: Date.now(), versions: { 0: "01.2.3" } }));
+		tui.fire();
+		await flush();
+		expect(fetchMock).toHaveBeenCalledOnce();
+		expect(tui.notify).not.toHaveBeenCalled();
+	});
+
 	it("notifies with the upgrade hint when the registry has a newer version", async () => {
 		vi.stubGlobal(
 			"fetch",

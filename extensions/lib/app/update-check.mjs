@@ -116,6 +116,14 @@ export function isNewerVersion(candidate, current) {
 	return false;
 }
 
+/** Stable npm releases have three canonical, safely representable numeric components. */
+function releaseVersion(value) {
+	if (typeof value !== "string") return undefined;
+	const version = value.trim();
+	const parts = version.split(".");
+	return parts.length === 3 && parts.every((p) => /^(0|[1-9]\d*)$/.test(p) && Number.isSafeInteger(Number(p))) ? version : undefined;
+}
+
 /**
  * The newest version in a registry packument worth announcing, or undefined.
  * With no minimum age this is `dist-tags.latest` (what `npm install -g`
@@ -134,7 +142,7 @@ export function pickAvailableVersion(packument, { minReleaseAgeMs = 0, now = Dat
 		if (version === "created" || version === "modified") continue;
 		const publishedAt = Date.parse(published);
 		if (!Number.isFinite(publishedAt) || now - publishedAt < minReleaseAgeMs) continue;
-		if (!/^\d+\.\d+\.\d+$/.test(version)) continue; // prereleases never qualify
+		if (releaseVersion(version) !== version) continue;
 		if (best === undefined || isNewerVersion(version, best)) best = version;
 	}
 	return best;
@@ -159,7 +167,7 @@ async function availableVersion(stampPath, minReleaseAgeMs) {
 			const packument = await response.json();
 			// Both install methods share the agent directory and the daily fetch.
 			const brewAge = minReleaseAgeMs || HOMEBREW_MIN_RELEASE_AGE_MS;
-			versions = { 0: pickAvailableVersion(packument), [brewAge]: pickAvailableVersion(packument, { minReleaseAgeMs: brewAge }) };
+			versions = { 0: releaseVersion(pickAvailableVersion(packument)), [brewAge]: pickAvailableVersion(packument, { minReleaseAgeMs: brewAge }) };
 			save();
 		}
 	} catch {
@@ -178,10 +186,10 @@ export function createUpdateCheck({ currentVersion, upgradeHint, stampPath, minR
 			// prompt opens, so this must never be awaited.
 			void (async () => {
 				try {
-					const latest = await availableVersion(stampPath, minReleaseAgeMs);
-					if (typeof latest === "string" && isNewerVersion(latest, currentVersion)) {
+					const latest = releaseVersion(await availableVersion(stampPath, minReleaseAgeMs));
+					if (latest && isNewerVersion(latest, currentVersion)) {
 						ctx.ui.notify(
-							`${brand.name} ${latest.trim()} is available (you have ${currentVersion}). Upgrade: ${upgradeHint}`,
+							`${brand.name} ${latest} is available (you have ${currentVersion}). Upgrade: ${upgradeHint}`,
 							"info",
 						);
 					}
