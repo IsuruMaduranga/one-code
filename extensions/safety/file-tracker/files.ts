@@ -3,7 +3,7 @@
  * No pi imports; the decisions on what they find are in tracker.ts.
  */
 
-import { existsSync, lstatSync, readFileSync, statSync } from "node:fs";
+import { lstatSync, readFileSync, statSync } from "node:fs";
 import type { FileKind } from "./tracker.ts";
 
 /**
@@ -13,7 +13,7 @@ import type { FileKind } from "./tracker.ts";
  * read of a FIFO never ends.
  */
 export function readIfPresent(path: string): string | undefined {
-	if (!existsSync(path)) return undefined;
+	if (fileKind(path) !== "file") return undefined;
 	try {
 		return readFileSync(path, "utf-8");
 	} catch {
