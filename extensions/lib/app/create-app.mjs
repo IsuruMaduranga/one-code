@@ -107,8 +107,9 @@ export async function createApp({ appVersion, corePath, argv: processArgv, resol
 	// from pi 1.7.0 the flag would move it to settings that do not load the app's
 	// extensions. Every path below, pi's subcommands included, reads this argv.
 	const argv = withoutAgentDir(withoutProfileFlags(processArgv.slice(2), productBrand));
+	const versionLine = `${appVersion} (pi ${piVersion ?? "unknown"})\n`;
 	if (argv[0] === "--version" || argv[0] === "-v") {
-		process.stdout.write(`${appVersion} (pi ${piVersion ?? "unknown"})\n`);
+		process.stdout.write(versionLine);
 		process.exit(0);
 	}
 
@@ -306,17 +307,20 @@ export async function createApp({ appVersion, corePath, argv: processArgv, resol
 	// only in the interactive TUI or for --help: `-p`/`--print`/`--mode json|rpc`
 	// output is parsed by other programs (or is a model's answer) and must never
 	// be altered, so those modes leave stdout untouched.
-	const { AssistantMessageComponent, InteractiveMode, main, parseArgs } = await import(resolve("@earendil-works/pi-coding-agent"));
+	const { AssistantMessageComponent, InteractiveMode, main, parseArgs, VERSION } = await import(resolve("@earendil-works/pi-coding-agent"));
 	const parsed = parseArgs(argv);
 	// pi dispatches its subcommands before parsing session options. They handle
 	// their own help flags. In a session, a flag can be a value or follow `--`.
 	const piCommand = ["auth", "config", "install", "list", "mcp", "remove", "uninstall", "update"].includes(argv[0]);
 	const rewriteHelp = piCommand ? argv.includes("--help") || argv.includes("-h") : parsed.help && !parsed.version && !parsed.export;
+	// A later version flag goes through pi so its argument diagnostics still run.
+	const rewriteVersion = !piCommand && parsed.version;
 	const interactive = process.stdin.isTTY && process.stdout.isTTY && !parsed.print && !parsed.mode;
-	if (rewriteHelp || interactive) {
+	if (rewriteHelp || rewriteVersion || interactive) {
 		const originalWrite = process.stdout.write.bind(process.stdout);
 		process.stdout.write = (chunk, ...rest) => {
 			if (typeof chunk === "string") {
+				if (rewriteVersion && chunk === `${VERSION}\n`) chunk = versionLine;
 				chunk = rebrandResumeHint(chunk, brand.bin);
 				if (rewriteHelp) {
 					// Standalone word "pi" only: preceded by start/whitespace/quote, and
