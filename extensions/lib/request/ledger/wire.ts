@@ -41,12 +41,12 @@ export function listKey(api: string): "messages" | "input" | "contents" {
  */
 const DATA_FIELDS: ReadonlySet<string> = new Set(["input", "args", "arguments", "input_schema", "inputSchema", "parameters"]);
 
-/** `value` without cache markers (`cache_control`, Bedrock `cachePoint` blocks), deeply, except inside `DATA_FIELDS`. */
-export function stripMarkers<T>(value: T): T {
-	if (Array.isArray(value)) return value.filter((item) => !isCachePoint(item)).map(stripMarkers) as T;
-	if (!isPlainObject(value)) return value;
+/** Remove cache markers outside `DATA_FIELDS`. A Bedrock wire tail keeps byte arrays. Records use numbered JSON properties. */
+export function stripMarkers<T>(value: T, preserveBytes = false): T {
+	if (Array.isArray(value)) return value.filter((item) => !isCachePoint(item)).map((item) => stripMarkers(item, preserveBytes)) as T;
+	if (!isPlainObject(value) || (preserveBytes && ArrayBuffer.isView(value))) return value;
 	const out: Record<string, unknown> = {};
-	for (const [key, item] of Object.entries(value)) if (key !== "cache_control") out[key] = DATA_FIELDS.has(key) ? item : stripMarkers(item);
+	for (const [key, item] of Object.entries(value)) if (key !== "cache_control") out[key] = DATA_FIELDS.has(key) ? item : stripMarkers(item, preserveBytes);
 	return out as T;
 }
 

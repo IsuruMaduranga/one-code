@@ -8,6 +8,7 @@ import { expect, it } from "vitest";
 import { foldBranch } from "../../extensions/lib/request/ledger/fold.ts";
 import { makeRecord, RECORD } from "../../extensions/lib/request/ledger/records.ts";
 import { encodeRequest, recordedBody, recordedRequest, spliceRequest, type WirePayload } from "../../extensions/lib/request/ledger/wire.ts";
+import { captureRequest, extendPayload, replayTail } from "../../extensions/lib/side-calls/request-replay.ts";
 import { tempHome } from "./helpers/temp-home.ts";
 
 const model: Model<"bedrock-converse-stream"> = {
@@ -18,10 +19,10 @@ const model: Model<"bedrock-converse-stream"> = {
 const identity = { api: model.api, provider: model.provider, model: model.id, auth: "key" };
 
 /** Capture pi's command input before its client sends anything. */
-async function render(messages: Message[]): Promise<WirePayload> {
+async function render(messages: Message[], cacheRetention: "none" | "short" | "long" = "none"): Promise<WirePayload> {
 	let body: WirePayload | undefined;
 	const result = await stream(model, normalizeContext({ messages }), {
-		apiKey: "offline", region: "us-east-1", cacheRetention: "none",
+		apiKey: "offline", region: "us-east-1", cacheRetention,
 		onPayload(value) {
 			body = value as WirePayload;
 			throw new Error("Captured before dispatch");
@@ -48,6 +49,26 @@ async function serializeMessages(body: WirePayload): Promise<unknown[]> {
 		client.destroy();
 	}
 }
+
+it("preserves redacted reasoning while removing the new Bedrock side question's cache point", async () => {
+	const main = await render([{ role: "user", content: "Describe the image.", timestamp: 1 }], "short");
+	const reply: AssistantMessage = {
+		role: "assistant", api: model.api, provider: model.provider, model: model.id, stopReason: "stop", timestamp: 2,
+		usage: { ...model.cost, totalTokens: 0, cost: { ...model.cost, total: 0 } },
+		content: [{ type: "thinking", thinking: "", redacted: true, thinkingSignature: "AP8HgA==" }, { type: "text", text: "One pixel." }],
+	};
+	const question = "What color?";
+	const tail = await render(replayTail(reply, question, 3), "short");
+	const original = await serializeMessages(tail);
+	expect(original).toEqual([
+		{ role: "assistant", content: [{ reasoningContent: { redactedContent: "AP8HgA==" } }, { text: "One pixel." }] },
+		{ role: "user", content: [{ text: question }, { cachePoint: { type: "default" } }] },
+	]);
+
+	const replay = extendPayload(captureRequest(model, main)!, tail);
+	const prefix = await serializeMessages(main);
+	expect(await serializeMessages(replay)).toEqual([...prefix, original[0], { role: "user", content: [{ text: question }] }]);
+});
 
 it.each(["open session", "disk resume", "cache warm after reload"])("preserves Bedrock binary fields on the wire during %s", async (path) => {
 	const { cwd } = tempHome("ledger-bedrock-");
