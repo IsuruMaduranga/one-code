@@ -12,11 +12,11 @@ const OPERATORS = new Set(["&&", "||", "|", ";", "&", "|&", "\n"]);
 const EXIT_ONE_SUCCESSES = new Set(["grep", "rg", "egrep", "fgrep", "find", "diff", "test", "["]);
 
 /**
- * The rightmost command's text, or undefined when an `&&` precedes it: a failed
+ * The rightmost command, or undefined when an `&&` precedes it: a failed
  * earlier step can explain the exit, not the final search. Redirects and
  * comments are skipped, as Claude Code's last-command walk does.
  */
-function lastCommand(root: BashNode): string | undefined {
+function lastCommand(root: BashNode): BashNode | undefined {
 	let node: BashNode | undefined = root;
 	while (node && (CONTAINERS.has(node.type) || node.type === "redirected_statement")) {
 		const children: BashNode[] = node.children;
@@ -24,7 +24,7 @@ function lastCommand(root: BashNode): string | undefined {
 		if (node.type === "list" && children[last - 1]?.type === "&&") return undefined;
 		node = children[last];
 	}
-	return node?.text;
+	return node;
 }
 
 /** git's global options that take their value as the next word (`--git-dir=x` is one word). */
@@ -49,9 +49,9 @@ export function bashExitOneIsSuccess(command: string): boolean {
 		const last = lastCommand(tree.rootNode);
 		if (last === undefined) return false;
 		// Claude Code matches the literal first word: no unwrapping of env, assignments or quotes.
-		const [head, ...args] = last.trim().split(/\s+/);
+		const [head] = last.text.trim().split(/\s+/, 1);
 		if (head !== "git") return EXIT_ONE_SUCCESSES.has(head);
-		const sub = gitSubcommandOf(args);
+		const sub = gitSubcommandOf(last.childrenForFieldName("argument").map((arg) => arg.text));
 		return sub === "grep" || sub === "diff";
 	} finally {
 		tree.delete();
