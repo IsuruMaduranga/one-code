@@ -1,7 +1,5 @@
-/**
- * Language-server diagnostics as a server publishes them, for the LSP tests
- * (lsp and One Code's lsp-wording).
- */
+/** Shared fixtures for language server diagnostics tests. */
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { LspDiagnostic } from "../../../extensions/tools/lsp/format.ts";
@@ -18,3 +16,10 @@ export const diag = (message: string, severity?: number, line = 0, character = 0
 export const PROJECT = resolve("/project");
 /** A file URI for `/project/<name>`. */
 export const uri = (name: string) => pathToFileURL(join(PROJECT, name)).href;
+
+/** Create the local TypeScript server file that the startup check looks for. */
+export function installTypeScript(root: string): void {
+	const tsLib = join(root, "node_modules", "typescript", "lib");
+	mkdirSync(tsLib, { recursive: true });
+	writeFileSync(join(tsLib, "tsserver.js"), "");
+}

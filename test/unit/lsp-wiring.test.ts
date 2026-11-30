@@ -17,7 +17,7 @@ import lspExtension from "../../extensions/tools/lsp/index.ts";
 import { TYPESCRIPT_PROJECT_INSTALL } from "../../extensions/tools/lsp/servers.ts";
 import { REMINDER_CHANNEL } from "../../extensions/lib/request/reminders.ts";
 import { createFakeCtx, createFakePi, type FakePi } from "./helpers/fake-pi.ts";
-import { diag } from "./helpers/lsp-diagnostics.ts";
+import { diag, installTypeScript } from "./helpers/lsp-diagnostics.ts";
 import { lspResultText } from "../../extensions/tools/lsp/text.ts";
 
 const state = vi.hoisted(() => ({
@@ -107,15 +107,9 @@ describe("lsp wiring", () => {
 
 	const editEvent = (path: string, toolName: "edit" | "write" = "edit") => ({ toolName, input: { path }, isError: false, content: [], toolCallId: "c" });
 
-	const installTypeScript = () => {
-		const tsLib = join(dir, "node_modules", "typescript", "lib");
-		mkdirSync(tsLib, { recursive: true });
-		writeFileSync(join(tsLib, "tsserver.js"), "");
-	};
-
 	it("shares the TypeScript server across document languages within each project root", async () => {
 		const ctx = createFakeCtx({ cwd: dir });
-		installTypeScript();
+		installTypeScript(dir);
 		const nested = join(dir, "nested");
 		mkdirSync(nested);
 		for (const root of [dir, nested]) writeFileSync(join(root, "tsconfig.json"), "{}");
@@ -137,7 +131,7 @@ describe("lsp wiring", () => {
 	});
 
 	it.each(["edit", "write"] as const)("refreshes other open TypeScript documents before %s diagnostics", async (toolName) => {
-		installTypeScript();
+		installTypeScript(dir);
 		const ctx = createFakeCtx({ cwd: dir });
 		const dependency = join(dir, "model.ts");
 		const importer = join(dir, "view.tsx");
@@ -194,7 +188,7 @@ describe("lsp wiring", () => {
 			isError: true,
 			content: [{ text: lspResultText.failure({ kind, install: TYPESCRIPT_PROJECT_INSTALL }) }],
 		});
-		installTypeScript();
+		installTypeScript(dir);
 		await fake.fireOne("tool_result", editEvent("model.ts"), ctx);
 		expect(state.instances).toHaveLength(0);
 
