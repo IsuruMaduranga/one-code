@@ -288,7 +288,7 @@ const TOOL_SEARCH_NAMES: ReadonlySet<string> = new Set([TOOL_SEARCH]);
 
 /**
  * The tools `entries` use: loaded by a `tool_search` result in them (`loads`,
- * their `toolSearchLoads`), or called by an assistant message in them. A call
+ * their `toolSearchLoads`), or called by an assistant reply pi keeps on the wire. A call
  * the dispatcher failed as "Tool <name> not found" does not count: the tool
  * was not loaded, and the miss steers the model to `tool_search` to load it.
  */
@@ -300,9 +300,9 @@ export function toolsInUse(entries: readonly SessionEntry[], loads: ToolSearchLo
 		if (message?.role === "toolResult" && message.isError === true && typeof message.toolCallId === "string" && toolNotFoundName(resultText(message))) missed.add(message.toolCallId);
 	}
 	for (const entry of entries) {
-		const message = entry.type === "message" ? (entry.message as { role?: string; content?: unknown }) : undefined;
-		if (message?.role !== "assistant" || !Array.isArray(message.content)) continue;
-		for (const block of message.content as Array<{ type?: string; id?: unknown; name?: unknown }>) {
+		const message = entry.type === "message" ? entry.message : undefined;
+		if (message?.role !== "assistant" || message.stopReason === "aborted" || message.stopReason === "error" || !Array.isArray(message.content)) continue;
+		for (const block of message.content) {
 			if (block?.type === "toolCall" && typeof block.name === "string" && !(typeof block.id === "string" && missed.has(block.id))) inUse.add(block.name);
 		}
 	}
