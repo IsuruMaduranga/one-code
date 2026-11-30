@@ -242,9 +242,18 @@ describe("the product extensions a profile runs", () => {
 		mkdirSync(join(dir, PRODUCT_EXTENSIONS_DIR, ".cache"), { recursive: true });
 		writeFileSync(join(dir, PRODUCT_EXTENSIONS_DIR, ".cache", "index.ts"), "");
 		mkdirSync(join(dir, PRODUCT_EXTENSIONS_DIR, "shared"), { recursive: true });
+		mkdirSync(join(dir, PRODUCT_EXTENSIONS_DIR, "not-an-entry", "index.ts"), { recursive: true });
 		return dir;
 	};
 	const tool = (name: string) => ({ name, label: name, description: name, parameters: {}, execute: async () => ({ content: [], details: undefined }) }) as never;
+
+	it("keeps loading the selected extension when another index cannot be resolved", () => {
+		const dir = productWith("live");
+		const loop = join(dir, PRODUCT_EXTENSIONS_DIR, "shared", "index.ts");
+		symlinkSync(loop, loop, "junction");
+		useProfile({ extensions: ["live"] }, dir);
+		expect([...activeProfile().productExtensions]).toEqual([["live", true]]);
+	});
 
 	it("are every folder when the profile lists none, and only the listed ones when it does", () => {
 		const dir = productWith("lookup", "deploy");

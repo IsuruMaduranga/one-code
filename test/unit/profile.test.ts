@@ -257,7 +257,10 @@ describe("resolveProfile", () => {
 			// Before the secret redaction, which loads last of all (secrets.test.ts).
 			expect(paths.at(-2)).toBe(join(dir, "extensions", "sample", "child.ts"));
 			expect(endsWith(paths, "tools/notebook/index.ts")).toBe(true);
-			expect(() => resolveProfile({ ...empty, childExtensions: ["extensions/sample/chlid.ts"] }, {}, dir, dir)).toThrow(/child extension "extensions\/sample\/chlid.ts" does not exist/);
+			mkdirSync(join(dir, "extensions", "sample", "empty-child"));
+			for (const entry of ["extensions/sample/chlid.ts", "extensions/sample/empty-child"]) {
+				expect(() => resolveProfile({ ...empty, childExtensions: [entry] }, {}, dir, dir)).toThrow(`child extension "${entry}" must name an existing entry file`);
+			}
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
