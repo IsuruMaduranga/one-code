@@ -1187,20 +1187,25 @@ describe("background wiring: state across /reload, /tree and compaction", () => 
 		// A pi of 1.2.0 or later, whatever pi is installed.
 		piModel.customRunsFireBeforeAgentStart = true;
 		try {
+			const args = { delaySeconds: 60, prompt: "poll the deploy", reason: "r", noop: true };
+			const branch: unknown[] = [
+				{ type: "custom_message", customType: "wakeup", timestamp: new Date(now - 60_000).toISOString(), details: {} },
+				{ type: "message", message: { role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", id: "w1", name: "schedule_wakeup", arguments: args }] } },
+			];
+			const ctx = liveSessionCtx({ sessionManager: { getBranch: () => branch } });
+			const original = mount();
+			const scheduled = await cronCall(original, "schedule_wakeup", args, ctx);
+			branch.push({ type: "message", message: { role: "toolResult", toolCallId: "w1", toolName: "schedule_wakeup", ...scheduled, timestamp: now } });
+			await original.fire("session_shutdown", { reason: "reload" }, ctx);
 			// The factory re-run of a /reload: no prompt() has run in this instance.
 			const fake = createFakePi();
 			backgroundExtension(fake.pi as never);
-			const branch = [
-				{ type: "custom_message", customType: "wakeup", timestamp: new Date(now - 60_000).toISOString(), details: {} },
-				{ type: "message", message: { role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", id: "w1", name: "schedule_wakeup", arguments: { delaySeconds: 60, prompt: "poll the deploy", reason: "r", noop: true } }] } },
-				{ type: "message", message: { role: "toolResult", toolCallId: "w1", toolName: "schedule_wakeup", content: [], details: { scheduledFor: now + 60_000, jobId: "abc12345", startedAt: now - 60_000 }, timestamp: now } },
-			];
-			await fake.fire("session_start", { reason: "reload" }, liveSessionCtx({ sessionManager: { getBranch: () => branch } }));
+			await fake.fire("session_start", { reason: "reload" }, ctx);
 			await vi.advanceTimersByTimeAsync(60_000 + DEFAULT_COALESCE_MS);
 			expect(fake.sentUserMessages).toEqual([]);
 			const wakeups = fake.sentMessages.filter((m) => m.message.customType === "wakeup");
 			expect(wakeups).toHaveLength(1);
-			expect(wakeups[0].message.details).toMatchObject({ jobId: "abc12345", noOpStreak: 1 });
+			expect(wakeups[0].message.details).toMatchObject({ jobId: scheduled.details.jobId, noOpStreak: 1 });
 		} finally {
 			piModel.customRunsFireBeforeAgentStart = undefined;
 		}

@@ -432,12 +432,12 @@ export const WAKEUP_ARMED_ENTRY = brandedId("wakeup-armed");
 type Message = { role?: string; toolName?: string; toolCallId?: string; isError?: boolean; details?: unknown; content?: unknown; timestamp?: number };
 
 /**
- * The main session's scheduled jobs a branch still holds: cron_create and
+ * The running session's scheduled jobs a branch still holds: cron_create and
  * schedule_wakeup results (the prompt read from their calls), minus
  * cron_delete results, a wakeup stop, and final fires. A wakeup supersedes the
  * one before it, as `DynamicLoop.schedule` does. Pure.
  */
-export function scheduledJobsOnBranch(branch: readonly BranchEntry[]): RecordedJob[] {
+export function scheduledJobsOnBranch(branch: readonly BranchEntry[], cronSession: string): RecordedJob[] {
 	const calls = new Map<string, Record<string, unknown>>();
 	const jobs = new Map<string, RecordedJob>();
 	const dropWakeups = () => {
@@ -445,8 +445,8 @@ export function scheduledJobsOnBranch(branch: readonly BranchEntry[]): RecordedJ
 	};
 	for (const entry of branch) {
 		if (entry.type === "custom" && entry.customType === WAKEUP_ARMED_ENTRY) {
-			const armed = entry.data as { id?: unknown; prompt?: unknown; fireAt?: unknown; startedAt?: unknown } | undefined;
-			if (typeof armed?.id !== "string" || typeof armed.prompt !== "string" || typeof armed.fireAt !== "number") continue;
+			const armed = entry.data as { cronSession?: unknown; id?: unknown; prompt?: unknown; fireAt?: unknown; startedAt?: unknown } | undefined;
+			if (armed?.cronSession !== cronSession || typeof armed.id !== "string" || typeof armed.prompt !== "string" || typeof armed.fireAt !== "number") continue;
 			dropWakeups();
 			const target = new Date(armed.fireAt);
 			const createdAt = Date.parse(entry.timestamp ?? "") || 0;
@@ -489,11 +489,12 @@ export function scheduledJobsOnBranch(branch: readonly BranchEntry[]): RecordedJ
 		const args = calls.get(message.toolCallId) ?? {};
 		const details = (message.details ?? {}) as Record<string, unknown>;
 		const at = message.timestamp ?? (Date.parse(entry.timestamp ?? "") || 0);
-		if (message.toolName === "cron_create" && typeof details.jobId === "string" && typeof details.cron === "string" && typeof args.prompt === "string") {
+		if (message.toolName === "cron_create" && details.cronSession === cronSession && typeof details.jobId === "string" && typeof details.cron === "string" && typeof args.prompt === "string") {
 			jobs.set(details.jobId, { id: details.jobId, cron: details.cron, prompt: args.prompt, recurring: details.recurring !== false, source: "model", createdAt: at });
 		} else if (message.toolName === "cron_delete" && typeof details.jobId === "string") {
 			jobs.delete(details.jobId);
 		} else if (message.toolName === "schedule_wakeup") {
+			if (typeof details.scheduledFor === "number" && details.scheduledFor > 0 && details.cronSession !== cronSession) continue;
 			// A schedule replaces the pending wakeup; one past the loop's age (scheduledFor 0) cancels it.
 			if (details.stopped === true || typeof details.scheduledFor === "number") dropWakeups();
 			if (typeof details.scheduledFor === "number" && details.scheduledFor > 0 && typeof args.prompt === "string") {
