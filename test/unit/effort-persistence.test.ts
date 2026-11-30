@@ -133,6 +133,17 @@ describe("/effort persistence (Claude Code 2.1.296)", () => {
 		expect(level()).toBe("medium");
 	});
 
+	it("gives typed ultracode the slider's refusal when the model cannot reason", async () => {
+		const { fake, command, notices, reminders } = mount("tui", { ...model, name: "Plain", reasoning: false });
+		fake.pi.getThinkingLevel = vi.fn(() => "off");
+		await command("");
+		await command("ultracode");
+		const refusal = "Plain doesn't support reasoning effort.";
+		expect(notices()).toEqual([refusal, refusal]);
+		expect(fake.pi.setThinkingLevel).not.toHaveBeenCalled();
+		expect(reminders).not.toContainEqual(expect.objectContaining({ key: "ultracode-mode", placement: "sticky-append" }));
+	});
+
 	it("reports the exact saved response in the UI and local-command stdout", async () => {
 		const { command, notices, reminders } = mount();
 		await command("high");
