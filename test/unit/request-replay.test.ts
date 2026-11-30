@@ -326,6 +326,26 @@ describe("forks: the parent's captured request, then the fork's own tail", () =>
 		expect(messages[3].content[0].cache_control).toEqual(marker);
 	});
 
+	it.each([1, 2])("preserves literal cache_control properties with %i marked system blocks", (systemMarks) => {
+		const configure = { name: "configure", input_schema: { type: "object", properties: { cache_control: { type: "string" } } } };
+		const tools = [configure, { name: "read", cache_control: marker }];
+		const system = Array.from({ length: systemMarks }, (_, i) => ({ type: "text", text: String(i), cache_control: marker }));
+		const messages = [
+			{ role: "user", content: "Configure the response." },
+			{ role: "assistant", content: [{ type: "tool_use", name: configure.name, id: "c1", input: { cache_control: "private" } }] },
+			{ role: "user", content: [{ type: "tool_result", tool_use_id: "c1", content: "done", cache_control: marker }] },
+		];
+		const capture = captureRequest(anthropic, { tools, system, messages })!;
+		const before = structuredClone(capture.payload);
+		const tail = [{ role: "assistant", content: [{ type: "text", text: "Ready.", cache_control: marker }] }];
+		const out = forkRequestPayload(capture, { messages: tail }, new Set());
+
+		expect(out.tools).toEqual(systemMarks === 1 ? tools : [configure, { name: "read" }]);
+		expect(out.system).toEqual(system);
+		expect(out.messages).toEqual([...messages, ...tail]);
+		expect(capture.payload).toEqual(before);
+	});
+
 	it("joins a tail that opens with a user turn onto the captured last user message", () => {
 		const capture = withCovers(anthropicCapture());
 		const out = forkRequestPayload(capture, { messages: [{ role: "user", content: [{ type: "text", text: "btw q" }] }] }, new Set());

@@ -24,7 +24,7 @@ import type { Message } from "@earendil-works/pi-ai";
 import { settleSystemMessages } from "../request/ledger/layout.ts";
 import { isPlainObject } from "../core/plain-object.ts";
 import { compareVersions } from "../app/pi-version.ts";
-import { appendPoint, isToolsItem, isTrailer, leadingToolsItem, listKey, loadedInList, preludeLength, responsesDeclarations, stripMarkers, toolName, toolsItemFor, withTailEffort } from "../request/ledger/wire.ts";
+import { appendPoint, DATA_FIELDS, isToolsItem, isTrailer, leadingToolsItem, listKey, loadedInList, preludeLength, responsesDeclarations, stripMarkers, toolName, toolsItemFor, withTailEffort } from "../request/ledger/wire.ts";
 import { estimateMessageTokens } from "../models/pi-ai-estimate.ts";
 
 /** The compaction extension publishes a RequestCapture here, or undefined when none is valid. */
@@ -521,7 +521,7 @@ function countMarkers(value: unknown): number {
 	if (Array.isArray(value)) return value.reduce((sum: number, entry) => sum + countMarkers(entry), 0);
 	if (!isPlainObject(value)) return 0;
 	let count = "cache_control" in value ? 1 : 0;
-	for (const [key, entry] of Object.entries(value)) if (key !== "cache_control") count += countMarkers(entry);
+	for (const [key, entry] of Object.entries(value)) if (key !== "cache_control" && !DATA_FIELDS.has(key)) count += countMarkers(entry);
 	return count;
 }
 
@@ -545,6 +545,7 @@ function dropFirstMarkers(value: unknown, budget: { drop: number }): unknown {
 	}
 	for (const [key, entry] of Object.entries(out ?? value)) {
 		if (budget.drop <= 0) break;
+		if (DATA_FIELDS.has(key)) continue;
 		const next = dropFirstMarkers(entry, budget);
 		if (next !== entry) out = { ...(out ?? value), [key]: next };
 	}
