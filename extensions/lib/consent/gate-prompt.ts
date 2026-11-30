@@ -17,6 +17,7 @@
  * one the site always sent), and what the answer decides.
  */
 
+import { whenAborted } from "../core/abort.ts";
 import { announcePrompt } from "../notify/desktop.ts";
 import { brandedId } from "../profile/brand.mjs";
 
@@ -89,9 +90,15 @@ export interface GatePromptRequest {
  * opens directly, with the same abort and no-UI handling.
  */
 export function requestGatePrompt<T>(events: Emitter, ctx: { hasUI: boolean }, attention: string | undefined, signal: AbortSignal | undefined, open: () => Promise<T>): Promise<T | undefined> {
+	let removeAbortListener: (() => void) | undefined;
 	return new Promise<T | undefined>((resolve) => {
 		const request: GatePromptRequest = { attention, signal, hasUI: () => ctx.hasUI, open, settle: (answer) => resolve(answer as T | undefined) };
 		events.emit(GATE_PROMPT_REQUEST_CHANNEL, request);
-		if (!request.taken) resolve(bindGatePrompt(events, ctx)(attention, signal, open).catch(() => undefined));
-	});
+		if (request.taken) {
+			// Release the caller on abort. The queue skips its opener when it reaches this request.
+			removeAbortListener = whenAborted(signal, () => resolve(undefined));
+		} else {
+			resolve(bindGatePrompt(events, ctx)(attention, signal, open).catch(() => undefined));
+		}
+	}).finally(() => removeAbortListener?.());
 }

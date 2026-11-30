@@ -98,7 +98,7 @@ describe("permission mode cycle with plan-mode mounted", () => {
 		expect(boundTo("approve-plan")).toHaveLength(2);
 	});
 
-	it("waits for an open permission question before showing the plan approval", async () => {
+	it.each([false, true])("waits for an open permission question unless the plan approval is cancelled (cancelled=%s)", async (cancelled) => {
 		fake.flags.delete("dangerously-skip-permissions");
 		const select = vi.fn(async (_title: string, choices: string[]) => choices[0]);
 		const ctx = createFakeCtx({
@@ -115,14 +115,20 @@ describe("permission mode cycle with plan-mode mounted", () => {
 		const question = requestGatePrompt(fake.events, { hasUI: true }, undefined, undefined,
 			() => new Promise<void>((resolve) => { closeQuestion = resolve; }));
 		await Promise.resolve();
-		const approval = fake.tools.get("exit_plan_mode")!.execute("exit", {}, undefined, undefined, ctx);
+		const controller = new AbortController();
+		let settled = false;
+		const approval = Promise.resolve(fake.tools.get("exit_plan_mode")!.execute("exit", {}, controller.signal, undefined, ctx))
+			.then((result) => { settled = true; return result; });
+		if (cancelled) controller.abort();
 		await new Promise<void>((resolve) => setImmediate(resolve));
 		const openedWhileWaiting = select.mock.calls.length;
+		const settledWhileWaiting = settled;
 		closeQuestion();
 		await question;
-		expect(await approval).toMatchObject({ details: { approved: true } });
+		expect(await approval).toMatchObject({ details: { approved: !cancelled } });
 		expect(openedWhileWaiting).toBe(0);
-		expect(select).toHaveBeenCalledOnce();
+		expect(settledWhileWaiting).toBe(cancelled);
+		expect(select).toHaveBeenCalledTimes(cancelled ? 0 : 1);
 	});
 
 	it.each([["plan", "bypassPermissions"], ["auto", "default"]])("cycling out of %s announces %s as a one-shot", async (from, to) => {
