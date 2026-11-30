@@ -5,7 +5,7 @@
  * edit tools. The server is a real child process (helpers/recording-lsp-server.ts),
  * so the bytes on the pipe are what is checked.
  */
-import { mkdirSync, mkdtempSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -120,6 +120,26 @@ describe("files changed on disk", () => {
 		expect(client.applyDiskChanges([{ path: file }])).toEqual([]);
 		await expect(client.getDiagnostics(file, "src", 50)).rejects.toMatchObject({ code: "EISDIR" });
 		expect((await received()).received).toEqual([]);
+	});
+
+	it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("keeps the open copy while its directory is inaccessible", async () => {
+		const file = join(dir, "open.src");
+		write(file, "one");
+		const uri = client.syncFile(file, "src");
+		await received();
+
+		chmodSync(dir, 0o600);
+		try {
+			await expect(client.getDiagnostics(file, "src")).rejects.toMatchObject({ code: "EACCES", path: file });
+			expect(client.refreshOpenFiles()).toEqual([]);
+			expect(client.applyDiskChanges([{ path: file }, { path: join(dir, "other.src") }])).toEqual([]);
+			expect((await received()).received).toEqual([]);
+		} finally {
+			chmodSync(dir, 0o700);
+		}
+
+		write(file, "two", 5);
+		expect(client.refreshOpenFiles()).toEqual([uri]);
 	});
 
 	it("waits for a new publish when a deleted file comes back with new text", async () => {

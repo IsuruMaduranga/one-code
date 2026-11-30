@@ -91,11 +91,12 @@ export interface DiskChange {
 /** The LSP `FileChangeType` values of `workspace/didChangeWatchedFiles`. */
 const FILE_CHANGE_TYPE = { created: 1, changed: 2, deleted: 3 } as const;
 
-function statOf(path: string): Stats | undefined {
+/** A missing path returns undefined. Any other stat error leaves its state unknown (null). */
+function statOf(path: string): Stats | undefined | null {
 	try {
-		return statSync(path);
+		return statSync(path, { throwIfNoEntry: false });
 	} catch {
-		return undefined;
+		return null;
 	}
 }
 
@@ -347,8 +348,10 @@ export class LspClient {
 		const updated: string[] = [];
 		const watched: Array<{ uri: string; type: number }> = [];
 		for (const change of changes) {
+			const stat = statOf(change.path);
+			if (stat === null) continue;
 			const uri = pathToUri(change.path);
-			const gone = statOf(change.path) === undefined;
+			const gone = stat === undefined;
 			const document = this.open.get(uri);
 			if (document) {
 				if (!gone) {
@@ -380,6 +383,7 @@ export class LspClient {
 		for (const [uri, document] of this.open) {
 			if (uri === skipUri) continue;
 			const stat = statOf(document.path);
+			if (stat === null) continue;
 			if (!stat || stat.mtimeMs !== document.mtimeMs || stat.size !== document.size) moved.push({ path: document.path });
 		}
 		return moved.length > 0 ? this.applyDiskChanges(moved) : [];
