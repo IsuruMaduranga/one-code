@@ -6,7 +6,8 @@
  */
 
 import { truncateLine } from "../ui/tui-render.ts";
-import { keyId, keyText } from "../ui/key-input.ts";
+import { keyId, keyText, PASTE_END, PASTE_START } from "../ui/key-input.ts";
+import { sanitizeTitle } from "../ui/terminal-text.ts";
 
 export interface PickerEntry {
 	provider: string;
@@ -59,6 +60,10 @@ export type PickerKey =
  * shortcuts: every printable character belongs to the filter query.
  */
 export function decodePickerKey(data: string): PickerKey | undefined {
+	if (data.startsWith(PASTE_START) && data.endsWith(PASTE_END)) {
+		const text = sanitizeTitle(data.slice(PASTE_START.length, -PASTE_END.length));
+		return text ? { kind: "type", text } : undefined;
+	}
 	switch (keyId(data)) {
 		case "up":
 			return { kind: "up" };
