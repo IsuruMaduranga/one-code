@@ -22,6 +22,7 @@
 
 import { join } from "node:path";
 import { readJsonFile, writeJsonAtomic } from "../core/atomic-write.ts";
+import { readSettingsForWrite } from "../profile/product-settings.ts";
 
 const FILE = "skill-overrides.json";
 
@@ -53,8 +54,14 @@ export function readSkillStates(root: string): Record<string, SkillState> {
 }
 
 export function setSkillState(root: string, key: string, state: SkillState): void {
-	const existing = readJsonFile<Record<string, unknown>>(join(root, FILE)) ?? {};
-	writeJsonAtomic(join(root, FILE), { ...existing, [key]: state });
+	const path = join(root, FILE);
+	let existing: Record<string, unknown>;
+	try {
+		existing = readSettingsForWrite(path);
+	} catch (cause) {
+		throw new Error(`Cannot update ${path}. Check that the file is readable and contains a JSON object, then retry.`, { cause });
+	}
+	writeJsonAtomic(path, { ...existing, [key]: state });
 }
 
 export function skillStateFor(states: Record<string, SkillState>, key: string): SkillState {

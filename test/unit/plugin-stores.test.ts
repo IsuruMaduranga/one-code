@@ -101,6 +101,16 @@ describe("override stores", () => {
 		setSkillOverride(root, key, false);
 		expect(isSkillEnabled(readSkillStates(root), key)).toBe(false);
 	});
+
+	it.each(['{"project:existing":"off",}', '["off"]'])("preserves invalid skill overrides until the file is repaired", (original) => {
+		const path = join(root, "skill-overrides.json");
+		writeFileSync(path, original);
+		expect(() => setSkillOverride(root, "plugin:demo", false)).toThrow(path);
+		expect(readFileSync(path, "utf8")).toBe(original);
+		writeFileSync(path, '{"project:existing":false,"version":2}');
+		setSkillOverride(root, "plugin:demo", false);
+		expect(readJsonFile(path)).toEqual({ "project:existing": false, "plugin:demo": "off", version: 2 });
+	});
 });
 
 describe("usage tracker", () => {

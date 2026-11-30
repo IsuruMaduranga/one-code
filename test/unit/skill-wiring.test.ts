@@ -5,7 +5,7 @@
  * expands to the skill it names. Every path delivers Claude Code's typed-skill
  * message: the command breadcrumb, then the skill's text.
  */
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -50,6 +50,31 @@ async function mount() {
 	await fake.fire("session_start", { reason: "startup" }, ctx);
 	return { fake, ctx };
 }
+
+it("shows the settings path and keeps the selected skill usable after a failed toggle", async () => {
+	const dir = join(agentDir, "plugins");
+	const path = join(dir, "skill-overrides.json");
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(path, '{"project:other":"off",}');
+	const { fake } = await mount();
+	type Panel = { handleInput(key: string): void; render(width: number): string[] };
+	try {
+		const ctx = createFakeCtx({ cwd, mode: "tui", hasUI: true, ui: {
+			custom: async (make: (...args: unknown[]) => Panel) => {
+				const panel = make({ requestRender() {}, terminal: { rows: 30 } }, {}, {}, () => {});
+				for (const key of ["/", "demo", "\r"]) panel.handleInput(key);
+				expect(panel.render(240).join("\n")).toContain(path);
+				expect(readFileSync(path, "utf8")).toBe('{"project:other":"off",}');
+				writeFileSync(path, '{"project:other":"off"}');
+				panel.handleInput("\r");
+				expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ "project:other": "off", "project:demo": "name-only" });
+			},
+		} });
+		await fake.commands.get("skills")!.handler("", ctx);
+	} finally {
+		rmSync(path, { force: true });
+	}
+});
 
 /** A rendered row as the terminal shows it: no OSC or SGR sequences, no trailing padding. */
 const visibleText = (row: string): string => row.replace(/\x1b\][^\x07]*\x07/g, "").replace(/\x1b\[[0-9;]*m/g, "").trimEnd();

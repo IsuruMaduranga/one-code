@@ -847,8 +847,12 @@ function skillExtension(pi: ExtensionAPI) {
 						// The toggle changes only the state; token/scope/name are stable,
 						// so patch the one row instead of rescanning every skill from disk.
 						const next = nextSkillState(effect.row.state);
-						setSkillState(pluginRoot(getAgentDir()), effect.row.key, next);
-						rows = rows.map((row) => (row.key === effect.row.key ? { ...row, state: next } : row));
+						try {
+							setSkillState(pluginRoot(getAgentDir()), effect.row.key, next);
+							rows = rows.map((row) => (row.key === effect.row.key ? { ...row, state: next } : row));
+						} catch (error) {
+							notice = (error as Error).message;
+						}
 					} else if (effect?.kind === "locked") {
 						notice = `${effect.row.name} is a plugin skill — manage it from /plugins.`;
 					}
