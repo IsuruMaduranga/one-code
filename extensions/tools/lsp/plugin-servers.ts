@@ -25,7 +25,7 @@
 import { readFileSync } from "node:fs";
 import { extname, isAbsolute, join, resolve } from "node:path";
 import { pathWithinBase, sanitizePathSegment } from "../../lib/plugins/plugin-root.ts";
-import { pluginResources } from "../../lib/plugins/plugins.ts";
+import { pluginLspConfigPath } from "../../lib/plugins/plugins.ts";
 import { brandedId } from "../../lib/profile/brand.mjs";
 import { normalizeExtension } from "../../lib/profile/language-servers.ts";
 
@@ -341,7 +341,7 @@ export function loadPluginRouting(plugins: readonly PluginServerSource[], env: N
 	const diagnostics: string[] = [];
 	const servers: ResolvedPluginServer[] = [];
 	for (const plugin of plugins) {
-		const { lspConfig } = pluginResources(plugin);
+		const lspConfig = pluginLspConfigPath(plugin);
 		const manifestServers = readManifestLspServers(plugin.path);
 		if (!lspConfig && manifestServers === undefined) continue;
 		const resolved = resolvePluginServers(plugin, lspConfig, manifestServers, env);
