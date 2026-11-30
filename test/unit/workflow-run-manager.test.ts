@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentRunner } from "../../extensions/agents/workflow/agent-session.ts";
 import { WorkflowRunManager } from "../../extensions/agents/workflow/run-manager.ts";
+import { WorkflowScriptError } from "../../extensions/agents/workflow/types.ts";
 
 vi.mock("../../extensions/agents/workflow/agent-session.ts", () => ({ AgentRunner: { create: vi.fn() } }));
 
@@ -27,6 +28,18 @@ describe("workflow worker lifecycle", () => {
 	const start = (body: string) => manager.start({
 		script: META + body, args: undefined, tokenBudget: null,
 		cwd: sessionDir, sessionDir, defaultModel: undefined,
+	});
+
+	it("closes the child row when an invalid call fails the script", async () => {
+		vi.mocked(AgentRunner.create).mockResolvedValue({
+			dispose,
+			run: async () => { throw new WorkflowScriptError("Unknown agent type"); },
+		} as never);
+		const handle = start("return await agent('read the file', {agentType: 'typo'})");
+		await handle.finished;
+		expect(handle.status).toBe("failed");
+		expect(handle.errorMessage).toContain("Unknown agent type");
+		expect(handle.agents.list()).toMatchObject([{ status: "failed", error: expect.stringContaining("Unknown agent type") }]);
 	});
 
 	it.each([false, true])("stops an awaiting script and its nested worker (nested=%s)", async (nested) => {

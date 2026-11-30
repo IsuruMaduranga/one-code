@@ -229,14 +229,6 @@ export function createScriptGlobals(options: ScriptGlobalsOptions): { globals: S
 					options.onEvent({ type: "agentEnd", callIndex, label, phase, text: workflowResultText.progress.agentAborted, ...keptWorktreeField(keptWorktreeOf(error)?.path, keptWorktreeOf(error)?.branch) });
 					throw new WorkflowScriptError(workflowResultText.runStop({ kind: "aborted" }));
 				}
-				// A script-authoring mistake (bad agentType/model, worktree without a
-				// git repo, malformed schema) must unwind the script, not vanish into
-				// a null the way a genuine agent failure does — same rule parallel()
-				// and pipeline() already apply. Otherwise a completed run reports a
-				// null hole with the real cause nowhere in the final report.
-				if (error instanceof WorkflowScriptError) throw error;
-				// A failed agent resolves to null (Claude Code semantics); the
-				// failure is surfaced as a progress event, not an exception.
 				options.onEvent({
 					type: "agentEnd",
 					callIndex,
@@ -245,6 +237,8 @@ export function createScriptGlobals(options: ScriptGlobalsOptions): { globals: S
 					text: workflowResultText.progress.agentFailed({ message: (error as Error).message }),
 					...keptWorktreeField(keptWorktreeOf(error)?.path, keptWorktreeOf(error)?.branch),
 				});
+				// Both failures close the row. A script error also unwinds the script.
+				if (error instanceof WorkflowScriptError) throw error;
 				return null;
 			}
 		});
