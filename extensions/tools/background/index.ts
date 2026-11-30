@@ -514,12 +514,12 @@ function backgroundExtension(pi: ExtensionAPI) {
 				const batch = pending;
 				pending = emptyBatch();
 				// CC's mid-run monitor batch: no status, the lines in `<event>`. The
-				// batch forced out as the monitor ends belongs to its completion: the
-				// end's own recent tail and task_output's result hold those lines.
+				// final events can be withdrawn after task_output returns them.
+				// Keep an expiry notice: the output does not include it.
 				notify(
 					"task-notification",
 					taskNotification({ kind: "monitor", taskId: id, summary: monitorEventSummary(params.description), result: [formatMonitorEvents(id, batch, (more) => text.monitor.moreLines({ ...more, logPath: task.logPath })), after].filter(Boolean).join("\n") }),
-					{ taskId: id, events: batchSize(batch), ...(force ? { [TASK_COMPLETION_KEY]: true } : {}) },
+					{ taskId: id, events: batchSize(batch), ...(force && !after ? { [TASK_COMPLETION_KEY]: true } : {}) },
 				);
 			};
 
@@ -562,15 +562,14 @@ function backgroundExtension(pi: ExtensionAPI) {
 					finish();
 					// After shutdown or inside a one-shot run, report through `finished` alone.
 					if (!alive() || oneShot) return;
-					// What the sandbox denied the command rides its end, as a background shell's completion carries it.
-					const denied = sandboxRun?.withViolations("").trim() ?? "";
 					if (expired) {
 						// The expiry line rides the monitor's last batch and is no event.
 						const duration = formatDuration(0, timeoutMs).replace(/ 0[sm]$/, "");
 						const expiry = text.monitor.expired({ duration, events: eventCount, stderrPath: stderrWritten ? task.logPath : undefined });
-						flush(true, [expiry, denied].filter(Boolean).join("\n"));
+						flush(true, sandboxRun?.withViolations(expiry) ?? expiry);
 						return;
 					}
+					const denied = sandboxRun?.withViolations("").trim() ?? "";
 					flush(true);
 					// CC's monitor end: the recent tail rides <event> under the ended summary.
 					const ccStatus = taskStatusOf(finalStatus);
@@ -585,7 +584,8 @@ function backgroundExtension(pi: ExtensionAPI) {
 							summary: monitorEndedSummary(params.description, ccStatus, eventCount > 0, note),
 							result: [recent, denied].filter(Boolean).join("\n") || undefined,
 						}),
-						{ taskId: id, status: finalStatus, [TASK_COMPLETION_KEY]: true },
+						// task_output carries the stream and status. Keep any additional reason or diagnostics.
+						{ taskId: id, status: finalStatus, ...(!note && !denied ? { [TASK_COMPLETION_KEY]: true } : {}) },
 					);
 				};
 				if (log && !log.closed) {
