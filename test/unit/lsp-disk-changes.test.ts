@@ -5,7 +5,7 @@
  * edit tools. The server is a real child process (helpers/recording-lsp-server.ts),
  * so the bytes on the pipe are what is checked.
  */
-import { mkdtempSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -92,16 +92,34 @@ describe("files changed on disk", () => {
 
 	const messages = (list: Array<{ message: string }>) => list.map((diagnostic) => diagnostic.message);
 
-	it("forgets a deleted open file's diagnostics when it closes it", async () => {
+	it("rejects a diagnostic read after an unreported deletion and closes the open copy", async () => {
 		const file = join(dir, "dead.src");
 		write(file, "old error");
 		expect(messages(await client.getDiagnostics(file, "src", 2000))).toEqual(["old error"]);
 		unlinkSync(file);
 
-		expect(client.applyDiskChanges([{ path: file }])).toEqual([pathToUri(file)]);
-		// The server published nothing on close: a read of the dead path, or the watcher's look, must not show the old list.
+		await expect(client.getDiagnostics(file, "src", 50)).rejects.toMatchObject({ code: "ENOENT", path: file });
 		expect(client.allDiagnostics().has(pathToUri(file))).toBe(false);
-		await expect(client.getDiagnostics(file, "src", 50)).resolves.toEqual([]);
+		expect((await received()).received.map((message) => message.method)).toContain("textDocument/didClose");
+	});
+
+	it("rejects a diagnostic read for a missing file it never opened", async () => {
+		const file = join(dir, "misspelled.src");
+		await expect(client.getDiagnostics(file, "src", 50)).rejects.toMatchObject({ code: "ENOENT", path: file });
+		expect((await received()).received).toEqual([]);
+	});
+
+	it("keeps the open copy when a read fails for a reason other than a missing path", async () => {
+		const file = join(dir, "blocked.src");
+		write(file, "old error");
+		await client.getDiagnostics(file, "src", 2000);
+		await received();
+		unlinkSync(file);
+		mkdirSync(file);
+
+		expect(client.applyDiskChanges([{ path: file }])).toEqual([]);
+		await expect(client.getDiagnostics(file, "src", 50)).rejects.toMatchObject({ code: "EISDIR" });
+		expect((await received()).received).toEqual([]);
 	});
 
 	it("waits for a new publish when a deleted file comes back with new text", async () => {

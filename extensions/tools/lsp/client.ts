@@ -300,8 +300,8 @@ export class LspClient {
 		return pathToUri(path);
 	}
 
-	/** `didOpen` or `didChange` from disk; true when either was sent. An unreadable file sends nothing. */
-	private push(path: string, languageId: string): boolean {
+	/** True when a document notification was sent, false for unchanged text, or the error reading the file. */
+	private push(path: string, languageId: string): boolean | NodeJS.ErrnoException {
 		const uri = pathToUri(path);
 		// Stat before the read: a write between the two leaves a stat older
 		// than the text, so the next look reads again instead of missing it.
@@ -309,8 +309,8 @@ export class LspClient {
 		let text: string;
 		try {
 			text = readFileSync(path, "utf-8");
-		} catch {
-			return false;
+		} catch (error) {
+			return error as NodeJS.ErrnoException;
 		}
 		const seen = { mtimeMs: stat?.mtimeMs ?? 0, size: stat?.size ?? -1 };
 
@@ -352,7 +352,7 @@ export class LspClient {
 			const document = this.open.get(uri);
 			if (document) {
 				if (!gone) {
-					if (this.push(document.path, document.languageId)) updated.push(uri);
+					if (this.push(document.path, document.languageId) === true) updated.push(uri);
 					continue;
 				}
 				// Its diagnostics go with it: a server need not publish an empty
@@ -407,7 +407,14 @@ export class LspClient {
 	 */
 	async getDiagnostics(path: string, languageId: string, timeoutMs = DIAGNOSTICS_TIMEOUT_MS): Promise<LspDiagnostic[]> {
 		const uri = pathToUri(path);
-		if (this.push(path, languageId) || !this.diagnostics.has(uri)) {
+		const pushed = this.push(path, languageId);
+		if (typeof pushed !== "boolean") {
+			if (this.open.has(uri) && (pushed.code === "ENOENT" || pushed.code === "ENOTDIR")) {
+				this.applyDiskChanges([{ path }]);
+			}
+			throw pushed;
+		}
+		if (pushed || !this.diagnostics.has(uri)) {
 			await this.waitForPublish(uri, timeoutMs);
 		}
 		return this.diagnostics.get(uri) ?? [];

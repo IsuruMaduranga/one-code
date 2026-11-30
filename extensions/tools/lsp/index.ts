@@ -375,7 +375,8 @@ function lspExtension(pi: ExtensionAPI) {
 						if (client) {
 							tracker.clear(pathToUri(path));
 							forceDeltaScan();
-							await client.getDiagnostics(path, target.languageId);
+							// Diagnostics after an edit are best effort. The file may already be gone.
+							await client.getDiagnostics(path, target.languageId).catch(() => {});
 						} else {
 							reportFailureOnce(target, (message) => {
 								if (ctx.hasUI) ctx.ui.notify(message, "warning");
