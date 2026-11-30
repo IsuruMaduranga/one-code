@@ -468,8 +468,8 @@ describe("a resumed agent's background turn", () => {
 	});
 });
 
-describe.skipIf(process.platform === "win32")("a resident agent's output file", () => {
-	it("is a link to the run's session file once the child has written it", async () => {
+describe("a resident agent's output file", () => {
+	it.skipIf(process.platform === "win32")("is a link to the run's session file once the child has written it", async () => {
 		const runtime = fakeResident();
 		const h = await mount();
 		const spawned = (await h.call("Agent", { subagent_type: "general-purpose", task: "Tabulate", name: "worker" })) as { details: { agentRuns: AgentRunRecord[] } };
