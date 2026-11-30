@@ -268,7 +268,9 @@ export function hardWrapColumns(text: string, columns: number): string[] {
  */
 export function fitPainted(line: string, maxCols: number): { text: string; width: number } {
 	if (maxCols <= 0) return { text: "", width: 0 };
-	if (PRINTABLE_ASCII.test(line)) {
+	// Look one character past the cut: a combining mark or escape there belongs
+	// to this row. Scanning the rest would repeat that work on every wrapped row.
+	if (PRINTABLE_ASCII.test(line.slice(0, maxCols + 1))) {
 		const clipped = line.slice(0, maxCols);
 		return { text: clipped, width: clipped.length };
 	}
