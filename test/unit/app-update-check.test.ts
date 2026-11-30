@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, promises as fs, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -74,6 +74,19 @@ function harness(mode = "tui") {
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+/** A cache hit can finish silently. Wait for its read before checking the outcome. */
+async function fireFromCache(tui: ReturnType<typeof harness>) {
+	const read = vi.spyOn(fs, "readFile");
+	try {
+		tui.fire();
+		expect(read).toHaveBeenCalledOnce();
+		await read.mock.results[0].value;
+		await flush();
+	} finally {
+		read.mockRestore();
+	}
+}
+
 function stampPath() {
 	const dir = mkdtempSync(join(tmpdir(), "onecode-update-"));
 	onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
@@ -88,19 +101,19 @@ describe("createUpdateCheck", () => {
 	it("keeps invalid registry versions out of notices and the daily stamp", async () => {
 		const invalid = `${"9".repeat(260)}.0.0`;
 		const stamp = stampPath();
-		const fetchMock = vi.fn(async () => ({ ok: true, json: async () => packument(invalid, { [invalid]: 2 * DAY }) }));
+		const fetchMock = vi.fn(async () => ({ ok: true, json: async () => packument(invalid, { [invalid]: 2 * DAY, "0.2.0": 2 * DAY }) }));
 		vi.stubGlobal("fetch", fetchMock);
-		const tui = harness();
-		createUpdateCheck({ currentVersion: "0.1.0", upgradeHint: "upgrade", stampPath: stamp })(tui.pi);
-		tui.fire();
-		await flush();
+		const brew = harness();
+		createUpdateCheck({ currentVersion: "0.1.0", upgradeHint: "brew", stampPath: stamp, minReleaseAgeMs: DAY })(brew.pi);
+		brew.fire();
+		await vi.waitFor(() => expect(brew.notify).toHaveBeenCalledWith(expect.stringContaining("0.2.0"), "info"));
 		expect(fetchMock).toHaveBeenCalledOnce();
-		expect(tui.notify).not.toHaveBeenCalled();
 		expect(readFileSync(stamp, "utf8")).not.toContain(invalid);
 
+		const tui = harness();
+		createUpdateCheck({ currentVersion: "0.1.0", upgradeHint: "upgrade", stampPath: stamp })(tui.pi);
 		writeFileSync(stamp, JSON.stringify({ checkedAt: Date.now(), versions: { 0: "01.2.3" } }));
-		tui.fire();
-		await flush();
+		await fireFromCache(tui);
 		expect(fetchMock).toHaveBeenCalledOnce();
 		expect(tui.notify).not.toHaveBeenCalled();
 	});
@@ -184,6 +197,28 @@ describe("createUpdateCheck", () => {
 });
 
 describe("offline and cadence gating", () => {
+	it("returns while the daily stamp is being read and shares that lookup across starts", async () => {
+		let finishRead!: (value: string) => void;
+		const pendingRead = new Promise<string>((resolve) => { finishRead = resolve; });
+		const read = vi.spyOn(fs, "readFile").mockReturnValueOnce(pendingRead);
+		const fetchMock = vi.fn();
+		vi.stubGlobal("fetch", fetchMock);
+		try {
+			const tui = harness();
+			createUpdateCheck({ currentVersion: "0.1.0", upgradeHint: "x", stampPath: stampPath() })(tui.pi);
+			expect(tui.fire()).toBeUndefined();
+			tui.fire();
+			expect(read).toHaveBeenCalledTimes(1);
+			expect(tui.notify).not.toHaveBeenCalled();
+			finishRead(JSON.stringify({ checkedAt: Date.now(), versions: { 0: "0.2.0" } }));
+			await flush();
+			expect(tui.notify).toHaveBeenCalledTimes(2);
+			expect(fetchMock).not.toHaveBeenCalled();
+		} finally {
+			read.mockRestore();
+		}
+	});
+
 	it("isOffline reads PI_OFFLINE the way pi does", () => {
 		expect(isOffline({ PI_OFFLINE: "1" })).toBe(true);
 		expect(isOffline({ PI_OFFLINE: "true" })).toBe(true);
@@ -220,23 +255,20 @@ describe("offline and cadence gating", () => {
 		const first = harness();
 		createUpdateCheck({ currentVersion: "0.1.0", upgradeHint: "x", stampPath: stamp })(first.pi);
 		first.fire();
-		await flush();
+		await vi.waitFor(() => expect(first.notify).toHaveBeenCalledTimes(1));
 		expect(fetchMock).toHaveBeenCalledTimes(1);
-		expect(first.notify).toHaveBeenCalledTimes(1);
 		expect(checkedRecently(stamp)).toBe(true);
 
 		// Same day, next start (or a /clear): no second request.
 		const second = harness();
 		createUpdateCheck({ currentVersion: "0.1.0", upgradeHint: "x", stampPath: stamp })(second.pi);
-		second.fire();
-		await flush();
+		await fireFromCache(second);
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 		expect(second.notify.mock.calls).toEqual(first.notify.mock.calls);
 
 		const updated = harness();
 		createUpdateCheck({ currentVersion: "9.9.9", upgradeHint: "x", stampPath: stamp })(updated.pi);
-		updated.fire();
-		await flush();
+		await fireFromCache(updated);
 		expect(updated.notify).not.toHaveBeenCalled();
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
@@ -248,13 +280,11 @@ describe("offline and cadence gating", () => {
 		const npm = harness();
 		createUpdateCheck({ currentVersion: "0.3.0", upgradeHint: "npm", stampPath: stamp })(npm.pi);
 		npm.fire();
-		await flush();
-		expect(npm.notify).toHaveBeenCalledWith(expect.stringContaining("0.4.0"), "info");
+		await vi.waitFor(() => expect(npm.notify).toHaveBeenCalledWith(expect.stringContaining("0.4.0"), "info"));
 
 		const brew = harness();
 		createUpdateCheck({ currentVersion: "0.3.0", upgradeHint: "brew", stampPath: stamp, minReleaseAgeMs: DAY })(brew.pi);
-		brew.fire();
-		await flush();
+		await fireFromCache(brew);
 		expect(brew.notify).toHaveBeenCalledWith(expect.stringContaining("0.3.1"), "info");
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
@@ -268,14 +298,13 @@ describe("offline and cadence gating", () => {
 		const { pi, fire, notify } = harness();
 		createUpdateCheck({ currentVersion: "0.3.0", upgradeHint: "upgrade", stampPath: stamp })(pi);
 		fire();
-		await flush();
+		await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
 		const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + DAY);
 		onTestFinished(() => { clock.mockRestore(); });
 		fire();
-		await flush();
+		await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(2));
 		fire();
-		await flush();
+		await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(3));
 		expect(fetchMock).toHaveBeenCalledTimes(2);
-		expect(notify).toHaveBeenCalledTimes(3);
 	});
 });
