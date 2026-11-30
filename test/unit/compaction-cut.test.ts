@@ -123,6 +123,19 @@ describe("moveCut", () => {
 });
 
 describe("claudeCodeCut", () => {
+	it("moves the cut across a system update using only the conversation in either direction", () => {
+		const entries = [msg("u1", "user"), msg("a1", "assistant"), msg("s", "system"), msg("u2", "user")];
+		const prep = { firstKeptEntryId: "u2", messagesToSummarize: [entries[0].message, entries[1].message], turnPrefixMessages: [], isSplitTurn: false };
+		const back = claudeCodeCut(entries, prep, toMessages);
+		expect(back.firstKeptEntryId).toBe("a1");
+		expect(back.preparation.messagesToSummarize).toEqual([entries[0].message]);
+
+		entries.push(msg("a2", "assistant"));
+		const forward = claudeCodeCut(entries, { ...prep, firstKeptEntryId: "a1", messagesToSummarize: [entries[0].message] }, toMessages);
+		expect(forward.firstKeptEntryId).toBe("a2");
+		expect(forward.preparation.messagesToSummarize).toEqual([entries[0].message, entries[1].message, entries[3].message]);
+	});
+
 	it("moves pi's preparation and kept entry to the last reply, and leaves them when nothing moves", () => {
 		const entries = [msg("u1", "user"), msg("a1", "assistant"), msg("u2", "user"), msg("a2", "assistant")];
 		const prep = { firstKeptEntryId: "u2", messagesToSummarize: [entries[0].message, entries[1].message], turnPrefixMessages: [], isSplitTurn: false };
