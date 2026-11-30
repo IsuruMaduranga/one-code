@@ -33,8 +33,8 @@ is announced to the model separately.
 | Tool | What it does |
 |---|---|
 | `read` | Reads a file. Shown as `● Read(path)` in the transcript. |
-| `write` | Creates or overwrites a file. The model must have read an existing file in this conversation before writing it. |
-| `edit` | Replaces an exact string in a file. Shown as `● Update(path)`. The same read-before-write rule applies, and the edit is refused if the file changed on disk since the model last read it. |
+| `write` | Creates or overwrites a file. The model must read an existing file first unless it's a regular file that's empty or contains only ASCII spaces, tabs, or line breaks. |
+| `edit` | Replaces an exact string in a file. Shown as `● Update(path)`. The model must read the file first, even if it's blank, and read it again if its contents change on disk. |
 | `notebook_edit` | Edits a Jupyter notebook cell: replace, insert, append, or delete. Editing a code cell clears its outputs. Deferred. |
 
 There are no dedicated search tools. The model searches files and their
@@ -52,19 +52,18 @@ reported as deleted or moved.
 `bash` runs a shell command. A command in the foreground stops after its
 `timeout` (in milliseconds, at most 600000), or after two minutes when the
 model gives none, as in Claude Code. Its `run_in_background` option starts the
-command detached and returns a task id; output spools to a log file under
-the session directory, and completion is reported to the model as a
-notification. A background shell shows up in the shells section of the
-panel below the editor. See
+command detached and returns a task id. One Code writes the log to
+`tasks/<id>.output` in the session's temporary folder and notifies the
+model when the command finishes. A background shell shows up in the shells
+section of the panel below the editor. See
 [Tasks and background work](tasks-and-background-work.md).
 
-`powershell` is Claude Code's PowerShell tool: on by default on Windows,
-where it becomes the primary shell and `bash` (Git Bash) stays alongside
-when Git for Windows is installed; off elsewhere unless
-`ONECODE_USE_POWERSHELL_TOOL=1` and a `pwsh` is on your PATH. It has the
-same `run_in_background`, the same background panel, and its description is
-Claude Code's own, with the edition section (PowerShell 7 or Windows
-PowerShell 5.1) picked from the executable found. Permission rules use
+`powershell` is the primary shell tool on Windows. If Git for Windows is
+installed, the model also has `bash`. On other platforms, set
+`ONECODE_USE_POWERSHELL_TOOL=1` with `pwsh` on your PATH to enable it.
+PowerShell uses the same background option and panel as Bash. The model
+gets instructions for the installed edition, PowerShell 7 or Windows
+PowerShell 5.1. Permission rules use
 Claude Code's `PowerShell(...)` form. See [Windows](windows.md).
 
 Some command shapes are refused before they run, with a message that steers
