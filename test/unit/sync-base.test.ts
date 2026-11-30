@@ -6,12 +6,13 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyBase, checkBase, fetchBase, isProductPath, PRODUCT_PATHS, SYNC_FILE, syncTarget } from "../../scripts/sync-base.mjs";
 import { initTestRepo } from "./helpers/git-repo.ts";
 
 const made: string[] = [];
 afterEach(() => {
+	vi.unstubAllEnvs();
 	for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -126,9 +127,11 @@ describe("sync-base", () => {
 
 	it("fails on a ref the base does not have and leaves no folder behind", () => {
 		const base = repo(baseFiles);
-		const before = readdirSync(tmpdir()).filter((name) => name.startsWith("base-sync-")).length;
-		expect(() => fetchBase(base, "no-such-ref")).toThrow();
-		expect(readdirSync(tmpdir()).filter((name) => name.startsWith("base-sync-")).length).toBe(before);
+		const scratch = join(base, "tmp");
+		mkdirSync(scratch);
+		vi.stubEnv(process.platform === "win32" ? "TEMP" : "TMPDIR", scratch);
+		expect(() => fetchBase(base, "no-such-ref")).toThrow(/no-such-ref/);
+		expect(readdirSync(scratch).filter((name) => name.startsWith("base-sync-"))).toEqual([]);
 	});
 
 	it("reuses the recorded source and ref when given no arguments, and records a local source absolute", () => {
