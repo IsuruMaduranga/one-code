@@ -133,6 +133,18 @@ describe("agent()", () => {
 		expect(await globals.agent("new call")).toBe("live: new call");
 		expect(calls).toBe(1);
 	});
+
+	it("replays a completed parallel batch even when its first result exhausts the token budget", async () => {
+		const original = makeGlobals({ budgetTotal: 50 });
+		const prompts = ["first", "second"];
+		const answers = await Promise.all(prompts.map((prompt) => original.globals.agent(prompt)));
+		const resumed = makeGlobals({ budgetTotal: 50, replay: new ReplayCursor(original.journal) });
+		await expect(Promise.all(prompts.map((prompt) => resumed.globals.agent(prompt)))).resolves.toEqual(answers);
+		expect(resumed.state.outputTokens()).toBe(100);
+		await expect(resumed.globals.agent("new work")).rejects.toThrow(runStop({ kind: "budgetExhausted", total: 50 }));
+		expect(resumed.state.agentCount()).toBe(2);
+		expect(resumed.events.filter((event) => event.type === "agentStart")).toHaveLength(0);
+	});
 });
 
 describe("callIndex determinism", () => {

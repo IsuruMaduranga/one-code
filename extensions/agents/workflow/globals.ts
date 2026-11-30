@@ -166,17 +166,17 @@ export function createScriptGlobals(options: ScriptGlobalsOptions): { globals: S
 		if (admission.agentCount() >= admission.maxAgents) {
 			throw new WorkflowScriptError(workflowResultText.runStop({ kind: "agentLimit", max: admission.maxAgents }));
 		}
-		checkBudget();
+		// Journal hits need no new tokens, even if the original batch finished above its target.
+		const hash = hashAgentCall(prompt, opts);
+		const replayed = options.replay?.match(callSeq, hash);
+		if (replayed === undefined) checkBudget();
 
-		// Everything up to here — and the index/hash/phase capture — is
-		// synchronous, so invocation order fully determines replay identity.
+		// Capture the index and phase in invocation order, before the call can queue.
 		const callIndex = callSeq++;
 		admission.account({ agents: 1 });
-		const hash = hashAgentCall(prompt, opts);
 		const phase = opts.phase ?? currentPhase;
 		const label = opts.label ?? workflowResultText.defaultAgentLabel({ n: callIndex + 1 });
 
-		const replayed = options.replay?.match(callIndex, hash);
 		if (replayed !== undefined) {
 			admission.account({ outputTokens: replayed.tokens?.output ?? 0, cost: replayed.cost ?? 0 });
 			options.onEvent({
