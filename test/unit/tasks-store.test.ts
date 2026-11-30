@@ -128,6 +128,19 @@ describe("TaskStore", () => {
 		]);
 	});
 
+	it.each([
+		["pending", "◻"],
+		["in_progress", "◼"],
+		["completed", "✔"],
+	] as const)("displays a multiline %s subject on a single row", (status, mark) => {
+		const store = new TaskStore();
+		const subject = "Review\n日本語 🧪";
+		const task = store.create({ subject, description: "" });
+		store.update(task.id, { status });
+		expect(formatTaskWidget(store)[1]).toBe(`  ${mark} Review 日本語 🧪`);
+		expect(task.subject).toBe(subject);
+	});
+
 	it("collapses the widget past maxTasks", () => {
 		const store = new TaskStore();
 		for (let i = 1; i <= 5; i++) store.create({ subject: `T${i}`, description: "" });
