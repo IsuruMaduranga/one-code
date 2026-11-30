@@ -12,7 +12,7 @@ import { stubHome } from "./helpers/home.ts";
 import { useRepositorySettings, writeRepositorySettings } from "./helpers/settings-files.ts";
 
 const state = vi.hoisted(() => ({ runHook: vi.fn(), startServer: vi.fn() }));
-vi.mock("../../extensions/safety/hooks/executor.ts", () => ({ runHookCommand: state.runHook }));
+vi.mock("../../extensions/safety/hooks/executor.ts", () => ({ defaultHookShell: () => "bash", runHookCommand: state.runHook }));
 vi.mock("../../extensions/tools/lsp/client.ts", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("../../extensions/tools/lsp/client.ts")>();
 	return { ...actual, LspClient: class {
