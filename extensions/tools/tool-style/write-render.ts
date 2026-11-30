@@ -61,7 +61,7 @@ export function countLines(content: string): number {
 /** The details a finished write carries: `before` is the file's old content, undefined when it did not exist, null when it was not read. */
 export function writeDetails(before: string | null | undefined, content: string, diff: (before: string, after: string) => string): WriteDetails {
 	if (before === undefined) return { kind: "create" };
-	if (before === null || before.length > WRITE_DIFF_MAX_BYTES || content.length > WRITE_DIFF_MAX_BYTES) return { kind: "update" };
+	if (before === null || Buffer.byteLength(before) > WRITE_DIFF_MAX_BYTES || Buffer.byteLength(content) > WRITE_DIFF_MAX_BYTES) return { kind: "update" };
 	return { kind: "update", diff: diff(before, content) };
 }
 
