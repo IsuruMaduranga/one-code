@@ -12,10 +12,10 @@ const model: Model<"anthropic-messages"> = {
 type Block = { type: string; text?: string; tool_use_id?: string; cache_control?: { type: string; ttl?: string } };
 type Payload = { messages: { role: string; content: string | Block[] }[] };
 
-async function capture(messages: unknown[]): Promise<Payload> {
+async function capture(messages: unknown[], requestModel = model): Promise<Payload> {
 	let payload: Payload | undefined;
 	const fetch = vi.fn(async () => { throw new Error("No network in this test"); });
-	const result = await stream(model, normalizeContext({ systemPrompt: "", messages: messages as never[] }), {
+	const result = await stream(requestModel, normalizeContext({ systemPrompt: "", messages: messages as never[] }), {
 		apiKey: "offline-key", sessionId: "offline-session:btw", cacheRetention: "short", fetch, maxRetries: 0,
 		onPayload: (value) => {
 			cacheSideCallConversation(value);
@@ -59,6 +59,19 @@ describe("side-call cache through pi-ai's Anthropic adapter (offline)", () => {
 
 		expect(payload.messages[1]).toEqual({ role: "assistant", content: [{ type: "text", text: "Assistant answer", cache_control: { type: "ephemeral" } }] });
 		expect(payload.messages[2]).toEqual({ role: "user", content: [{ type: "text", text: "Side question" }] });
+	});
+
+	it("marks the same conversation before each summary instruction when pi appends an effort directive", async () => {
+		const opus = { ...model, id: "claude-opus-5-5", reasoning: true, compat: { supportsMidConvoEffort: true } };
+		const conversation = [user("Initial user", 1), { ...assistant([{ type: "text", text: "Earlier answer" }], 2), model: opus.id }];
+		for (const instruction of ["Summarize this conversation", "Retry with a summary block"]) {
+			const payload = await capture([...conversation, user(instruction, 3)], opus);
+			expect(payload.messages.slice(1)).toEqual([
+				{ role: "assistant", content: [{ type: "text", text: "Earlier answer", cache_control: { type: "ephemeral" } }] },
+				{ role: "user", content: [{ type: "text", text: instruction }] },
+				{ role: "system", content: [], output_config: { effort: "high" } },
+			]);
+		}
 	});
 
 	it("moves the marker to a tool-result block", async () => {
