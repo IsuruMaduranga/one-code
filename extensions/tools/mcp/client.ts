@@ -10,6 +10,8 @@ import type { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/cl
 import type { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
+import { unrefAfter } from "../../lib/core/timer-ops.ts";
+import { whenAborted } from "../../lib/core/abort.ts";
 import { childProcessEnv } from "../../lib/app/app-launch.mjs";
 import type { McpServer } from "./config.ts";
 import { collectPages } from "./discovery.ts";
@@ -137,20 +139,16 @@ export interface FailedConnection {
 	error: string;
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number, step: McpStep, server?: string): Promise<T> {
-	return new Promise((resolve, reject) => {
-		const timer = setTimeout(() => reject(new McpFailureError({ kind: "timedOut", server, step, ms })), ms);
-		timer.unref?.();
-		promise.then(
-			(value) => {
-				clearTimeout(timer);
-				resolve(value);
-			},
-			(error) => {
-				clearTimeout(timer);
-				reject(error);
-			},
-		);
+function withTimeout<T>(promise: Promise<T>, ms: number, step: McpStep, server?: string, signal?: AbortSignal): Promise<T> {
+	let stop!: () => void;
+	let detach: (() => void) | undefined;
+	return new Promise<T>((resolve, reject) => {
+		stop = unrefAfter(ms, () => reject(new McpFailureError({ kind: "timedOut", server, step, ms })));
+		if (signal) detach = whenAborted(signal, () => reject(signal.reason));
+		promise.then(resolve, reject);
+	}).finally(() => {
+		stop();
+		detach?.();
 	});
 }
 
@@ -341,9 +339,10 @@ async function connectOrClose(
 	transport: Transport,
 	server: McpServer,
 	stderrTail: () => string,
+	signal?: AbortSignal,
 ): Promise<void> {
 	try {
-		await withTimeout(client.connect(transport), CONNECT_TIMEOUT_MS, "connect", server.name);
+		await withTimeout(client.connect(transport), CONNECT_TIMEOUT_MS, "connect", server.name, signal);
 	} catch (error) {
 		await transport.close().catch(() => {});
 		if (isUnauthorized(error)) throw error;
@@ -355,11 +354,12 @@ export async function connect(
 	server: McpServer,
 	authProvider?: OAuthClientProvider,
 	onOpen?: (closeTransport: () => Promise<void>) => void,
+	signal?: AbortSignal,
 ): Promise<Connection> {
 	const { client, transport, stderrTail } = await openClient(server, authProvider);
 	// A failed initialize can detach the SDK client while its transport is still closing.
 	onOpen?.(() => closeWithinTimeout(transport, server));
-	await connectOrClose(client, transport, server, stderrTail);
+	await connectOrClose(client, transport, server, stderrTail, signal);
 	return finalizeConnection(client, server, stderrTail);
 }
 
@@ -375,6 +375,8 @@ export async function connect(
 export async function beginInteractiveAuth(
 	server: McpServer,
 	authProvider: OAuthClientProvider,
+	onOpen?: (closeTransport: () => Promise<void>) => void,
+	signal?: AbortSignal,
 ): Promise<{ transport: HttpTransport } | { connection: Connection }> {
 	if (server.kind !== "http") throw new Error(`OAuth is only available for http MCP servers; "${server.name}" is stdio.`);
 	// Client.connect closes the transport after the expected UnauthorizedError.
@@ -382,10 +384,14 @@ export async function beginInteractiveAuth(
 	let awaitingRedirect = true;
 	const { client, transport: baseTransport, stderrTail } = await openClient(server, authProvider, () => awaitingRedirect);
 	const transport = baseTransport as HttpTransport;
+	onOpen?.(() => {
+		awaitingRedirect = false;
+		return closeWithinTimeout(transport, server);
+	});
 	try {
 		// Not connectOrClose: on a 401 the transport must stay open — it carries
 		// the OAuth flow state the caller finishes with finishAuth(code).
-		await withTimeout(client.connect(transport), CONNECT_TIMEOUT_MS, "connect", server.name);
+		await withTimeout(client.connect(transport), CONNECT_TIMEOUT_MS, "connect", server.name, signal);
 		return { connection: await finalizeConnection(client, server, stderrTail) };
 	} catch (error) {
 		// Only the SDK's redirect signal means a browser callback is coming.
@@ -400,8 +406,8 @@ export async function beginInteractiveAuth(
 }
 
 /** Bound the token exchange too; the callback deadline only covers waiting for the browser. */
-export async function finishInteractiveAuth(transport: HttpTransport, code: string): Promise<void> {
-	await withTimeout(transport.finishAuth(code), CONNECT_TIMEOUT_MS, "exchangeCode");
+export async function finishInteractiveAuth(transport: HttpTransport, code: string, signal?: AbortSignal): Promise<void> {
+	await withTimeout(transport.finishAuth(code), CONNECT_TIMEOUT_MS, "exchangeCode", undefined, signal);
 }
 
 const INSTRUCTIONS_CAP = 3000;

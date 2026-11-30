@@ -8,6 +8,7 @@
  * port, so a fresh port per flow is fine even against a previously-registered client.
  */
 
+import { unrefAfter } from "../../../lib/core/timer-ops.ts";
 import { brand } from "../../../lib/profile/brand.mjs";
 import { createServer, type Server } from "node:http";
 
@@ -16,7 +17,8 @@ export interface CallbackServer {
 	redirectUrl: string;
 	/** Resolves with the authorization code (and the echoed `state`, if any) once the browser is redirected back. */
 	waitForCode: (timeoutMs?: number) => Promise<{ code: string; state?: string }>;
-	close: () => void;
+	/** Force-close any active browser requests when the owning session is ending. */
+	close: (force?: boolean) => void;
 }
 
 const DEFAULT_TIMEOUT_MS = 5 * 60_000;
@@ -31,15 +33,9 @@ export async function startCallbackServer(): Promise<CallbackServer> {
 	// with a live session can redirect instantly), so buffer it: settle() records
 	// the outcome, and waitForCode() replays a buffered one immediately.
 	type Redirect = { code: string; state?: string };
-	let resolveCode: ((redirect: Redirect) => void) | undefined;
-	let rejectCode: ((error: Error) => void) | undefined;
-	let outcome: Redirect | { error: Error } | undefined;
-	const settle = (result: Redirect | { error: Error }) => {
-		if (outcome) return;
-		outcome = result;
-		if ("code" in result) resolveCode?.(result);
-		else rejectCode?.(result.error);
-	};
+	type Outcome = Redirect | { error: Error };
+	let settle!: (result: Outcome) => void;
+	const outcome = new Promise<Outcome>((resolve) => { settle = resolve; });
 
 	const server: Server = createServer((req, res) => {
 		const url = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -74,32 +70,24 @@ export async function startCallbackServer(): Promise<CallbackServer> {
 	}
 	const redirectUrl = `http://127.0.0.1:${address.port}/callback`;
 
-	const waitForCode = (timeoutMs = DEFAULT_TIMEOUT_MS): Promise<Redirect> =>
-		new Promise<Redirect>((resolve, reject) => {
-			// Replay a result that already arrived before this call.
-			if (outcome) {
-				if ("code" in outcome) resolve(outcome);
-				else reject(outcome.error);
-				return;
-			}
-			resolveCode = resolve;
-			rejectCode = reject;
-			const timer = setTimeout(
-				() => settle({ error: new Error(`timed out after ${Math.round(timeoutMs / 1000)}s waiting for authorization`) }),
-				timeoutMs,
-			);
-			timer.unref?.();
-		});
+	const waitForCode = async (timeoutMs = DEFAULT_TIMEOUT_MS): Promise<Redirect> => {
+		const stop = unrefAfter(timeoutMs, () => settle({ error: new Error(`timed out after ${Math.round(timeoutMs / 1000)}s waiting for authorization`) }));
+		try {
+			const result = await outcome;
+			if ("error" in result) throw result.error;
+			return result;
+		} finally {
+			stop();
+		}
+	};
 
 	return {
 		redirectUrl,
 		waitForCode,
-		close: () => {
-			try {
-				server.close();
-			} catch {
-				// already closing
-			}
+		close: (force = false) => {
+			settle({ error: new Error("Authorization callback closed") });
+			server.close();
+			if (force) server.closeAllConnections();
 		},
 	};
 }

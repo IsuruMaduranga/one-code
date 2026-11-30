@@ -13,6 +13,7 @@ import type { HttpServer } from "../config.ts";
 import { beginInteractiveAuth, type Connection, connect, finishInteractiveAuth } from "../client.ts";
 import { openBrowser } from "./browser.ts";
 import { startCallbackServer } from "./callback.ts";
+import { whenAborted } from "../../../lib/core/abort.ts";
 import { McpOAuthProvider } from "./provider.ts";
 import type { OAuthServer } from "./store.ts";
 
@@ -23,54 +24,73 @@ export interface AuthenticateOptions {
 	/** Progress/URL messages for the caller to surface (browser opened, or manual URL). */
 	onPrompt?: (message: string) => void;
 	timeoutMs?: number;
+	signal?: AbortSignal;
 }
 
 /** A provider for a silent (non-interactive) connect using already-stored tokens. */
-export function silentProvider(server: OAuthServer, home?: string, env?: NodeJS.ProcessEnv): McpOAuthProvider {
-	return new McpOAuthProvider({ server, home, env });
+export function silentProvider(server: OAuthServer, home?: string, env?: NodeJS.ProcessEnv, signal?: AbortSignal): McpOAuthProvider {
+	return new McpOAuthProvider({ server, home, env, signal });
 }
 
 export async function authenticate(options: AuthenticateOptions): Promise<Connection> {
-	const { server, home, env, onPrompt, timeoutMs } = options;
+	const { server, home, env, onPrompt, timeoutMs, signal } = options;
+	signal?.throwIfAborted();
 	const callback = await startCallbackServer();
+	let closeTransport: (() => Promise<void>) | undefined;
+	let closing: Promise<void> | undefined;
+	const ownTransport = (close: () => Promise<void>) => {
+		signal?.throwIfAborted();
+		closeTransport = close;
+	};
+	const detach = whenAborted(signal, () => {
+		callback.close(true);
+		closing = closeTransport?.();
+	});
 	try {
+		signal?.throwIfAborted();
 		const provider = new McpOAuthProvider({
 			server,
+			signal,
 			redirectUrl: callback.redirectUrl,
 			openAuthorization: (url) => {
+				signal?.throwIfAborted();
 				// A refused URL throws here, before any launch; the prompt waits
 				// for the opener to report whether it started.
-				void openBrowser(url.toString()).then((opened) =>
+				void openBrowser(url.toString()).then((opened) => {
+					if (signal?.aborted) return;
 					onPrompt?.(
 						opened
 							? `Opened your browser to authorize "${server.name}". If it didn't open, visit:\n${url}`
 							: `Open this URL to authorize "${server.name}":\n${url}`,
-					),
-				);
+					);
+				});
 			},
 			home,
 			env,
 		});
 
-		const started = await beginInteractiveAuth(server, provider);
+		const started = await beginInteractiveAuth(server, provider, ownTransport, signal);
 		if ("connection" in started) return started.connection; // valid tokens already present
 
 		try {
 			const { code, state } = await callback.waitForCode(timeoutMs);
+			signal?.throwIfAborted();
 			// Login-CSRF guard (RFC 8252 §8.9): the redirect must echo the state this
 			// provider issued, or an attacker-planted code could bind their account.
 			const expected = provider.expectedState();
 			if (expected !== undefined && state !== expected) {
 				throw new Error(`authorization response state mismatch for "${server.name}" — the redirect did not come from this authorization request`);
 			}
-			await finishInteractiveAuth(started.transport, code);
+			await finishInteractiveAuth(started.transport, code, signal);
 		} finally {
-			await started.transport.close().catch(() => {});
+			await (closing ?? started.transport.close().catch(() => {}));
 		}
 
 		// Reconnect fresh: the provider now has stored tokens, so this is silent.
-		return await connect(server, silentProvider(server, home, env));
+		return await connect(server, silentProvider(server, home, env, signal), ownTransport, signal);
 	} finally {
+		detach();
 		callback.close();
+		await closing;
 	}
 }

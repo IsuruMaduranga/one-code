@@ -33,6 +33,8 @@ export interface McpOAuthProviderOptions {
 	redirectUrl?: string;
 	/** Sends the user to the authorization URL (opens a browser). Interactive flows only. */
 	openAuthorization?: (url: URL) => void;
+	/** An abandoned sign-in must not persist late SDK callbacks. */
+	signal?: AbortSignal;
 	home?: string;
 	env?: NodeJS.ProcessEnv;
 }
@@ -41,6 +43,7 @@ export class McpOAuthProvider implements OAuthClientProvider {
 	private readonly server: OAuthServer;
 	private readonly _redirectUrl?: string;
 	private readonly openAuthorization?: (url: URL) => void;
+	private readonly signal?: AbortSignal;
 	private readonly home?: string;
 	private readonly env?: NodeJS.ProcessEnv;
 
@@ -55,6 +58,7 @@ export class McpOAuthProvider implements OAuthClientProvider {
 		this.server = options.server;
 		this._redirectUrl = options.redirectUrl;
 		this.openAuthorization = options.openAuthorization;
+		this.signal = options.signal;
 		this.home = options.home;
 		this.env = options.env;
 	}
@@ -65,6 +69,7 @@ export class McpOAuthProvider implements OAuthClientProvider {
 
 	/** Merge a patch into the cached store and persist it. */
 	private save(patch: Partial<StoredAuth>): void {
+		this.signal?.throwIfAborted();
 		this.cache = { ...this.load(), ...patch };
 		writeAuth(this.server, this.cache, this.home, this.env);
 	}

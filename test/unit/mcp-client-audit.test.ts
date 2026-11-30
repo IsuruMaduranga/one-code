@@ -9,11 +9,13 @@ import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { beginInteractiveAuth, callTool, connect, finishInteractiveAuth, isUnauthorized, readResource, readResourceDir, type Connection } from "../../extensions/tools/mcp/client.ts";
 import { failureOf } from "../../extensions/tools/mcp/failure.ts";
-import { silentProvider } from "../../extensions/tools/mcp/oauth/flow.ts";
+import { authenticate, silentProvider } from "../../extensions/tools/mcp/oauth/flow.ts";
+import { openBrowser } from "../../extensions/tools/mcp/oauth/browser.ts";
 import { McpOAuthProvider } from "../../extensions/tools/mcp/oauth/provider.ts";
 import { mcpResultText } from "../../extensions/tools/mcp/text.ts";
 
 let home: string;
+vi.mock("../../extensions/tools/mcp/oauth/browser.ts", () => ({ openBrowser: vi.fn(async () => true) }));
 const server = { name: "oauth-audit", kind: "http" as const, url: "https://mcp.example.test/mcp", source: "test" };
 
 beforeEach(() => {
@@ -126,6 +128,80 @@ describe("MCP request lifecycle regressions", () => {
 });
 
 describe("MCP OAuth runtime regressions", () => {
+	it("cancels sign-in while an SSE server is still announcing its endpoint", async () => {
+		let streamOpened = false;
+		const endpoint = createServer((_request, response) => {
+			response.writeHead(200, { "content-type": "text/event-stream" });
+			response.write(": waiting\n\n");
+			streamOpened = true;
+		});
+		await new Promise<void>((resolve) => endpoint.listen(0, "127.0.0.1", resolve));
+		const address = endpoint.address();
+		if (!address || typeof address === "string") throw new Error("missing test endpoint");
+		const owner = new AbortController();
+		const pending = authenticate({
+			server: { ...server, url: `http://127.0.0.1:${address.port}/events`, transport: "sse" },
+			home, env: {}, signal: owner.signal,
+		}).catch((error: unknown) => error);
+		try {
+			await Promise.race([
+				vi.waitFor(() => expect(streamOpened).toBe(true)),
+				pending.then((result) => { throw result; }),
+			]);
+			owner.abort();
+			expect(await pending).toBeInstanceOf(Error);
+		} finally {
+			owner.abort();
+			endpoint.closeAllConnections();
+			await new Promise<void>((resolve) => endpoint.close(() => resolve()));
+		}
+	});
+
+	it("closes a cancelled browser callback and accepts the next sign-in", async () => {
+		savedProvider().invalidateCredentials("tokens");
+		const browser = vi.mocked(openBrowser).mockClear();
+		const loopbackFetch = globalThis.fetch;
+		const exchange = vi.fn(() => Response.json({ access_token: "fresh-token", token_type: "bearer" }));
+		vi.stubGlobal("fetch", async (input: URL | string | Request, init?: RequestInit) => {
+			if (String(input) === "https://auth.example.test/token") return exchange();
+			expect(String(input)).toBe(server.url);
+			if (new Headers(init?.headers).get("authorization") !== "Bearer fresh-token") return new Response(null, { status: 401 });
+			if (init?.method !== "POST") return new Response(null, { status: 405 });
+			const { id, method } = JSON.parse(String(init.body));
+			if (id === undefined) return new Response(null, { status: 202 });
+			const result = method === "initialize"
+				? { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "fixture", version: "1" } }
+				: { tools: [{ name: "echo", inputSchema: { type: "object" } }] };
+			return Response.json({ jsonrpc: "2.0", id, result });
+		});
+
+		const options = { server, home, env: {}, timeoutMs: 2_000 };
+		const owner = new AbortController();
+		const first = authenticate({ ...options, signal: owner.signal }).catch((error: unknown) => error);
+		await vi.waitFor(() => expect(browser).toHaveBeenCalledTimes(1));
+		const oldLogin = new URL(browser.mock.calls[0][0]);
+		owner.abort();
+		const oldListenerStillOpen = await loopbackFetch(oldLogin.searchParams.get("redirect_uri")!).then(() => true, () => false);
+		expect(await first).toBeInstanceOf(Error);
+		expect(oldListenerStillOpen).toBe(false);
+		expect(exchange).not.toHaveBeenCalled();
+
+		const replacement = authenticate(options);
+		await vi.waitFor(() => expect(browser).toHaveBeenCalledTimes(2));
+		const login = new URL(browser.mock.calls[1][0]);
+		const callback = new URL(login.searchParams.get("redirect_uri")!);
+		callback.searchParams.set("code", "fixture-code");
+		callback.searchParams.set("state", login.searchParams.get("state")!);
+		expect((await loopbackFetch(callback)).status).toBe(200);
+		const connection = await replacement;
+		try {
+			expect(exchange).toHaveBeenCalledOnce();
+			expect(connection.tools.map((tool) => tool.name)).toEqual(["echo"]);
+		} finally {
+			await connection.client.close();
+		}
+	});
+
 	it("does not wait for a browser redirect when the server rejects a freshly refreshed token", async () => {
 		const provider = savedProvider();
 		vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => {

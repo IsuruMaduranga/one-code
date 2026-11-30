@@ -893,9 +893,9 @@ function mcpExtension(pi: ExtensionAPI) {
 				syncRepaint();
 			};
 
-			const runAuthenticate = async (entry: McpEntry) => {
+			const runAuthenticate = async (entry: McpEntry, signal: AbortSignal) => {
 				const server = servers.find((s) => s.name === entry.name);
-				if (!server || busy.has(entry.name)) return;
+				if (!alive() || !server || busy.has(entry.name)) return;
 				if (server.kind !== "http") {
 					notices = [`"${entry.name}" is not an http server; OAuth is unavailable.`];
 					repaint();
@@ -908,6 +908,7 @@ function mcpExtension(pi: ExtensionAPI) {
 					const connection = await runOAuthFlow({
 						server,
 						home,
+						signal,
 						onPrompt: (message) => {
 							notices = message.split("\n");
 							repaint();
@@ -924,7 +925,7 @@ function mcpExtension(pi: ExtensionAPI) {
 					notices = [`Authentication failed: ${mcpResultText.failure(failureOf(error))}`];
 				} finally {
 					busy.delete(entry.name);
-					syncRepaint();
+					if (alive()) syncRepaint();
 				}
 			};
 
@@ -953,9 +954,18 @@ function mcpExtension(pi: ExtensionAPI) {
 					case "enable":
 						void guarded(runEnable(effect.entry));
 						return;
-					case "authenticate":
-						void guarded(runAuthenticate(effect.entry));
+					case "authenticate": {
+						const controller = new AbortController();
+						const work = guarded(runAuthenticate(effect.entry, controller.signal));
+						const cancel = () => {
+							controller.abort();
+							return work;
+						};
+						pendingCloses.add(cancel);
+						const forget = () => pendingCloses.delete(cancel);
+						void work.then(forget, forget);
 						return;
+					}
 				}
 			};
 
