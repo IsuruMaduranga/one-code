@@ -545,19 +545,14 @@ export async function withReasoningFallback<R extends { stopReason: string; erro
 export function findConfigured(available: Model<Api>[], configured: string): Model<Api> | undefined {
 	const wanted = configured.trim();
 	if (!wanted) return undefined;
-	const qualified = available.find((model) => `${model.provider}/${model.id}` === wanted);
-	if (qualified) return qualified;
-	const byId = available.find((model) => model.id === wanted);
-	if (byId) return byId;
 	const slash = wanted.indexOf("/");
 	if (slash > 0) {
+		// A gateway's bare ID can look exactly like another provider's qualified choice.
+		const exact = available.find((model) => modelSpec(model) === wanted);
+		if (exact) return exact;
 		const provider = wanted.slice(0, slash);
 		const idPrefix = wanted.slice(slash + 1);
-		const inProvider = available.filter((model) => model.provider === provider);
-		const exact = inProvider.find((model) => model.id === idPrefix);
-		if (exact) return exact;
-		const prefixed = inProvider.find((model) => model.id.startsWith(idPrefix));
-		if (prefixed) return prefixed;
+		return available.find((model) => model.provider === provider && model.id.startsWith(idPrefix));
 	}
-	return available.find((model) => model.id.startsWith(wanted));
+	return available.find((model) => model.id === wanted) ?? available.find((model) => model.id.startsWith(wanted));
 }
