@@ -128,7 +128,8 @@ to a rate-limited endpoint. Set `BRAVE_SEARCH_API_KEY` or
 **TypeScript diagnostics fail with a message about `lib/tsserver.js`.**
 TypeScript 7's native compiler doesn't ship that file, and
 `typescript-language-server` needs it. Install a TypeScript 5.x development
-dependency in the project.
+dependency in the project, then ask One Code to check diagnostics for a
+TypeScript file. That request retries the built-in server in the same session.
 
 ## MCP servers
 

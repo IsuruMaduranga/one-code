@@ -189,15 +189,18 @@ function lspExtension(pi: ExtensionAPI) {
 	 * second server whose predecessor shutdown can no longer reach.
 	 */
 	const startOnce = singleFlight<LspClient | undefined>();
-	const clientFor = (target: ResolvedTarget, ctx: ExtensionContext): Promise<LspClient | undefined> => {
+	const clientFor = (target: ResolvedTarget, ctx: ExtensionContext, retryTypeScriptInstall = false): Promise<LspClient | undefined> => {
 		const running = clients.get(target.key);
 		if (running?.isRunning) return Promise.resolve(running);
+		// An explicit check may follow the install advice. Edits keep the cached failure.
+		const kind = startFailures.get(target.key)?.kind;
+		const retry = retryTypeScriptInstall && (kind === "noTypescript" || kind === "noTsserver");
+		if (kind && !retry) return Promise.resolve(undefined);
 		return startOnce(target.key, () => startClient(target, ctx));
 	};
 
 	const startClient = async (target: ResolvedTarget, ctx: ExtensionContext): Promise<LspClient | undefined> => {
 		const { key } = target;
-		if (startFailures.has(key)) return undefined;
 
 		const existing = clients.get(key);
 		if (existing?.isRunning) return existing;
@@ -233,6 +236,7 @@ function lspExtension(pi: ExtensionAPI) {
 				startFailures.set(key, problem);
 				return undefined;
 			}
+			startFailures.delete(key);
 		}
 
 		if (target.plugin) mkdirSync(target.plugin.dataDir, { recursive: true });
@@ -272,9 +276,7 @@ function lspExtension(pi: ExtensionAPI) {
 			: undefined;
 		if (await trustGate.allowed(target.root, confirm, ctx.signal)) return true;
 		if (ctx.signal?.aborted) return false;
-		if (!startFailures.has(target.key)) {
-			startFailures.set(target.key, { kind: "notTrusted", command: target.command });
-		}
+		startFailures.set(target.key, { kind: "notTrusted", command: target.command });
 		return false;
 	};
 
@@ -421,7 +423,7 @@ function lspExtension(pi: ExtensionAPI) {
 			// One keep-alive spans both awaits (same pattern as the tool_result hook).
 			const fetched = target
 				? await withKeepAlive(async () => {
-						const client = await clientFor(target, ctx);
+						const client = await clientFor(target, ctx, target.builtinServerId === "typescript");
 						if (!client) return undefined;
 						// Other open files may have changed on disk since they were
 						// sent, and the answer for this one can depend on them.

@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LspDiagnostic } from "../../extensions/tools/lsp/format.ts";
 import { pathToUri } from "../../extensions/tools/lsp/client.ts";
 import lspExtension from "../../extensions/tools/lsp/index.ts";
+import { TYPESCRIPT_PROJECT_INSTALL } from "../../extensions/tools/lsp/servers.ts";
 import { REMINDER_CHANNEL } from "../../extensions/lib/request/reminders.ts";
 import { createFakeCtx, createFakePi, type FakePi } from "./helpers/fake-pi.ts";
 import { diag } from "./helpers/lsp-diagnostics.ts";
@@ -181,6 +182,28 @@ describe("lsp wiring", () => {
 		vi.mocked(state.instances[0].getDiagnostics).mockRejectedValueOnce(Object.assign(new Error(message), { code }));
 		await expect(tool.execute("check", { path: "example.py" }, undefined, undefined, ctx))
 			.rejects.toMatchObject({ code, message: `${message}\n${hint}` });
+	});
+
+	it.each(["noTypescript", "noTsserver"] as const)("recovers from %s on explicit diagnostics after installing TypeScript", async (kind) => {
+		if (kind === "noTsserver") mkdirSync(join(dir, "node_modules", "typescript"), { recursive: true });
+		const ctx = createFakeCtx({ cwd: dir });
+		const tool = fake.tools.get("lsp_diagnostics")!;
+		const check = (path: string) => tool.execute("check", { path }, undefined, undefined, ctx);
+
+		expect(await check("view.tsx")).toMatchObject({
+			isError: true,
+			content: [{ text: lspResultText.failure({ kind, install: TYPESCRIPT_PROJECT_INSTALL }) }],
+		});
+		installTypeScript();
+		await fake.fireOne("tool_result", editEvent("model.ts"), ctx);
+		expect(state.instances).toHaveLength(0);
+
+		const results = await Promise.all([check("model.ts"), check("view.tsx")]);
+		expect(results).toMatchObject([
+			{ details: { count: 0, languageId: "typescript" } },
+			{ details: { count: 0, languageId: "typescriptreact" } },
+		]);
+		expect(state.instances).toHaveLength(1);
 	});
 
 	it("respawns a crashed server up to MAX_RESPAWNS, then gives up and reports once", async () => {
