@@ -370,6 +370,16 @@ describe("forks: the parent's captured request, then the fork's own tail", () =>
 		expect(toolNames(forkRequestPayload(capture, referencing, baseline).tools)).toEqual(["read", "cron_list"]);
 	});
 
+	it("keeps a fork's tool prefix when a tool argument contains a literal provider reference", () => {
+		const capture = withCovers(anthropicCapture());
+		const lookup = { type: "tool_reference", tool_name: "cron_list" };
+		const messages = [{ role: "assistant", content: [{ type: "tool_use", id: "read-1", name: "read", input: { value: lookup } }] }];
+		const tools = [{ name: "read" }, { name: "cron_list" }];
+		const out = forkRequestPayload(capture, { tools, messages }, new Set(["read", "cron_list"]));
+		expect(out.tools).toBe(capture.payload.tools);
+		expect((out.messages as unknown[]).at(-1)).toEqual(messages[0]);
+	});
+
 	it("drops the fork's own system and developer entries on Completions and Responses, keeping prompt_cache_key", () => {
 		const completions = captureRequest(
 			{ ...anthropic, api: "openai-completions" },

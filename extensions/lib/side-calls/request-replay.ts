@@ -465,7 +465,7 @@ function referencedTools(value: unknown, found = new Set<string>()): Set<string>
 	if (Array.isArray(value)) for (const entry of value) referencedTools(entry, found);
 	else if (isPlainObject(value)) {
 		if (value.type === "tool_reference" && typeof value.tool_name === "string") found.add(value.tool_name);
-		for (const entry of Object.values(value)) referencedTools(entry, found);
+		for (const [key, entry] of Object.entries(value)) if (!DATA_FIELDS.has(key)) referencedTools(entry, found);
 	}
 	return found;
 }
