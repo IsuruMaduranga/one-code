@@ -163,9 +163,9 @@ Haiku. The content is the same either way; only the placement differs.
 - Subagents run in-process. A subagent that stops responding is stopped
   after 30 minutes, and an out-of-memory condition affects the whole
   process.
-- MCP servers that use server-sent events (`type: "sse"`) are untested.
-  Stdio and HTTP transports are verified. The OAuth flow is implemented but
-  has had limited live testing.
+- Local fixtures verify MCP over stdio, HTTP, and server-sent events
+  (`type: "sse"`), including OAuth sign-in, token refresh, and cancellation
+  on HTTP transports. Testing with hosted OAuth services is limited.
 - Plugin marketplaces support git and local sources only; npm and pip
   sources, version pinning, dependency resolution, and enterprise
   blocklists aren't implemented.

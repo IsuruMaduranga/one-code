@@ -202,9 +202,9 @@ plugin), each with its status, tool and resource counts, and any warnings.
 **Enter** on a server shows its details and a numbered action list:
 
 - **Reconnect** restarts the connection.
-- **Disable** stops the server and remembers that in `~/.onecode` (user
-  scope or per repository), so it stays disabled across sessions.
-  **Enable** reverses it.
+- **Disable** stops the server and cancels any sign-in for it, including one
+  you started from an earlier panel. One Code remembers this setting in
+  `~/.onecode` for the user or repository. Choose **Enable** to connect again.
 - **Authenticate** appears for HTTP servers that need OAuth. It opens your
   browser for sign-in; tokens are stored under `~/.onecode/mcp-auth/` with
   owner-only permissions. Tokens belong to the server's URL and headers, not
@@ -213,3 +213,5 @@ plugin), each with its status, tool and resource counts, and any warnings.
   `https` sign-in page (or `http` on your own machine) is opened.
 
 Press the action's number to run it, or **Esc** to go back.
+You can dismiss the panel and finish signing in through your browser.
+Reloading or ending the session cancels a sign-in still in progress.

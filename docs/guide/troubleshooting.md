@@ -140,7 +140,10 @@ you approve them. Open `/mcp`, select the server, and choose Enable.
 approved it. Approvals are tied to the configuration.
 
 **A server needs sign-in.** Open `/mcp`, select the server, and choose
-Authenticate. Tokens are stored under `~/.onecode/mcp-auth/`.
+**Authenticate**. If a connected server's grant expired and the panel offers
+**Reconnect**, choose it first. When the server asks for sign-in, choose
+**Authenticate** to start a new browser sign-in. One Code saves tokens in
+`~/.onecode/mcp-auth/`.
 
 ## Hooks
 
