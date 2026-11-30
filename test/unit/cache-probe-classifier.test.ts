@@ -123,16 +123,27 @@ describe("cache-probe-classifier hand-back review outcomes", () => {
 
 	it("distinguishes an unrelated error, a missing review and a completed review", () => {
 		expect(probe([spawn, child], "--review").out).toContain("FAIL  no hand-back review was recorded");
+		recordAgentResult("done");
 		expect(probe([spawn, child, { ...review, stopReason: "stop" }], "--review").status).toBe(0);
+		rmSync(join(dir, "review-events.jsonl"));
 		recordAgentResult(warning("service overloaded"), warning(refusal));
 		expect(probe([spawn, child, review], "--review").out).toContain("FAIL  hand-back review ended with error");
 	});
 
 	it("uses the final review outcome when the classifier makes a second attempt", () => {
 		const partial = { ...review, stopReason: "length" };
+		recordAgentResult("done");
 		expect(probe([spawn, child, partial, partial], "--review").status).toBe(1);
 		expect(probe([spawn, child, partial, review], "--review").status).toBe(1);
 		expect(probe([spawn, child, review, { ...review, stopReason: "stop" }], "--review").status).toBe(0);
+	});
+
+	it.each(["missing", "unreadable"])("fails a successful review row when the event log is %s", (kind) => {
+		if (kind === "unreadable") mkdirSync(join(dir, "review-events.jsonl"));
+		const { status, out } = probe([spawn, child, { ...review, stopReason: "stop" }], "--review");
+		expect.soft(status).toBe(1);
+		expect(out).toMatch(/FAIL  .*review-events\.jsonl/);
+		expect(out).not.toContain("REFUSED");
 	});
 
 	it("requires the completed Agent result when the review event file exists", () => {

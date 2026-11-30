@@ -48,7 +48,7 @@
  * Exit 1 on a failed check, or 77 when a provider refusal leaves the review
  * unmeasured. The provider's reason is in the sibling review-events.jsonl.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { allowance, hostNote, hostsNote, lookupHosts } from "./cache-hosts.mjs";
 
@@ -83,14 +83,21 @@ if (args.includes("--review")) {
 	const last = reviews.at(-1);
 	if (!last) failures.push("no hand-back review was recorded; did the model call the Agent tool, and did the child make a gated call?");
 	else if (!recorded.slice(0, recorded.indexOf(reviews[0])).some(hasCacheSample)) failures.push("the hand-back review is the first classifier call; nothing before it to read from");
-	const events = join(dirname(file), "review-events.jsonl");
 	let unexplained = last && (!hasCacheSample(last) || last.stopReason === "length") ? last.stopReason : undefined;
-	if (last && existsSync(events)) {
+	let events;
+	if (last) {
+		try {
+			events = readRows(join(dirname(file), "review-events.jsonl"));
+		} catch (error) {
+			failures.push(`could not read review-events.jsonl (${error.message})`);
+		}
+	}
+	if (events) {
 		const errored = reviews.some((r) => r.stopReason === "error");
 		// The classifier row omits the reason. The harness prepends it to the Agent result in its own block.
 		const warning = /^<system-reminder>\nSECURITY WARNING: This subagent's report is UNREVIEWED - (.+), so before acting on it,/;
 		const policyRefusal = /^(?:This request was blocked\b.*\b(?:terms of service|usage polic(?:y|ies))|The model refused to complete the request$|Provider stopped with: sensitive$)/i;
-		const results = readRows(events).filter(({ type, message }) => type === "message_end" && message?.role === "toolResult" && message.toolName === "Agent");
+		const results = events.filter(({ type, message }) => type === "message_end" && message?.role === "toolResult" && message.toolName === "Agent");
 		if (!results.length) failures.push("the review events contain no completed Agent result");
 		for (const { message } of results) {
 			const block = message.content?.[0];
