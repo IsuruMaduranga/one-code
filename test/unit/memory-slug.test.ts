@@ -1,23 +1,14 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { resetConfigModeForTest } from "../claude-code/mode.ts";
+import { describe, expect, it } from "vitest";
 import { memoryDir, projectSlug } from "../../extensions/lib/context/memory.ts";
+import { brand } from "../../extensions/lib/profile/brand.mjs";
 import { productProjectSettingsPathFor } from "../../extensions/lib/profile/product-settings.ts";
+import { tempHome } from "./helpers/temp-home.ts";
 
 // Golden suffixes come from Claude Code 2.1.296's DO/Le/Use expressions:
 // 200 sanitized characters, then "-" and abs(signed UTF-16 hash).toString(36).
 describe("projectSlug long-path compatibility", () => {
-	let scratch: string | undefined;
-
-	beforeEach(() => resetConfigModeForTest("claude-compatible"));
-	afterEach(() => {
-		if (scratch) rmSync(scratch, { recursive: true, force: true });
-		scratch = undefined;
-		resetConfigModeForTest();
-	});
-
 	it("leaves exactly 200 sanitized characters unhashed", () => {
 		expect(projectSlug(`/tmp/${"a".repeat(195)}`)).toBe(`-tmp-${"a".repeat(195)}`);
 	});
@@ -49,48 +40,45 @@ describe("projectSlug long-path compatibility", () => {
 	});
 
 	it.each([201, 255])("retains existing legacy settings for a %i-character project root", (length) => {
-		const root = mkdtempSync(join(os.tmpdir(), "memory-slug-"));
-		scratch = root;
+		const { home } = tempHome("memory-slug-");
 		const project = `/tmp/${"a".repeat(length - 5)}`;
 		const uncapped = project.replace(/[^A-Za-z0-9-]/g, "-");
-		const legacy = join(root, ".onecode", "projects", uncapped, "settings.json");
+		const legacy = join(home, brand.stateDir, "projects", uncapped, "settings.json");
 		mkdirSync(join(legacy, ".."), { recursive: true });
 		const saved = JSON.stringify({ permissions: { deny: ["Bash(rm:*)"] }, hasTrustDialogAccepted: true });
 		writeFileSync(legacy, saved);
 
-		expect(productProjectSettingsPathFor(project, root, {})).toBe(legacy);
+		expect(productProjectSettingsPathFor(project, home, {})).toBe(legacy);
 		expect(readFileSync(legacy, "utf8")).toBe(saved);
-		expect(existsSync(join(root, ".onecode", "projects", projectSlug(project), "settings.json"))).toBe(false);
+		expect(existsSync(join(home, brand.stateDir, "projects", projectSlug(project), "settings.json"))).toBe(false);
 	});
 
 	it("uses hashed settings for new roots but prefers legacy state when both files exist", () => {
-		const root = mkdtempSync(join(os.tmpdir(), "memory-slug-"));
-		scratch = root;
+		const { home } = tempHome("memory-slug-");
 		const project = `/tmp/${"a".repeat(196)}`;
-		const hashed = join(root, ".onecode", "projects", projectSlug(project), "settings.json");
-		expect(productProjectSettingsPathFor(project, root, {})).toBe(hashed);
+		const hashed = join(home, brand.stateDir, "projects", projectSlug(project), "settings.json");
+		expect(productProjectSettingsPathFor(project, home, {})).toBe(hashed);
 		mkdirSync(join(hashed, ".."), { recursive: true });
 		writeFileSync(hashed, "{}");
-		const legacy = join(root, ".onecode", "projects", project.replace(/[^A-Za-z0-9-]/g, "-"), "settings.json");
+		const legacy = join(home, brand.stateDir, "projects", project.replace(/[^A-Za-z0-9-]/g, "-"), "settings.json");
 		mkdirSync(join(legacy, ".."), { recursive: true });
 		writeFileSync(legacy, '{"permissions":{"deny":["Write"]}}');
-		expect(productProjectSettingsPathFor(project, root, {})).toBe(legacy);
+		expect(productProjectSettingsPathFor(project, home, {})).toBe(legacy);
 		expect(readFileSync(hashed, "utf8")).toBe("{}");
 	});
 
 	it("creates a memory directory for a real project path longer than a filesystem component", () => {
-		const root = mkdtempSync(join(os.tmpdir(), "memory-slug-"));
-		scratch = root;
-		const project = join(root, "a".repeat(100), "b".repeat(100), "c".repeat(100));
+		const { home, cwd } = tempHome("memory-slug-");
+		const project = join(cwd, "a".repeat(100), "b".repeat(100), "c".repeat(100));
 		mkdirSync(project, { recursive: true });
 		expect(project.length).toBeGreaterThan(255);
 
 		// The former uncapped slug turns the whole absolute project path into
 		// one component. Confirm the real filesystem failure before testing the fix.
 		const uncapped = project.replace(/[^A-Za-z0-9-]/g, "-");
-		expect(() => mkdirSync(join(root, "uncapped", uncapped, "memory"), { recursive: true })).toThrow();
+		expect(() => mkdirSync(join(cwd, "uncapped", uncapped, "memory"), { recursive: true })).toThrow();
 
-		const dir = memoryDir(join(root, "home"), project);
+		const dir = memoryDir(home, project);
 		mkdirSync(dir, { recursive: true });
 		expect(statSync(dir).isDirectory()).toBe(true);
 		expect(basename(join(dir, ".."))).toMatch(/^[A-Za-z0-9-]{200}-[a-z0-9]+$/);
