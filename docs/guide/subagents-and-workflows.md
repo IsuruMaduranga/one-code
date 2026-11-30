@@ -227,10 +227,14 @@ armed.
 - The run goes to the background and the model gets a run id. Progress
   shows in a strip below the editor (**↓** to focus it, **Enter** to open,
   **x** to stop) and in `/workflows`.
-- Every completed agent call is journaled. Re-running a workflow with
-  `resumeFromRunId` replays the calls whose inputs didn't change at no
-  cost and runs only what differs. A background run doesn't survive the
-  end of a session, but its journal does.
+- One Code saves the results of completed `agent()` calls from the top-level
+  workflow. Calls inside a nested workflow run again on resume.
+  With `resumeFromRunId`, One Code checks each top-level call against the
+  journal entry at the same position. It reuses matching results until an
+  entry is missing or the call's inputs differ. From that point on, it
+  makes fresh calls. Parallel stages can issue calls in a different order even
+  with the same script and arguments. A background run stops when the
+  session ends, but its journal survives.
 - A script can carry an output-token target. Once the target is reached,
   new and queued agent calls stop; agents already running finish and can
   land above it.

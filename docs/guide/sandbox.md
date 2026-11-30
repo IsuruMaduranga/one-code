@@ -17,7 +17,7 @@ setting.
 |---|---|---|
 | macOS | Seatbelt, which ships with macOS. | Nothing. |
 | Linux and WSL2 | bubblewrap, with socat for the network proxy. | `bubblewrap` and `socat`, from your package manager. `/doctor` reports either one that is missing. |
-| Native Windows | No sandbox. Commands run without one. | Not applicable. |
+| Native Windows | One Code refuses shell commands if both `sandbox.enabled` and `sandbox.failIfUnavailable` are `true`. Otherwise, it runs them without a sandbox. | Not applicable. |
 
 On Ubuntu 24.04 and later, the kernel restricts unprivileged user
 namespaces by default, and bubblewrap can't start a sandbox until you lift

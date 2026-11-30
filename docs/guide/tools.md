@@ -17,10 +17,11 @@ Tools come in two kinds:
 - **Eager tools** are in every request. These are the tools the model uses
   constantly: `read`, `write`, `edit`, `bash`, `Agent`, `skill`,
   `ask_user_question`, `workflow`, and `tool_search`.
-- **Deferred tools** are listed by name only. When the model needs one, it
-  calls `tool_search` to load the full definition, and the tool stays
-  available for the rest of the session. This keeps the prompt small and
-  works the same way on every model tier and provider.
+- **Deferred tools** appear in the list by name, sometimes with a short hint.
+  The model calls `tool_search` to load the full definition when it needs one.
+  If compaction removes the earlier load and calls from the conversation,
+  the model might need to load the tool again. Loading tools on demand
+  keeps the prompt small across model tiers and providers.
 
 Run `/tools-deferred` to see which deferred tools are loaded and which are
 still waiting. The list is fixed once the first request has gone out, so a
