@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { requestGatePrompt } from "../../extensions/lib/consent/gate-prompt.ts";
 import { MODE_CHANNEL, PLAN_FILE_CHANNEL } from "../../extensions/lib/rules/plan-mode-channels.ts";
 import { LiveReminders, REMINDER_CHANNEL, type ReminderPayload } from "../../extensions/lib/request/reminders.ts";
 import permissionsExtension from "../../extensions/safety/permissions/index.ts";
@@ -95,6 +96,33 @@ describe("permission mode cycle with plan-mode mounted", () => {
 		expect(traffic.find((entry) => entry.text === planModeResultText().exited(entered.details.planFilePath))).toMatchObject({ toolCallId: "approve-plan" });
 		expect(boundTo("read-before")).toEqual([]);
 		expect(boundTo("approve-plan")).toHaveLength(2);
+	});
+
+	it("waits for an open permission question before showing the plan approval", async () => {
+		fake.flags.delete("dangerously-skip-permissions");
+		const select = vi.fn(async (_title: string, choices: string[]) => choices[0]);
+		const ctx = createFakeCtx({
+			cwd: stateDir, hasUI: true, mode: "rpc", ui: { select },
+			modelRegistry: { getAvailable: () => [] },
+			sessionManager: { getSessionDir: () => stateDir, getBranch: () => fake.branch },
+		});
+		await fake.fire("session_start", {}, ctx);
+		fake.events.emit(MODE_CHANNEL, { mode: "plan" });
+		mkdirSync(join(stateDir, "plans"), { recursive: true });
+		writeFileSync(planFile!, "# Plan");
+
+		let closeQuestion!: () => void;
+		const question = requestGatePrompt(fake.events, { hasUI: true }, undefined, undefined,
+			() => new Promise<void>((resolve) => { closeQuestion = resolve; }));
+		await Promise.resolve();
+		const approval = fake.tools.get("exit_plan_mode")!.execute("exit", {}, undefined, undefined, ctx);
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		const openedWhileWaiting = select.mock.calls.length;
+		closeQuestion();
+		await question;
+		expect(await approval).toMatchObject({ details: { approved: true } });
+		expect(openedWhileWaiting).toBe(0);
+		expect(select).toHaveBeenCalledOnce();
 	});
 
 	it.each([["plan", "bypassPermissions"], ["auto", "default"]])("cycling out of %s announces %s as a one-shot", async (from, to) => {
