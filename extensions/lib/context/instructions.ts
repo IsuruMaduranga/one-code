@@ -191,10 +191,14 @@ function expandImportsInner(
 	for (const line of content.split("\n")) {
 		const fence = line.match(/^\s*(`{3,}|~{3,})/);
 		if (fence) {
-			if (!openFence) openFence = fence[1];
-			else if (fence[1].startsWith(openFence) && /^[ \t]*\r?$/.test(line.slice(fence[0].length))) openFence = "";
-			out.push(line);
-			continue;
+			const marker = fence[1];
+			const rest = line.slice(fence[0].length);
+			if (openFence) {
+				if (marker.startsWith(openFence) && /^[ \t]*\r?$/.test(rest)) openFence = "";
+			} else if (marker.startsWith("~") || !rest.includes("`")) {
+				// A backtick fence cannot have a backtick in its info string.
+				openFence = marker;
+			}
 		}
 		out.push(openFence ? line : expandImportLine(line, baseDir, home, read, stack, depth, onResolve));
 	}

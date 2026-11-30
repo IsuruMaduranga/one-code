@@ -83,6 +83,15 @@ describe("the base's instruction files without a provider", () => {
 		expect(file.imported).toEqual([rule]);
 	});
 
+	it("expands imports after inline code spans that start with three backticks", () => {
+		const rule = write(join(cwd, "rule.md"), "Use integer cents.");
+		const spans = "``` use `git status` here ```\n``` use `git diff` here ```";
+		write(join(cwd, "AGENTS.md"), `${spans}\n\n@rule.md`);
+		const [file] = openInstructions(home, undefined).sections({ cwd, homeProductDir: state, includeExternal: false }).contextFiles;
+		expect(file.content).toBe(`${spans}\n\nUse integer cents.`);
+		expect(file.imported).toEqual([rule]);
+	});
+
 	it("attaches the AGENTS.md and product file between cwd and a read file, never cwd's own", () => {
 		write(join(cwd, "AGENTS.md"), "top\n");
 		const sub = write(join(cwd, "src", "AGENTS.md"), "sub\n");
