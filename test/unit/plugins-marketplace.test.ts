@@ -11,6 +11,7 @@ import { sanitizePathSegment } from "../../extensions/lib/plugins/plugin-root.ts
 import { versionedCachePath, withinBase } from "../../extensions/tools/plugins/install/paths.ts";
 import { ensureOfficialRegistered, isStale, OFFICIAL_MARKETPLACE_NAME } from "../../extensions/tools/plugins/marketplace/official.ts";
 import { parseMarketplaceInput } from "../../extensions/tools/plugins/marketplace/parse.ts";
+import { MarketplaceOperations } from "../../extensions/tools/plugins/marketplace/operations.ts";
 import {
 	availableMarketplaceName,
 	readKnownMarketplaces,
@@ -29,6 +30,26 @@ afterEach(() => {
 	rmSync(root, { recursive: true, force: true });
 	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
+});
+
+it("allows removal after the last operation for that marketplace settles", async () => {
+	const operations = new MarketplaceOperations();
+	let finish!: () => void;
+	const refresh = operations.track("refresh alpha", new Promise<void>((resolve) => { finish = resolve; }), "alpha");
+	const failed = operations.track("refresh alpha", Promise.reject(new Error("offline")), "alpha");
+	const counts = operations.track("install counts", Promise.resolve(5));
+	expect(operations.labels).toEqual(["refresh alpha", "install counts"]);
+	expect(operations.canRemove("alpha")).toBe(false);
+	expect(operations.canRemove("bravo")).toBe(true);
+	await expect(failed).rejects.toThrow("offline");
+	await expect(counts).resolves.toBe(5);
+	expect(operations.labels).toEqual(["refresh alpha"]);
+	expect(operations.canRemove("alpha")).toBe(false);
+	expect(operations.active).toBe(true);
+	finish();
+	await refresh;
+	expect(operations.canRemove("alpha")).toBe(true);
+	expect(operations.active).toBe(false);
 });
 
 describe("parseMarketplaceInput", () => {
