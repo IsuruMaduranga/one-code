@@ -72,6 +72,11 @@ describe("a declared product setting", () => {
 		expect(() => productSetting("quiet", cwd, home)).toThrow(/declared: none/);
 	});
 
+	it("refuses a non-boolean project scope before a project value can override the user setting", () => {
+		const setting = { type: "string", description: "The notice text" } as const;
+		expect(() => useProfile({ settings: { notice: { ...setting, project: "false" as never } } })).toThrow("settings.notice.project must be true or false when set: omit it for a user-only setting");
+	});
+
 	it("reads only a key the file holds itself, never one from Object.prototype", () => {
 		const proto = Object.fromEntries<ProductSetting>([
 			["constructor", { type: "boolean", description: "d" }],
