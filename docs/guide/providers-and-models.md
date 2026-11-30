@@ -158,11 +158,13 @@ on):
 newer-model notices; the others can't be turned off. `/doctor report`
 lists them all under the model they apply to.
 
-Claude Code's model aliases work everywhere: `sonnet`, `haiku`, `opus` and
-`fable` resolve to a model of that name when your provider has one, and
-otherwise to the matching class within your provider (`haiku` the cheapest
-non-tiny model, `sonnet` the cheapest workhorse-tier model, `opus` and
-`fable` your main model). They never switch providers.
+For subagents, you can use the aliases `sonnet`, `haiku`, `opus`, and
+`fable`. Each selects a matching model on your session's provider and route
+when one is available. Otherwise `haiku` selects the cheapest eligible
+non-tiny model, `sonnet` the cheapest workhorse or frontier model, and
+`opus` and `fable` your main model. For the classifier, select a model
+with `/auto-mode model` or give its full ID, such as
+`/auto-mode model anthropic/claude-sonnet-5-5`.
 
 An automatic pick is always a model the public catalogs know and consider
 current. It skips a model that a newer one from the same vendor replaces at
