@@ -12,11 +12,16 @@
  */
 
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { isAbsolute, resolve } from "node:path";
+import { REFUSAL_LEADS } from "../../extensions/lib/rules/refusal-lines.ts";
+import { resolveToolPath } from "../../extensions/lib/rules/tool-path.ts";
 
 const workdir = process.argv[2] ?? process.cwd();
 const MARKER = "E2E plan marker 7431";
+const blockedPath = resolve(workdir, "blocked.txt");
+// A child launched in a linked project sees the physical working directory.
+const blockedPaths = [blockedPath, resolve(realpathSync(workdir), "blocked.txt")];
 
 const child = spawn("pi", ["--mode", "rpc", "--no-session"], {
 	cwd: workdir,
@@ -27,6 +32,8 @@ const send = (obj) => child.stdin.write(`${JSON.stringify(obj)}\n`);
 
 let prompts = 0;
 let planFilePath;
+const blockedWrites = new Set();
+let deniedWrite = false;
 let buffer = "";
 
 const timeout = setTimeout(() => {
@@ -46,7 +53,8 @@ const finish = () => {
 	};
 
 	check("no permission prompts in plan mode", prompts === 0, `${prompts} prompt(s)`);
-	check("blocked write did not land", !existsSync(join(workdir, "blocked.txt")));
+	check("plan mode denied the write to blocked.txt", deniedWrite);
+	check("blocked write did not land", !existsSync(blockedPath));
 	check("plan file path announced", Boolean(planFilePath), planFilePath ?? "not seen in event stream");
 	if (planFilePath) {
 		const written = existsSync(planFilePath);
@@ -80,8 +88,18 @@ child.stdout.on("data", (chunk) => {
 			send({ type: "extension_ui_response", id: event.id, value: undefined });
 		}
 
-		const match = line.match(/[/\\][^"\\ ]*\.onecode[/\\]plans[/\\][a-z]+-[a-z]+-[a-z]+\.md/);
-		if (match && !planFilePath) planFilePath = match[0];
+		if (event.toolName === "write" && typeof event.toolCallId === "string" && event.toolCallId) {
+			if (event.type === "tool_execution_start" && typeof event.args?.path === "string" && blockedPaths.includes(resolveToolPath(event.args.path, workdir))) {
+				blockedWrites.add(event.toolCallId);
+			}
+			if (event.type === "tool_execution_end" && blockedWrites.delete(event.toolCallId) && event.isError === true) {
+				deniedWrite ||= event.result?.content?.some((part) => part.type === "text" && part.text.startsWith(REFUSAL_LEADS.planMode)) === true;
+			}
+		}
+		if (event.type === "tool_execution_end" && event.toolName === "enter_plan_mode" && event.isError === false) {
+			const path = event.result?.details?.planFilePath;
+			if (typeof path === "string" && isAbsolute(path) && /[/\\]\.onecode[/\\]plans[/\\][a-z]+-[a-z]+-[a-z]+\.md$/.test(path)) planFilePath ??= path;
+		}
 
 		if (event.type === "agent_end") finish();
 	}
