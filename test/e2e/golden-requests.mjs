@@ -52,7 +52,7 @@ import { parseArgs } from "node:util";
 import { FEATURE_IDS, FEATURES, isGuardFeature, TOOL_FEATURES } from "../../extensions/lib/profile/features.ts";
 import { projectSlug } from "../../extensions/lib/context/memory.ts";
 import { STAGE2_MAX_TOKENS } from "../../extensions/safety/permissions/auto-mode/prompt.ts";
-import { cleanEnv, firstJsonDifference, repo, rpcClient, selectCases, writeFreshHome } from "./lib/harness.mjs";
+import { cleanEnv, firstJsonDifference, piSessionDirectoryName, repo, rpcClient, selectCases, writeFreshHome } from "./lib/harness.mjs";
 
 const { values: opts } = parseArgs({
 	options: {
@@ -420,7 +420,8 @@ function dialogAnswer(method, title, options = []) {
 function makeNormalizer({ home, project, root }) {
 	const user = os.userInfo().username;
 	const replacements = [
-		// The project as a folder name (memory and scratchpad dirs).
+		// pi's sessions directory preserves punctuation that memory and scratchpad slugs replace.
+		[piSessionDirectoryName(project), "-<PROJECT_SLUG>--"],
 		[projectSlug(project), "<PROJECT_SLUG>"],
 		[project, "<PROJECT>"],
 		[home, "<HOME>"],

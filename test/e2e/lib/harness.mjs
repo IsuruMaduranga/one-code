@@ -15,6 +15,11 @@ import { withReplacedBuiltinsOff } from "../../../extensions/lib/app/replaced-bu
 /** This repository's root. */
 export const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 
+/** pi encodes a project's path under sessions/ by replacing separators and colons. */
+export function piSessionDirectoryName(project) {
+	return `--${project.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
+}
+
 /** Select a gate's named cases in declaration order. A typo must not skip a requested check. */
 export function selectCases(cases, only, nameOf) {
 	if (only === undefined) return cases;

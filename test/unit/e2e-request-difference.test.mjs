@@ -1,5 +1,10 @@
 import { expect, it } from "vitest";
-import { firstJsonDifference } from "../e2e/lib/harness.mjs";
+import { firstJsonDifference, piSessionDirectoryName } from "../e2e/lib/harness.mjs";
+
+it("recognizes pi's encoded session folder under a temporary path with punctuation", () => {
+	expect(piSessionDirectoryName("/tmp/probe.1/my project")).toBe("--tmp-probe.1-my project--");
+	expect(piSessionDirectoryName("C:\\Temp\\probe.1\\my project")).toBe("--C--Temp-probe.1-my project--");
+});
 
 it("distinguishes reordered fields in otherwise identical captured requests", () => {
 	const body = { messages: [], tools: [] };
