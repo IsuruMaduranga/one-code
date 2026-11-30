@@ -52,7 +52,7 @@ import { parseArgs } from "node:util";
 import { FEATURE_IDS, FEATURES, isGuardFeature, TOOL_FEATURES } from "../../extensions/lib/profile/features.ts";
 import { projectSlug } from "../../extensions/lib/context/memory.ts";
 import { STAGE2_MAX_TOKENS } from "../../extensions/safety/permissions/auto-mode/prompt.ts";
-import { cleanEnv, repo, rpcClient, writeFreshHome } from "./lib/harness.mjs";
+import { cleanEnv, repo, rpcClient, selectCases, writeFreshHome } from "./lib/harness.mjs";
 
 const { values: opts } = parseArgs({
 	options: {
@@ -679,8 +679,8 @@ async function sweep() {
 }
 if (opts.sweep) await sweep();
 
+const selected = selectCases(CONFIGS, opts.only, (c) => c.name);
 mkdirSync(goldenDir, { recursive: true });
-const selected = CONFIGS.filter((c) => !opts.only || opts.only.split(",").includes(c.name));
 const outcomes = await pool(selected, runConfig);
 let failed = false;
 outcomes.forEach((outcome, index) => {

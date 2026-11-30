@@ -15,6 +15,20 @@ import { withReplacedBuiltinsOff } from "../../../extensions/lib/app/replaced-bu
 /** This repository's root. */
 export const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 
+/** Select a gate's named cases in declaration order. A typo must not skip a requested check. */
+export function selectCases(cases, only, nameOf) {
+	if (only === undefined) return cases;
+	const requested = new Set(only.split(","));
+	const available = cases.map(nameOf);
+	for (const name of requested) {
+		if (!available.includes(name)) {
+			console.error(`Unknown --only name ${JSON.stringify(name)}. Choose from ${available.join(", ")}.`);
+			process.exit(2);
+		}
+	}
+	return cases.filter((entry) => requested.has(nameOf(entry)));
+}
+
 const STEERING_PREFIXES = ["PI_", "CC_", "ONECODE_", "ONE_CODE_", "CLAUDE_", "ANTHROPIC_", "OPENAI_", "OPENROUTER_", "OPEN_ROUTER_", "BRAVE_", "TAVILY_", "EXA_"];
 
 /** The parent's environment without anything that steers pi or One Code, nor any variable starting with one of `extraPrefixes`. */

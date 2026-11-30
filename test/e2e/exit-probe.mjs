@@ -49,7 +49,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { alive } from "../unit/helpers/process-alive.ts";
 import { cellOutcome, endingsFor, expectation, keptOutcome, parsePs, SPAWNERS, spawnerOf } from "./exit-probe-policy.mjs";
-import { killHard, repo, rpcClient, writeFreshHome } from "./lib/harness.mjs";
+import { killHard, repo, rpcClient, selectCases, writeFreshHome } from "./lib/harness.mjs";
 
 const { values: opts } = parseArgs({
 	options: {
@@ -575,7 +575,7 @@ function report(ending, result) {
 	if (result.root) console.log(`      kept ${result.root}`);
 }
 
-const selected = endingsFor({ sandbox: opts.sandbox, platform: process.platform }).filter((e) => !opts.only || opts.only.split(",").includes(e.id));
+const selected = selectCases(endingsFor({ sandbox: opts.sandbox, platform: process.platform }), opts.only, (e) => e.id);
 const results = new Array(selected.length);
 let printed = 0;
 /** Record run `index` and print every finished run up to the first one still going, in table order. */
