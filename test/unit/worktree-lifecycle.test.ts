@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -211,6 +211,23 @@ describe("worktree lifecycle safety", () => {
 		const result = await enter({ path: join(projectConfigDir(alias), "worktrees", "feature") });
 		expect(result.isError).toBeUndefined();
 		expect(location?.path).toBe(path);
+	});
+
+	it.each(["create", "attach"])("records the physical starting directory on worktree %s", async (operation) => {
+		const nested = join(repo, "nested");
+		mkdirSync(nested);
+		const alias = join(root, "project-link");
+		symlinkSync(nested, alias, process.platform === "win32" ? "junction" : "dir");
+		const other = join(root, "other-worktree");
+		if (operation === "attach") git(repo, "worktree", "add", "-qb", "other", other);
+		const entered = await enter(operation === "attach" ? { path: other } : { name: "feature" }, createFakeCtx({ cwd: alias }));
+		expect(entered.isError).toBeUndefined();
+		expect(entered.content[0].text).toContain(alias);
+		const expected = location!.path;
+		renameSync(alias, join(root, "renamed-link"));
+		const branch = [{ type: "message", message: { role: "toolResult", toolName: "enter_worktree", details: entered.details } }];
+		await fake.fire("session_start", { reason: "resume" }, createFakeCtx({ cwd: nested, sessionManager: { getBranch: () => branch } }));
+		expect(location?.path).toBe(expected);
 	});
 
 	it.each([

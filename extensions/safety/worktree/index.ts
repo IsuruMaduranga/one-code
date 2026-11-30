@@ -54,6 +54,8 @@ interface WorktreeState {
 	baseCommit?: string;
 	createdByUs: boolean;
 	originalCwd: string;
+	/** The physical directory at entry. Older records have only the displayed originalCwd. */
+	physicalCwd?: string;
 	/** Root of the main checkout, even when the session started in a linked worktree. */
 	sharedRoot: string;
 }
@@ -125,7 +127,9 @@ function canonicalPath(path: string): string {
 
 /** A fork into another directory does not inherit the original directory's worktree. */
 function worktreeEnteredFrom(state: WorktreeState | null | undefined, cwd: string): WorktreeState | undefined {
-	return typeof state?.originalCwd === "string" && canonicalPath(state.originalCwd) === canonicalPath(cwd) ? state : undefined;
+	if (typeof state?.originalCwd !== "string") return undefined;
+	const origin = state.physicalCwd ?? tryRealpath(state.originalCwd) ?? state.originalCwd;
+	return typeof origin === "string" && comparablePath(origin) === canonicalPath(cwd) ? state : undefined;
 }
 
 function worktreeExtension(pi: ExtensionAPI) {
@@ -252,17 +256,20 @@ function worktreeExtension(pi: ExtensionAPI) {
 				return fail({ kind: "emptyPath" });
 			}
 
+			const physicalCwd = tryRealpath(ctx.cwd);
+			if (!physicalCwd) return fail({ kind: "notARepository" });
+			const origin = { originalCwd: ctx.cwd, physicalCwd };
 			let repoRoot: string;
 			try {
 				// git prints `C:/…` on Windows; resolve gives the native form every path built from it shares.
-				repoRoot = resolve(await git(["rev-parse", "--show-toplevel"], ctx.cwd));
+				repoRoot = resolve(await git(["rev-parse", "--show-toplevel"], physicalCwd));
 			} catch {
 				return fail({ kind: "notARepository" });
 			}
 
 			const sharedRoot = findProjectRoot(repoRoot) ?? repoRoot;
 			if (params.path) {
-				const known = await listWorktreePaths(ctx.cwd);
+				const known = await listWorktreePaths(physicalCwd);
 				// git lists `C:/…` on Windows, while the model passes the `C:\…` we showed it.
 				const requested = absoluteFrom(ctx.cwd, params.path);
 				const wanted = canonicalPath(requested);
@@ -280,7 +287,7 @@ function worktreeExtension(pi: ExtensionAPI) {
 				} catch (error) {
 					branchError = (error as Error).message.split("\n")[0];
 				}
-				const next: WorktreeState = { path: target, branch, createdByUs: false, originalCwd: ctx.cwd, sharedRoot };
+				const next: WorktreeState = { path: target, branch, createdByUs: false, ...origin, sharedRoot };
 				applyState(next, toolCallId);
 				return {
 					content: [{ type: "text", text: worktreeResultText.enter.switched({ session: next, branchError }) }],
@@ -317,13 +324,13 @@ function worktreeExtension(pi: ExtensionAPI) {
 			const branch = name.replace(/\//g, "-");
 			let baseCommit: string;
 			try {
-				baseCommit = await git(["rev-parse", "HEAD"], ctx.cwd);
+				baseCommit = await git(["rev-parse", "HEAD"], physicalCwd);
 				await git(["worktree", "add", "-b", branch, path, "HEAD"], repoRoot);
 			} catch (error) {
 				return fail({ kind: "createFailed", osMessage: (error as Error).message });
 			}
 
-			const next: WorktreeState = { path, branch, baseCommit, createdByUs: true, originalCwd: ctx.cwd, sharedRoot };
+			const next: WorktreeState = { path, branch, baseCommit, createdByUs: true, ...origin, sharedRoot };
 			applyState(next, toolCallId);
 			return {
 				content: [{ type: "text", text: worktreeResultText.enter.created({ session: next, baseCommit }) }],
@@ -389,8 +396,9 @@ function worktreeExtension(pi: ExtensionAPI) {
 				}
 			}
 
+			const gitCwd = current.physicalCwd ?? current.originalCwd;
 			try {
-				await git(["worktree", "remove", ...(params.discard_changes ? ["--force"] : []), current.path], current.originalCwd);
+				await git(["worktree", "remove", ...(params.discard_changes ? ["--force"] : []), current.path], gitCwd);
 			} catch (error) {
 				return {
 					content: [{ type: "text", text: worktreeResultText.exit.removeFailed((error as Error).message) }],
@@ -403,7 +411,7 @@ function worktreeExtension(pi: ExtensionAPI) {
 				try {
 					// The commit check above (or discard consent) already cleared the branch;
 					// -d would also refuse a tip the original checkout's current HEAD lacks.
-					await git(["branch", "-D", current.branch], current.originalCwd);
+					await git(["branch", "-D", current.branch], gitCwd);
 				} catch (error) {
 					return {
 						content: [{ type: "text", text: worktreeResultText.exit.branchDeleteFailed({ session: current, branch: current.branch, osMessage: (error as Error).message }) }],
