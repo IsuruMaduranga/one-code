@@ -18,7 +18,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import hooksExtension from "../../extensions/safety/hooks/index.ts";
 import type { CcHookEvent } from "../../extensions/lib/rules/hook-protocol.ts";
 import { PRECOMPACT_INSTRUCTIONS_CHANNEL, type PreCompactInstructions } from "../../extensions/lib/request/precompact-instructions.ts";
@@ -835,5 +835,25 @@ describe("hooks wiring: SessionEnd (LIFECYCLE-REVIEW-2026-09-06 M4)", () => {
 		const payloads = await waitForLines(seen, 1);
 		expect(payloads).toHaveLength(1);
 		expect(payloads[0].cwd).toBe(projectDir);
+	});
+
+	it("runs only unconditional and matching SessionEnd hooks on clear", async () => {
+		vi.stubEnv("HOME", root);
+		vi.stubEnv("PI_CODING_AGENT_DIR", join(root, "agent"));
+		const executor = await import("../../extensions/safety/hooks/executor.ts");
+		const run = vi.spyOn(executor, "runHookCommand").mockResolvedValue({
+			exitCode: 0, stdout: "", stderr: "", timedOut: false, durationMs: 0,
+		});
+		onTestFinished(() => run.mockRestore());
+		const entries = [undefined, "clear", "other", "prompt_input_exit"].map((matcher) => ({
+			matcher,
+			hooks: [{ type: "command", command: `echo ${matcher ?? "always"}` }],
+		}));
+		writeSettings({ hooks: { SessionEnd: entries } });
+		hooksExtension(fake.pi as never);
+
+		await fake.fireOne("session_shutdown", { reason: "new" }, createFakeCtx({ cwd: projectDir, hasUI: true }));
+		await vi.waitFor(() => expect(run).toHaveBeenCalled());
+		expect(run.mock.calls.map(([command]) => command).sort()).toEqual(["echo always", "echo clear"]);
 	});
 });

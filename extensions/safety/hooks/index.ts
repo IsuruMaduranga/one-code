@@ -621,7 +621,7 @@ function hooksExtension(pi: ExtensionAPI) {
 		// project-hooks consent read) would then fail inside its own try and the
 		// hook silently would not run. Consent is never PROMPTED at shutdown: a
 		// project config that was never approved is skipped, as in headless runs.
-		void dispatch(shutdownCtx(ctx), "SessionEnd", { ignoreMatcher: true }, payload);
+		void dispatch(shutdownCtx(ctx), "SessionEnd", { candidates: [reason] }, payload);
 	});
 
 	/** The subset of ctx `dispatch` reads, snapshotted so it survives the session's disposal. */
