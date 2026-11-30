@@ -503,8 +503,8 @@ refuses and the session stays in plan mode with the plan on disk.
 ## Auto mode
 
 Auto mode removes routine approval prompts without removing the boundary.
-It combines a deterministic first pass with Claude Code's own two-stage
-classifier.
+It checks rules first and uses a two-stage classifier for actions that need
+a model's judgment.
 
 ### What is approved without a classifier call
 
@@ -575,7 +575,7 @@ You can also set it yourself in any settings file. Reading a credential
 file outside the working directories, such as a key under `~/.ssh`, still
 goes to the classifier.
 
-The classifier is Claude Code's two-stage ruleset, embedded verbatim:
+The classifier looks at potential harm first and user intent second.
 
 1. **Stage 1** grades harm only, on a 0 to 100 scale. Below 50 the action
    is allowed and nothing more runs.
@@ -703,8 +703,8 @@ The configuration keys, under `autoMode`, follow Claude Code's own schema:
 
 | Key | Type | Effect |
 |---|---|---|
-| `environment` | string array | Describes your environment to the classifier, replacing Claude Code's default description. Include `"$defaults"` to keep the defaults and add to them. |
-| `hard_deny` | string array | Extra rules that always block. Appended to Claude Code's built-in list; the built-ins cannot be removed. |
+| `environment` | string array | Describes your environment to the classifier. Include `"$defaults"` to keep the default description alongside yours. |
+| `hard_deny` | string array | Adds rules that always block. The built-in rules stay in effect. |
 | `soft_deny` | string array | Extra rules that block unless you explicitly asked for the action. |
 | `allow` | string array | Extra rules that approve. |
 | `classifyAllShell` | boolean | Send every shell command to the classifier, even ones a narrow allow rule covers. |

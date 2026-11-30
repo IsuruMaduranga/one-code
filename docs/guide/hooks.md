@@ -79,7 +79,7 @@ The hook's standard input is a JSON object with these fields:
 | `transcript_path` | Always | The session file, or an empty string when there's none. |
 | `cwd` | Always | The working directory. |
 | `hook_event_name` | Always | The event name from the table. |
-| `tool_name`, `tool_input` | Tool events | The tool and its arguments. Tool names are One Code's names; see [Claude Code tool names](tools.md#claude-code-tool-names). |
+| `tool_name`, `tool_input` | Tool events | Tool and argument names follow the Claude Code hook format. For example, an edit arrives as `Edit` with `file_path`. MCP tools keep their `mcp__…` names. See [Claude Code tool names](tools.md#claude-code-tool-names). |
 | `tool_response` | `PostToolUse` | `{ content, is_error }`. |
 | `prompt` | `UserPromptSubmit` | The submitted text. |
 | `stop_hook_active` | `Stop` | Whether a Stop hook is already running. |
@@ -117,7 +117,7 @@ Envelope fields honored in a JSON result:
 | `continue: false` | Blocks, with `stopReason` as the reason. For `Stop`, ends the turn without requesting another response. |
 | `decision: "block"` | Blocks, with `reason` as the reason. |
 | `hookSpecificOutput.permissionDecision` | `"deny"` and `"ask"` both block, with `permissionDecisionReason`. `"allow"` is read but never honored; a hook can't pre-approve an action, and the permission gate still runs. |
-| `hookSpecificOutput.updatedInput` | Replaces the tool's input (`PreToolUse`). |
+| `hookSpecificOutput.updatedInput` | Updates the input fields you return for `PreToolUse`. Other fields keep their values. |
 | `hookSpecificOutput.updatedToolResult` | Replaces the tool's result (`PostToolUse`). |
 | `hookSpecificOutput.additionalContext` | Adds text to the model's context. |
 | `systemMessage` | Shown to you. |
