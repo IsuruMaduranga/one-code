@@ -12,8 +12,9 @@ Most setup problems show up in the report:
 onecode doctor
 ```
 
-Inside a session, `/doctor report` shows the same report and `/doctor` has
-the model fix what it finds. See [Check your setup with doctor](doctor.md).
+Inside a session, `/doctor report` includes the model, permission mode,
+and server connections in use there. Run `/doctor` for help fixing a
+finding. See [Check your setup with doctor](doctor.md).
 
 ## Installation and startup
 
