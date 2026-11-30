@@ -32,8 +32,8 @@ const MARKER = "Full output: ";
 const PI_SPILL_NAME = /^pi-[a-z]+-[0-9a-f]{16}\.log$/;
 /** The note pi ends a cut output with: `\n\n[Showing lines …` or `\n\n[Showing last …`. */
 const PI_NOTE = "\n\n[Showing ";
-/** pi's status after the output of a run that did not exit 0. */
-const PI_STATUS = /(?:^|\n\n)Command (?:exited with code -?\d+|timed out after \S+ seconds|aborted|terminated without an exit code)$/;
+/** pi can append the shell's exit details to the timeout line when a child keeps the output pipe open. */
+const PI_STATUS = /(?:^|\n\n)Command (?:exited with code -?\d+|timed out after \S+ seconds(?:\. The shell exited with code -?\d+ [^\n]*)?|aborted|terminated without an exit code)$/;
 
 /** How a shell's output is cut: whole up to `inlineMax` bytes, past it persisted as `<id>.txt` when pi did not spill it. */
 export interface OutputBound {
@@ -115,11 +115,11 @@ export function dropSpill(error: unknown): void {
 	}
 }
 
-type TextResult = { content: Array<{ type: string; text?: string }>; details?: unknown };
+type TextResult = { content: Array<{ type: string; text?: string }>; details?: unknown; structuredContent?: unknown };
 
 /**
  * Run a foreground shell execute and keep its spill file readable: on a
- * returned result the text and `details.fullOutputPath` are rewritten, and a
+ * returned result the text, details and structured output point to the moved file, and a
  * thrown error is rethrown with its message rewritten, the output cut
  * Claude Code's way (`bound`).
  */
@@ -146,9 +146,11 @@ export async function keepSpillReadable<R extends TextResult>(run: () => Promise
 	if (rewritten === text.text) return result;
 	const from = piSpillPath(text.text);
 	const to = from ? movedSpillPath(resultsDir, bound) : undefined;
+	const structured = result.structuredContent as { full_output_path?: unknown } | undefined;
 	return {
 		...result,
 		content: result.content.map((block) => (block === text ? { ...block, text: rewritten } : block)),
 		details: details && typeof details === "object" && to ? { ...details, fullOutputPath: to } : result.details,
+		...(to && structured?.full_output_path === from && { structuredContent: { ...structured, full_output_path: to } }),
 	};
 }

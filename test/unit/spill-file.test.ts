@@ -28,7 +28,7 @@ const bash = createBashToolDefinition(cwd);
 const cap = 30_000;
 const bound = { inlineMax: cap, id: "bash-t1" };
 const run = (command: string) =>
-	keepSpillReadable(() => bash.execute("t1", { command }, undefined, undefined, createFakeCtx({ cwd }) as never) as Promise<{ content: Array<{ type: string; text?: string }>; details?: unknown }>, resultsDir, bound);
+	keepSpillReadable(() => bash.execute("t1", { command }, undefined, undefined, createFakeCtx({ cwd }) as never) as Promise<{ content: Array<{ type: string; text?: string }>; details?: unknown; structuredContent?: unknown }>, resultsDir, bound);
 /** The profile's line naming a saved output, as the base writes it for `file`. */
 const persistedLine = (file: string) => toolResultsText.persisted({ size: formatSize(statSync(file).size), file });
 /** The file in the results dir a persisted block names, by the profile's line for it. */
@@ -58,6 +58,13 @@ describe("keepSpillReadable", () => {
 		const path = savedPath(text);
 		expect(path?.startsWith(resultsDir)).toBe(true);
 		expect(existsSync(path!)).toBe(true);
+	});
+
+	it("gives programmatic callers the readable path when pi also truncates the structured output", async () => {
+		const result = await run("seq 1 200000");
+		const path = savedPath(result.content[0].text ?? "");
+		expect(path).toBeDefined();
+		expect(result.structuredContent).toMatchObject({ truncated: true, full_output_path: path, exit_code: 0 });
 	});
 
 	it("rewrites the path in the error pi before 0.99 throws for a failing command", async () => {
@@ -145,6 +152,15 @@ describe("keepSpillReadable with Claude Code's cut", () => {
 		expect(message.startsWith("<persisted-output>")).toBe(true);
 		expect(message).toContain(`${previewHeading()}1\n2\n`);
 		expect(message.endsWith("\n\nCommand timed out after 1 seconds")).toBe(true);
+	});
+
+	it("keeps pi's timeout explanation visible when the shell exited and a child kept the output pipe open", () => {
+		const status = "Command timed out after 2 seconds. The shell exited with code 0 after 0.1 seconds, but background processes it started kept writing output until the timeout.";
+		const output = "x".repeat(cap + 1);
+		const text = boundSpillIn(`${output}\n\n${status}`, resultsDir, bound);
+		expect(text).toMatch(/^<persisted-output>/);
+		expect(text.endsWith(`</persisted-output>\n\n${status}`)).toBe(true);
+		expect(readFileSync(savedPath(text)!, "utf8")).toBe(output);
 	});
 
 });
