@@ -22,8 +22,6 @@ import {
 	AGENTS_DESCRIPTOR,
 	AGENTS_GLOBAL_DESCRIPTOR,
 	ancestorDirs,
-	collectImportedPaths,
-	type ContextFilePath,
 	instructionTargets,
 	LOCAL_DESCRIPTOR,
 	MEMORY_DESCRIPTOR,
@@ -32,9 +30,8 @@ import {
 	openInstructions,
 	PROJECT_DESCRIPTOR,
 } from "../../lib/context/instructions.ts";
-import { forwardSlashes, isRelativeInside, tildify } from "../../lib/profile/paths.ts";
+import { forwardSlashes, isRelativeInside, tildify, tryRealpath } from "../../lib/profile/paths.ts";
 import { projectConfigDirName } from "../../lib/profile/sources.ts";
-import { tryReadFile } from "../../lib/plugins/plugins.ts";
 
 export interface MemoryEntry {
 	/** Left-hand label: a friendly role name for known files, else the path. */
@@ -58,20 +55,6 @@ function displayPath(path: string, cwd: string, home: string): string {
 	return isRelativeInside(rel) ? `./${forwardSlashes(rel)}` : tildify(path, home);
 }
 
-/**
- * The paths pulled into context by `@path` imports across the already-discovered
- * context files (read once each). An AGENTS.md shows only if it is in here.
- */
-function referencedImports(discovered: ContextFilePath[], home: string): Set<string> {
-	const refs = new Set<string>();
-	for (const { path } of discovered) {
-		const content = tryReadFile(path);
-		if (content === undefined) continue;
-		for (const p of collectImportedPaths(content, dirname(path), { home })) refs.add(p);
-	}
-	return refs;
-}
-
 export function buildMemoryEntries(opts: {
 	cwd: string;
 	home: string;
@@ -87,8 +70,24 @@ export function buildMemoryEntries(opts: {
 	// without it (lib/context/instructions.ts instructionTargets).
 	const targets = instructionTargets(home, homeProductDir);
 	// The same files the # claudeMd block takes, so the list matches what it sends.
-	const discovered = openInstructions(home, agentDir).paths({ cwd, homeProductDir });
-	const referenced = referencedImports(discovered, home);
+	const instructions = openInstructions(home, agentDir);
+	const discovered = instructions.paths({ cwd, homeProductDir });
+	const discoveredPaths = new Set(discovered.map(({ path }) => path));
+	let imports: Set<string> | undefined;
+	const isImported = (path: string): boolean => {
+		const key = tryRealpath(path);
+		if (!key) return false;
+		if (!imports) {
+			// Only read the sections when an existing AGENTS.md might be an import.
+			// A provider can inline an import or load it as an additional section.
+			const { contextFiles, productFiles } = instructions.sections({ cwd, homeProductDir });
+			const paths = [...contextFiles, ...productFiles].flatMap((file) =>
+				discoveredPaths.has(file.path) ? file.imported ?? [] : [file.path, ...(file.imported ?? [])],
+			);
+			imports = new Set(paths.map((path) => tryRealpath(path) ?? path));
+		}
+		return imports.has(key);
+	};
 	// (descriptor, dir) → the discovered path, so per-dir lookups reuse the real
 	// on-disk casing discovery already resolved (no second stat/readdir here).
 	const found = new Map<string, string>();
@@ -105,7 +104,6 @@ export function buildMemoryEntries(opts: {
 
 	// Global user instructions — always offered, matching CC (created on save).
 	const globalProduct = found.get(`${PRODUCT_GLOBAL_DESCRIPTOR}\0${homeProductDir}`);
-	const discoveredPaths = new Set(discovered.map(({ path }) => path));
 	add({
 		title: "User instructions",
 		description: `Saved in ${disp(targets.user)}`,
@@ -152,7 +150,7 @@ export function buildMemoryEntries(opts: {
 		// AGENTS.md is editable when it's in context: the CLAUDE.md fallback for this
 		// directory (in `found`), or `@`-imported into a CLAUDE.md/ONECODE.md.
 		const agents = join(d, "AGENTS.md");
-		if (found.has(`${AGENTS_DESCRIPTOR}\0${d}`) || referenced.has(agents)) {
+		if (found.has(`${AGENTS_DESCRIPTOR}\0${d}`) || isImported(agents)) {
 			add({
 				title: isCwd ? "Agent instructions" : disp(agents),
 				description: isCwd ? `Checked in at ${disp(agents)}` : undefined,

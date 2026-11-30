@@ -7,8 +7,14 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import memoryExtension from "../../extensions/context/memory/index.ts";
+import { persistExternalIncludesApproval } from "../../extensions/lib/context/external-includes.ts";
+import { openInstructions } from "../../extensions/lib/context/instructions.ts";
+import { createFakeCtx, createFakePi } from "../../test/unit/helpers/fake-pi.ts";
+import { stubHome } from "../../test/unit/helpers/home.ts";
 import { memoryEntriesIn, writeUnder } from "../../test/unit/helpers/memory-entries.ts";
+import { resetConfigModeForTest } from "../claude-code/mode.ts";
 
 describe("buildMemoryEntries with Claude Code's files", () => {
 	let root: string;
@@ -16,6 +22,7 @@ describe("buildMemoryEntries with Claude Code's files", () => {
 		root = mkdtempSync(join(tmpdir(), "mem-entries-"));
 	});
 	afterEach(() => {
+		vi.unstubAllEnvs();
 		rmSync(root, { recursive: true, force: true });
 	});
 
@@ -35,6 +42,28 @@ describe("buildMemoryEntries with Claude Code's files", () => {
 		expect(entries).toContainEqual(
 			expect.objectContaining({ title: "One Code instructions", path: join(cwd, "ONECODE.md") }),
 		);
+	});
+
+	it.each(["default", "approved", "independent"] as const)("lists and warns about an ancestor AGENTS.md only when %s sources load it", async (source) => {
+		stubHome(root);
+		const cwd = join(root, "proj", "package");
+		mkdirSync(cwd, { recursive: true });
+		write("proj/CLAUDE.md", "@AGENTS.md\n");
+		const agents = write("proj/AGENTS.md", `Ancestor instructions.\n${"x".repeat(40_000)}`);
+		if (source === "approved") persistExternalIncludesApproval(cwd, root, true);
+		if (source === "independent") resetConfigModeForTest("independent");
+
+		const { contextFiles } = openInstructions(root, undefined).sections({ cwd });
+		const loaded = contextFiles.some((file) => file.content.includes("Ancestor instructions."));
+		expect(loaded).toBe(source !== "default");
+		expect(build(cwd).some((entry) => entry.path === agents)).toBe(loaded);
+
+		const fake = createFakePi();
+		memoryExtension(fake.pi as never);
+		const ctx = createFakeCtx({ cwd, hasUI: true, model: { contextWindow: 100_000 } });
+		await fake.fire("session_start", {}, ctx);
+		const notices = ctx._notified as { message: string }[];
+		expect(notices.some(({ message }) => message.includes("AGENTS.md is over"))).toBe(loaded);
 	});
 
 	it("lists a loaded file outside the fixed layout by its path, before the memory folder", () => {
