@@ -64,7 +64,11 @@ export const MCP_POLICY_KEYS = ["enableAllProjectMcpServers", "enabledMcpjsonSer
 const ROLE_KEYS: readonly string[] = ["hooks", "disableAllHooks", "env", ...MCP_POLICY_KEYS, "$schema"];
 
 /** Every key the base reads from the product's files: a profile cannot declare one of these. */
-export const BASE_PRODUCT_KEYS: ReadonlySet<string> = new Set([...PRODUCT_USER_KEYS, ...PRODUCT_LOCAL_KEYS, ...ROLE_KEYS]);
+export const BASE_PRODUCT_KEYS: ReadonlySet<string> = new Set([
+	...PRODUCT_USER_KEYS, ...PRODUCT_LOCAL_KEYS, ...ROLE_KEYS,
+	"featuresOff", // The profile loader reads the user's switches before it builds the settings ladder.
+	"sandbox", // The shell reads this block from every file in the ladder.
+]);
 
 /** One setting a profile declares for its own extensions (`Profile.settings`). */
 export interface ProductSetting {

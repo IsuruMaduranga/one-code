@@ -96,7 +96,7 @@ describe("a declared product setting", () => {
 	});
 
 	it("is refused at load when the base reads the key, or when it lacks a type or a description", () => {
-		for (const key of ["permissions", "autoMode", "env", "subagentModel", "hooks", "disableAllHooks", "enableAllProjectMcpServers", "hasSeenAutoModeOutsideReadPrompt", "preferredNotifChannel"]) {
+		for (const key of ["permissions", "autoMode", "env", "subagentModel", "hooks", "disableAllHooks", "enableAllProjectMcpServers", "hasSeenAutoModeOutsideReadPrompt", "preferredNotifChannel", "featuresOff", "sandbox"]) {
 			expect(BASE_PRODUCT_KEYS.has(key), key).toBe(true);
 			expect(() => useProfile({ settings: { [key]: { type: "boolean", description: "d" } } }), key).toThrow(new RegExp(`the setting "${key}" is one the base reads`));
 		}
