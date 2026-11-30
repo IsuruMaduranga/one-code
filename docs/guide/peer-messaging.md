@@ -132,13 +132,18 @@ The command works from any shell, with or without a session of your own:
 
 | Command | What it does |
 |---|---|
-| `onecode peers list` | Lists the sessions running on this machine, one per line. |
-| `onecode peers send <peer> <text>` | Puts a message in a session's inbox and returns. |
+| `onecode peers list` | Lists the sessions and command-line labels on this machine. |
+| `onecode peers send <peer> <text>` | Puts a message in a peer's inbox and returns. |
 | `onecode peers ask <peer> <text>` | Sends the message, waits for that session's answer, and prints it. |
 | `onecode peers wait --as <label>` | Prints the mail waiting for a label, or waits for some. |
 
-`<peer>` is a name from `list`, with or without the `peer:` prefix. Pass `-`
-as `<text>` to read it from standard input. `send` and `ask` take
+`<peer>` is a name from `list`, with or without the `peer:` prefix. For
+`ask`, choose a row marked `session`. To exchange messages between two
+command-line labels, use `send --from <label>` and read replies with
+`wait --as <label>`. The built-in `send` command sends an ordinary message.
+A session answering `ask` attaches an identifier that matches its reply to the question.
+
+Pass `-` as `<text>` to read it from standard input. `send` and `ask` take
 `--from <label>`, and `ask` and `wait` take `--timeout <seconds>`, which
 defaults to 110.
 
