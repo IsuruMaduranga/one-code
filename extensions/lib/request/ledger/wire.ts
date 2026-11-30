@@ -39,7 +39,7 @@ export function listKey(api: string): "messages" | "input" | "contents" {
  * Responses call's `arguments`) and a tool's schema. A `cache_control` key
  * inside one is content.
  */
-export const DATA_FIELDS: ReadonlySet<string> = new Set(["input", "args", "arguments", "input_schema", "inputSchema", "parameters"]);
+export const DATA_FIELDS: ReadonlySet<string> = new Set(["input", "args", "arguments", "input_schema", "inputSchema", "parameters", "parametersJsonSchema"]);
 
 /** Remove cache markers outside `DATA_FIELDS`. A Bedrock wire tail keeps byte arrays. Records use numbered JSON properties. */
 export function stripMarkers<T>(value: T, preserveBytes = false): T {
@@ -381,10 +381,10 @@ function sameInput(a: unknown, b: unknown): boolean {
 	if (strictOf(a) !== strictOf(b)) return false;
 	const left = inputSchemaOf(a);
 	const right = inputSchemaOf(b);
-	if (!isPlainObject(left) || !isPlainObject(right)) return contentHash(left) === contentHash(right);
+	if (!isPlainObject(left) || !isPlainObject(right)) return canonical(left, true) === canonical(right, true);
 	const onOneSide: string[] = ROOT_KEYWORDS.filter((key) => (left[key] === undefined) !== (right[key] === undefined));
 	const without = (schema: Record<string, unknown>) => Object.fromEntries(Object.entries(schema).filter(([key]) => !onOneSide.includes(key)));
-	return contentHash(without(left)) === contentHash(without(right));
+	return canonical(without(left), true) === canonical(without(right), true);
 }
 
 /** The live declaration with the recorded one's `defer_loading`: a load or a deferral moves that flag, never the tool. */

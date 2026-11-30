@@ -130,6 +130,25 @@ describe("the recorded head", () => {
 		const bedrock = withRecordedHead({ toolConfig: { tools: [{ toolSpec: { name: "b" } }, { cachePoint: { type: "default" } }] } }, bedrockHead, "bedrock-converse-stream");
 		expect((bedrock.toolConfig as { tools: unknown[] }).tools).toEqual([{ toolSpec: { name: "a" } }, { toolSpec: { name: "b" } }, { cachePoint: { type: "default" } }]);
 	});
+
+	it("keeps a Gemini tool parameter named cache_control after the tool disconnects", () => {
+		const api = "google-generative-ai";
+		const schema = { type: "object", properties: { cache_control: { type: "string" } }, required: ["cache_control"] };
+		const tools = [{ functionDeclarations: [{ name: "configure", parametersJsonSchema: schema }] }];
+		const first = recorded({ config: { tools }, contents: [] }, api);
+		const live = { config: {}, contents: [] };
+		expect(spliceRequest(first, live, api).config).toEqual({ tools });
+	});
+
+	it("uses a live schema to recover a property missing from an older Gemini record", () => {
+		const api = "google-generative-ai";
+		const config = (properties: Record<string, unknown>) => ({
+			tools: [{ functionDeclarations: [{ name: "configure", parametersJsonSchema: { type: "object", properties, required: ["cache_control"] } }] }],
+		});
+		const old = recorded({ config: config({}), contents: [] }, api);
+		const live = { config: config({ cache_control: { type: "boolean" } }), contents: [] };
+		expect(spliceRequest(old, live, api).config).toEqual(live.config);
+	});
 });
 
 describe("withBranchToolOrder", () => {
