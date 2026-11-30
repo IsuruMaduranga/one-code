@@ -44,6 +44,12 @@ describe("checkDependencies and the lsp feature", () => {
 		});
 	});
 
+	it("names the observed source language in a package with a shared server marker", () => {
+		writeFileSync(join(cwd, "package.json"), "{}");
+		writeFileSync(join(cwd, "main.js"), "");
+		expect(report().findings.find((issue) => issue.text.includes(command))?.text).toContain("after editing javascript files here");
+	});
+
 	it.each([false, true])("uses the profile server for JavaScript with a package manifest present: %s", (manifest) => {
 		useProfile({ languageServers: { custom: { command: process.execPath, extensions: { ".js": "javascript" } } } });
 		if (manifest) writeFileSync(join(cwd, "package.json"), "{}");

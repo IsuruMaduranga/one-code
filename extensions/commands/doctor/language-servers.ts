@@ -131,7 +131,7 @@ function serverUses(cwd: string, plugins: ReadonlyMap<string, ResolvedPluginServ
 			}
 		}
 		// Keep marker-only projects. When a family has overrides, actual source routes take precedence.
-		if (marker && (!overriddenLanguages.size || (!builtin.language && !overriddenSource && !partial))) builtin.language = marker;
+		if (!builtin.language && marker && (!overriddenLanguages.size || (!overriddenSource && !partial))) builtin.language = marker;
 		if (!builtin.language || !overriddenLanguages.has(builtin.language)) builtin.extensions = [];
 		else if (!builtin.extensions.length) builtin.extensions = builtinExtensions.filter((ext) => LANGUAGE_BY_EXTENSION[ext] === builtin.language);
 		if (partial && !configured.size) {
