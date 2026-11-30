@@ -306,9 +306,14 @@ export async function createApp({ appVersion, corePath, argv: processArgv, resol
 	// only in the interactive TUI or for --help: `-p`/`--print`/`--mode json|rpc`
 	// output is parsed by other programs (or is a model's answer) and must never
 	// be altered, so those modes leave stdout untouched.
-	const rewriteHelp = argv.includes("--help") || argv.includes("-h");
-	const machineOutput = argv.includes("-p") || argv.includes("--print") || argv.includes("--mode");
-	if (rewriteHelp || !machineOutput) {
+	const { AssistantMessageComponent, InteractiveMode, main, parseArgs } = await import(resolve("@earendil-works/pi-coding-agent"));
+	const parsed = parseArgs(argv);
+	// pi dispatches its subcommands before parsing session options. They handle
+	// their own help flags. In a session, a flag can be a value or follow `--`.
+	const piCommand = ["auth", "config", "install", "list", "mcp", "remove", "uninstall", "update"].includes(argv[0]);
+	const rewriteHelp = piCommand ? argv.includes("--help") || argv.includes("-h") : parsed.help && !parsed.version && !parsed.export;
+	const interactive = process.stdin.isTTY && process.stdout.isTTY && !parsed.print && !parsed.mode;
+	if (rewriteHelp || interactive) {
 		const originalWrite = process.stdout.write.bind(process.stdout);
 		process.stdout.write = (chunk, ...rest) => {
 			if (typeof chunk === "string") {
@@ -326,8 +331,6 @@ export async function createApp({ appVersion, corePath, argv: processArgv, resol
 	}
 
 	// --- 4. Launch pi with the app's own update check ---------------------------
-	const { AssistantMessageComponent, InteractiveMode, main } = await import(resolve("@earendil-works/pi-coding-agent"));
-
 	// The two prototype patches below reach into pi internals that a pin bump can
 	// rename. A patch that does not take falls back to stock behaviour silently for
 	// users; with <envPrefix>_DEBUG=1 (ONECODE_DEBUG) it says so, and test/unit/app-bin-patches.test.ts
