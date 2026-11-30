@@ -184,7 +184,7 @@ rm -rf ~/.onecode                    # One Code's state, including pi's under th
 
 If the Windows script fetched Node.js for you, delete `%LOCALAPPDATA%\onecode`
 too and remove that folder from your user PATH. On your own pi, run
-`pi remove one-code-extension` (or remove the package entry from pi's
+`pi remove npm:one-code-extension` (or remove the package entry from pi's
 settings). Removing `~/.onecode` deletes One Code's
 settings, approvals, plan files, and, under the bundled app, pi's sessions
 and credentials. Memory files stay in `~/.claude/projects/`, because they
