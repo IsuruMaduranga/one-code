@@ -134,6 +134,9 @@ function serverUses(cwd: string, plugins: ReadonlyMap<string, ResolvedPluginServ
 		if (marker && (!overriddenLanguages.size || (!builtin.language && !overriddenSource && !partial))) builtin.language = marker;
 		if (!builtin.language || !overriddenLanguages.has(builtin.language)) builtin.extensions = [];
 		else if (!builtin.extensions.length) builtin.extensions = builtinExtensions.filter((ext) => LANGUAGE_BY_EXTENSION[ext] === builtin.language);
+		if (partial && !configured.size) {
+			builtin.canServe ||= routes.some(({ route }) => route.kind !== "builtin" && route.server.command === command);
+		}
 		if (builtin.language || !configured.size || (partial && builtin.canServe)) uses.push(builtin);
 		uses.push(...configured.values());
 	}
@@ -177,7 +180,9 @@ export function checkLanguageServers({ cwd, env, platform = process.platform, en
 		const need = language ? "project" : partial && canServe ? "unknown" : "unused";
 		const files = extensions.length ? extensions.join(" or ") : language;
 		let scope = language ? " (this project)" : "";
-		if (partial) scope = " (partial project scan)" + (need === "unknown" ? ". Run the doctor in unchecked packages." : "");
+		if (partial) scope = need === "unknown"
+			? " (partial project scan, executable checked on the doctor's PATH). Run the doctor in unchecked packages."
+			: " (partial project scan)";
 		const owner = configured ? `${configured.name} in ${JSON.stringify(relativeDisplayPath(cwd, configured.root) || ".")}` : undefined;
 		const hint = serverInstallHint(command, platform);
 		const check: DependencyCheck = {

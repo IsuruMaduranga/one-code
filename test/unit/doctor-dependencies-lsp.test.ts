@@ -146,6 +146,18 @@ describe("checkDependencies and the lsp feature", () => {
 		expect(needed.text).toContain("partial");
 	});
 
+	it("keeps an unseen configured route unknown when it could use the shipped executable", () => {
+		const deep = join(cwd, "a", "b", "c", "d", "package");
+		mkdirSync(deep, { recursive: true });
+		writeFileSync(join(deep, "main.go"), "");
+		const go = () => dependenciesSection(report()).lines.find((line) => line.text.startsWith("gopls:"))!.text;
+		useProfile({ languageServers: { custom: { command: "gopls", extensions: { ".go": "go" } } } });
+		expect(go()).toContain("need unknown");
+		expect(go()).toContain("doctor's PATH");
+		useProfile({ languageServers: { custom: { command: process.execPath, extensions: { ".go": "go" } } } });
+		expect(go()).toContain("not needed here");
+	});
+
 	it("marks the scan partial only when the 5,000-entry budget leaves more to check", () => {
 		for (let n = 0; n < 5000; n++) writeFileSync(join(cwd, String(n)), "");
 		expect(tsRow(report()).text).not.toContain("partial");
