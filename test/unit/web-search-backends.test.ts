@@ -130,6 +130,15 @@ describe("parsers", () => {
 		]);
 	});
 
+	it("keeps Markdown separators inside Exa highlights", () => {
+		// A shortened excerpt from Exa's CommonMark result.
+		const text = "Title: CommonMark Spec\nURL: https://spec.commonmark.org/spec.html\nHighlights:\nFoo\nbar\n\n---\n\nbaz\n\n---\n\nURL: https://example.com/\nHighlights:\nNext page";
+		expect(parseExaMcpText(text)).toEqual([
+			{ title: "CommonMark Spec", url: "https://spec.commonmark.org/spec.html", snippet: "Foo bar --- baz" },
+			{ title: "", url: "https://example.com/", snippet: "Next page" },
+		]);
+	});
+
 	it("parseMcpResponseBody handles plain JSON and SSE", async () => {
 		expect(parseMcpResponseBody('{"a":1}', "application/json")).toEqual({ a: 1 });
 		expect(parseMcpResponseBody('event: message\ndata: {"a":2}\n\n', "text/event-stream")).toEqual({ a: 2 });

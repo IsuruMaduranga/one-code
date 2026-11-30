@@ -296,7 +296,8 @@ export function tavilyBackend(apiKey: string, fetchImpl: FetchLike): SearchBacke
  */
 export function parseExaMcpText(text: string): SearchResult[] {
 	const results: SearchResult[] = [];
-	for (const block of text.split(/\n\s*---\s*\n/)) {
+	// Highlights can contain Markdown horizontal rules. A new hit starts with its title and URL.
+	for (const block of text.split(/\n\s*---\s*\n(?=(?:Title:[^\n]*\n)?URL:)/)) {
 		const title = block.match(/^Title:\s*(.*)$/m)?.[1]?.trim() ?? "";
 		const url = block.match(/^URL:\s*(\S+)/m)?.[1]?.trim() ?? "";
 		if (!url) continue;
