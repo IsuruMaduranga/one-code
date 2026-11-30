@@ -24,6 +24,26 @@ const shells = [
 ] as const;
 
 describe.each(shells)("install.ps1 under %s", (_edition, shell) => {
+	it.skipIf(!shell)("requires the app's minimum Node version for a pin and a release from the index", () => {
+		const output = runInstallerCheck(shell!, `
+foreach ($pin in '20.19.0', '22.18.0', 'v22.19.0') {
+    $env:ONECODE_NODE_VERSION = $pin
+    try { Resolve-OneCodeNodeVersion } catch { $_.Exception.Message }
+}
+$env:ONECODE_NODE_VERSION = ''
+function Invoke-RestMethod {
+    @{ lts = 'test'; version = 'v22.18.0' }
+    @{ lts = 'test'; version = 'v22.19.0' }
+}
+Resolve-OneCodeNodeVersion`);
+		expect(output.trim().split(/\r?\n/)).toEqual([
+			expect.stringContaining("22.19.0 or later (got '20.19.0')"),
+			expect.stringContaining("22.19.0 or later (got '22.18.0')"),
+			"v22.19.0",
+			"v22.19.0",
+		]);
+	});
+
 	it.skipIf(!shell)("uses the first Node installation on PATH with its own npm", () => {
 		const root = mkdtempSync(join(tmpdir(), "onecode-install-"));
 		const first = join(root, "first");

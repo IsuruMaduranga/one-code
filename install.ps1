@@ -65,21 +65,20 @@ function Get-OneCodeNodeVersion {
     return $null
 }
 
-# The newest Node LTS release (major >= 22) listed by nodejs.org, as "vX.Y.Z".
+# The pinned version or the newest Node LTS that satisfies the app's minimum.
 function Resolve-OneCodeNodeVersion {
     if ($env:ONECODE_NODE_VERSION) {
         $pinned = $env:ONECODE_NODE_VERSION.TrimStart('v')
         if ($pinned -notmatch '^\d+\.\d+\.\d+$') { throw "onecode: ONECODE_NODE_VERSION must look like 24.9.0 (got '$env:ONECODE_NODE_VERSION')." }
+        if ([version]$pinned -lt $OneCodeMinNodeVersion) { throw "onecode: ONECODE_NODE_VERSION must be $OneCodeMinNodeVersion or later (got '$env:ONECODE_NODE_VERSION')." }
         return "v$pinned"
     }
     $index = Invoke-RestMethod -Uri "$OneCodeNodeDist/index.json" -UseBasicParsing
     foreach ($release in $index) {
         if (-not $release.lts) { continue }
-        if ($release.version -match '^v(\d+)\.') {
-            if ([int]$Matches[1] -ge $OneCodeMinNodeVersion.Major) { return $release.version }
-        }
+        if ($release.version -match '^v(\d+\.\d+\.\d+)$' -and [version]$Matches[1] -ge $OneCodeMinNodeVersion) { return $release.version }
     }
-    throw 'onecode: nodejs.org lists no LTS release at 22 or later; install Node.js by hand and rerun.'
+    throw "onecode: nodejs.org lists no LTS release at $OneCodeMinNodeVersion or later; install Node.js by hand and rerun."
 }
 
 function Install-OneCodeStandaloneNode {
