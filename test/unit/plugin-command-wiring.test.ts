@@ -177,7 +177,7 @@ it("keeps a marketplace until all its refreshes finish and permits removal of an
 			panel = make({ requestRender() {}, terminal: { rows: 45 } }, {}, {}, done);
 		}),
 	} });
-	const opened = fake.commands.get("plugins")!.handler("", ctx);
+	let opened = fake.commands.get("plugins")!.handler("", ctx);
 	const rendered = () => panel.render(120).join("\n");
 	try {
 		await vi.waitFor(() => expect(rendered()).not.toContain("loading alpha"));
@@ -189,6 +189,14 @@ it("keeps a marketplace until all its refreshes finish and permits removal of an
 		expect(existsSync(cache)).toBe(true);
 		expect(rendered()).toContain("alpha is updating. Try removing it when the update finishes.");
 
+		panel.handleInput("\x1b");
+		await opened;
+		opened = fake.commands.get("plugins")!.handler("", ctx);
+		await vi.waitFor(() => expect(rendered()).not.toContain("loading alpha"));
+		for (const key of ["\t", "\t", "\x1b[B", "d"]) panel.handleInput(key);
+		expect(readKnownMarketplaces(root)).toHaveProperty("alpha");
+		expect(rendered()).toContain("updating alpha");
+
 		replies[0](Response.json({ ...manifest, revision: 1 }));
 		await vi.waitFor(() => expect(readJsonFile(cache)).toMatchObject({ revision: 1 }));
 		panel.handleInput("d");
@@ -197,8 +205,10 @@ it("keeps a marketplace until all its refreshes finish and permits removal of an
 		panel.handleInput("d");
 		expect(readKnownMarketplaces(root)).not.toHaveProperty("bravo");
 
-		replies[1](Response.json({ ...manifest, revision: 2 }));
+		replies[1](Response.json({ ...manifest, revision: 2, plugins: [{ name: "new-plugin", source: "./new-plugin" }] }));
 		await vi.waitFor(() => expect(readJsonFile(cache)).toMatchObject({ revision: 2 }));
+		await vi.waitFor(() => expect(rendered()).not.toContain("updating alpha"));
+		expect(rendered()).toContain("1 available");
 		panel.handleInput("\x1b[A");
 		panel.handleInput("d");
 		expect(readKnownMarketplaces(root)).not.toHaveProperty("alpha");

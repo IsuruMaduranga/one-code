@@ -151,13 +151,15 @@ function pluginsExtension(pi: ExtensionAPI) {
 	// Latest MCP snapshot; the panel triggers a request on open (the bus does
 	// not replay, and this extension can't read the mcp extension's state).
 	let mcpStatus: McpStatusEvent | undefined;
-	let repaintPanel: (() => void) | undefined;
+	let repaintPanel: ((snapshot?: MarketplaceSnapshot) => void) | undefined;
 	pi.events.on(MCP_STATUS_CHANNEL, (event) => {
 		mcpStatus = event as McpStatusEvent;
 		repaintPanel?.();
 	});
 
 	let panelOpen = false;
+	// Refreshes can outlive the panel that started them and finish in any order.
+	const loading = new Set<{ label: string; marketplace?: string }>();
 
 	const openPanel = async (ctx: ExtensionContext): Promise<void> => {
 		if (panelOpen) return;
@@ -175,8 +177,6 @@ function pluginsExtension(pi: ExtensionAPI) {
 
 				const state = initialPanelState();
 				const snapshots = new Map<string, MarketplaceSnapshot>();
-				// Concurrent refreshes of one marketplace share a label but finish independently.
-				const loading = new Set<{ label: string; marketplace?: string }>();
 				const actionErrors: string[] = [];
 				const busy = new Set<string>();
 				let counts = readCachedCounts(productRoot);
@@ -196,7 +196,13 @@ function pluginsExtension(pi: ExtensionAPI) {
 					viewCache = undefined;
 					repaint();
 				};
-				repaintPanel = refresh;
+				repaintPanel = (snapshot) => {
+					if (snapshot) {
+						snapshots.set(snapshot.name, snapshot);
+						known = { ...known, [snapshot.name]: snapshot.known };
+					}
+					refresh();
+				};
 				// The ticker only animates in-flight async work; every real state
 				// change repaints explicitly.
 				const ticker = setInterval(() => {
@@ -222,7 +228,7 @@ function pluginsExtension(pi: ExtensionAPI) {
 						return undefined;
 					} finally {
 						loading.delete(task);
-						refresh();
+						repaintPanel?.();
 					}
 				};
 
@@ -232,10 +238,7 @@ function pluginsExtension(pi: ExtensionAPI) {
 						syncMarketplace(productRoot, name, entry, { refresh: refreshContent }),
 						name,
 					);
-					if (snapshot) {
-						snapshots.set(name, snapshot);
-						known = { ...known, [name]: snapshot.known };
-					}
+					if (snapshot) repaintPanel?.(snapshot);
 				};
 
 				// Lazy startup work — on open only, never at session start: register
