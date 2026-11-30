@@ -39,9 +39,14 @@ function secretValuesExtension(pi: ExtensionAPI) {
 		});
 		// pi drops structured content that is not replaced along with the text.
 		const structured = event.structuredContent === undefined ? undefined : redactSecretValuesIn(event.structuredContent);
-		const structuredChanged = structured !== event.structuredContent;
-		if (!changed && !structuredChanged) return undefined;
-		return { content, ...(structured !== undefined ? { structuredContent: structured as never } : {}) };
+		// pi also persists tool details, including the surrounding lines of an edit diff.
+		const details = redactSecretValuesIn(event.details);
+		if (!changed && structured === event.structuredContent && details === event.details) return undefined;
+		return {
+			content,
+			...(structured !== undefined ? { structuredContent: structured as never } : {}),
+			...(details !== event.details ? { details } : {}),
+		};
 	});
 }
 

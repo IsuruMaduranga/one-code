@@ -4,6 +4,7 @@
  * are replaced in every tool result and task notification.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createEditTool } from "@earendil-works/pi-coding-agent";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -162,6 +163,24 @@ describe("the secret-values extension", () => {
 			structuredContent: { out: ["[secret:t]"], n: 1 },
 		});
 		expect(await result({ content: [{ type: "text", text: "clean" }] })).toBeUndefined();
+	});
+
+	it("redacts the context lines in a stored edit diff even when the success message is clean", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "onecode-secret-diff-"));
+		try {
+			const sample = "fixture-value";
+			setSecretValues("a", [{ value: sample, name: "example" }]);
+			writeFileSync(join(dir, "sample.txt"), `setting=${sample}\ncolor=red\n`);
+			const edit = await createEditTool(dir).execute("call", { path: "sample.txt", edits: [{ oldText: "color=red", newText: "color=blue" }] });
+			expect(edit.details?.diff).toContain(sample);
+			const patch = await result({ ...edit, toolName: "edit" }) as Partial<typeof edit> | undefined;
+			const stored = { ...edit, ...patch };
+			expect(stored.details?.diff).toContain("setting=[secret:example]");
+			expect(stored.content).toEqual(edit.content);
+			expect(JSON.stringify(stored.details)).not.toContain(sample);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 
 	it("loads last in a child session, after a product's own child extensions", () => {
