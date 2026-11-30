@@ -1,11 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WORKTREE_CHANNEL, type WorktreeLocation } from "../../extensions/lib/agents/worktree-channel.ts";
 import { resetProcessStateForTest } from "../../extensions/lib/profile/process-state.ts";
 import { projectConfigDir } from "../../extensions/lib/profile/sources.ts";
+import { REMINDER_CHANNEL, type ReminderPayload } from "../../extensions/lib/request/reminders.ts";
 import worktreeExtension from "../../extensions/safety/worktree/index.ts";
 import { createFakeCtx, createFakePi, type FakePi } from "./helpers/fake-pi.ts";
 import { initTestRepo } from "./helpers/git-repo.ts";
@@ -21,7 +22,11 @@ let location: WorktreeLocation | null;
 let session: { path: string } | null | undefined;
 const ctx = () => createFakeCtx({ cwd: repo });
 const enter = (params: Record<string, unknown>, context = ctx()) => fake.tools.get("enter_worktree")!.execute("enter", params, undefined, undefined, context) as Promise<Result>;
-const exit = (params: Record<string, unknown>) => fake.tools.get("exit_worktree")!.execute("exit", params, undefined, undefined, ctx()) as Promise<Result>;
+const exit = (params: Record<string, unknown>, context = ctx()) => fake.tools.get("exit_worktree")!.execute("exit", params, undefined, undefined, context) as Promise<Result>;
+const resumeWorktree = (cwd: string, worktreeState: object) => {
+	const branch = [{ type: "message", message: { role: "toolResult", toolName: "enter_worktree", details: { worktreeState } } }];
+	return fake.fire("session_start", { reason: "resume" }, createFakeCtx({ cwd, sessionManager: { getBranch: () => branch } }));
+};
 const start = async () => {
 	const result = await enter({ name: "feature" });
 	expect(result.isError).toBeUndefined();
@@ -105,6 +110,84 @@ describe("worktree lifecycle safety", () => {
 		const result = await exit({ action: "remove" });
 		expect(result.isError).toBeUndefined();
 		expect(existsSync(path)).toBe(false);
+	});
+
+	it.each([["renamed", "main"], ["removed", "linked"]])("removes the worktree and its branch after the entry directory is %s in a %s checkout", async (change, checkout) => {
+		const origin = checkout === "main" ? repo : join(root, "linked");
+		if (checkout === "linked") git(repo, "worktree", "add", "-qb", "linked", origin);
+		const entry = join(origin, "nested");
+		mkdirSync(entry);
+		const context = createFakeCtx({ cwd: entry });
+		expect((await enter({ name: "feature" }, context)).isError).toBeUndefined();
+		const path = location!.path;
+		if (change === "renamed") renameSync(entry, join(origin, "moved"));
+		else rmSync(entry, { recursive: true });
+
+		const result = await exit({ action: "remove" }, context);
+		expect(result.isError, result.content[0].text).toBeUndefined();
+		expect(existsSync(path)).toBe(false);
+		expect(git(repo, "branch", "--list", "feature")).toBe("");
+		expect(location).toBeNull();
+	});
+
+	it("keeps the active worktree when the saved cleanup repository does not own it", async () => {
+		const entered = await enter({ name: "feature" });
+		const path = location!.path;
+		const other = join(root, "other");
+		mkdirSync(other);
+		initTestRepo(other);
+		const worktreeState = { ...(entered.details.worktreeState as object), sharedRoot: other };
+		await resumeWorktree(repo, worktreeState);
+
+		const result = await exit({ action: "remove", discard_changes: true });
+		expect(result.isError).toBe(true);
+		expect(location?.path).toBe(path);
+		expect(existsSync(path)).toBe(true);
+		expect(git(repo, "branch", "--list", "feature")).toContain("feature");
+	});
+
+	it("removes a worktree backed by a bare repository with explicit access required", async () => {
+		const bare = join(root, "source.git");
+		const checkout = join(root, "checkout");
+		git(root, "clone", "--bare", "-q", repo, bare);
+		git(bare, "--git-dir=.", "worktree", "add", "-qb", "checkout", checkout);
+		const config = join(root, "global.gitconfig");
+		writeFileSync(config, "[safe]\n\tbareRepository = explicit\n");
+		vi.stubEnv("GIT_CONFIG_GLOBAL", config);
+		try {
+			const context = createFakeCtx({ cwd: checkout });
+			expect((await enter({ name: "feature" }, context)).isError).toBeUndefined();
+			const path = location!.path;
+			const result = await exit({ action: "remove" }, context);
+			expect(result.isError, result.content[0].text).toBeUndefined();
+			expect(existsSync(path)).toBe(false);
+			expect(git(checkout, "branch", "--list", "feature")).toBe("");
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
+
+	it("removes a restored worktree when an older record has only the renamed entry directory", async () => {
+		const entry = join(repo, "nested");
+		mkdirSync(entry);
+		const context = createFakeCtx({ cwd: entry });
+		const entered = await enter({ name: "feature" }, context);
+		const { physicalCwd: _physical, sharedRoot: _shared, ...legacy } = entered.details.worktreeState as Record<string, unknown>;
+		await resumeWorktree(entry, legacy);
+		renameSync(entry, join(repo, "moved"));
+		const result = await exit({ action: "remove" }, context);
+		expect(result.isError, result.content[0].text).toBeUndefined();
+		expect(git(repo, "branch", "--list", "feature")).toBe("");
+	});
+
+	it("can clear a missing registered worktree with explicit discard", async () => {
+		const path = await start();
+		rmSync(path, { recursive: true });
+		const result = await exit({ action: "remove", discard_changes: true });
+		expect(result.isError, result.content[0].text).toBeUndefined();
+		expect(git(repo, "worktree", "list", "--porcelain")).not.toContain(path);
+		expect(git(repo, "branch", "--list", "feature")).toBe("");
+		expect(location).toBeNull();
 	});
 
 	it("deletes the cleared branch even when the original checkout moved to a branch without its base", async () => {
@@ -212,15 +295,52 @@ describe("worktree lifecycle safety", () => {
 		expect(location?.path).toBe(path);
 	});
 
-	it("restores worktree rewriting from the persisted enter result on resume", async () => {
+	it.each(["create", "attach"])("records the physical starting directory on worktree %s", async (operation) => {
+		const nested = join(repo, "nested");
+		mkdirSync(nested);
+		const alias = join(root, "project-link");
+		symlinkSync(nested, alias, process.platform === "win32" ? "junction" : "dir");
+		const other = join(root, "other-worktree");
+		if (operation === "attach") git(repo, "worktree", "add", "-qb", "other", other);
+		const entered = await enter(operation === "attach" ? { path: other } : { name: "feature" }, createFakeCtx({ cwd: alias }));
+		expect(entered.isError).toBeUndefined();
+		expect(entered.content[0].text).toContain(alias);
+		const expected = location!.path;
+		renameSync(alias, join(root, "renamed-link"));
+		const branch = [{ type: "message", message: { role: "toolResult", toolName: "enter_worktree", details: entered.details } }];
+		await fake.fire("session_start", { reason: "resume" }, createFakeCtx({ cwd: nested, sessionManager: { getBranch: () => branch } }));
+		expect(location?.path).toBe(expected);
+	});
+
+	it.each([
+		{ reason: "resume", project: "original", worktree: "present" },
+		{ reason: "fork", project: "original", worktree: "present" },
+		{ reason: "fork", project: "other", worktree: "present" },
+		{ reason: "fork", project: "other", worktree: "missing" },
+	])("scopes a saved $worktree worktree to its original directory on $reason in the $project project", async ({ reason, project, worktree }) => {
 		const entered = await enter({ name: "feature" });
 		const path = location!.path;
+		if (worktree === "missing") rmSync(path, { recursive: true });
+		const sameProject = project === "original";
+		const cwd = sameProject ? repo : join(root, "other-project");
+		if (!sameProject) mkdirSync(cwd);
+		const branch = [{ type: "message", message: { role: "toolResult", toolName: "enter_worktree", toolCallId: "enter", details: entered.details } }];
+		const context = createFakeCtx({ cwd, sessionManager: { getBranch: () => branch } });
 		const resumed = createFakePi();
+		const reminders: ReminderPayload[] = [];
+		resumed.events.on(REMINDER_CHANNEL, (data) => reminders.push(data as ReminderPayload));
 		worktreeExtension(resumed.pi as never);
-		await resumed.fire("session_start", { reason: "resume" }, createFakeCtx({ cwd: repo, sessionManager: { getBranch: () => [{ type: "message", message: { role: "toolResult", toolName: "enter_worktree", toolCallId: "enter", details: entered.details } }] } }));
+		await resumed.fire("session_start", { reason }, context);
 		const input = { path: "a.txt" };
-		await resumed.fire("tool_call", { toolName: "read", toolCallId: "r", input }, ctx());
-		expect(input.path).toBe(join(path, "a.txt"));
+		await resumed.fire("tool_call", { toolName: "read", toolCallId: "r", input }, context);
+		const guard = await resumed.fireOne<{ block: boolean }>("tool_call", { toolName: "bash", toolCallId: "g", input: { command: "git stash" } }, context);
+		expect.soft(input.path).toBe(sameProject ? join(path, "a.txt") : "a.txt");
+		expect.soft(guard?.block).toBe(sameProject ? true : undefined);
+		const expectedReminder = sameProject
+			? { key: "cc-worktree-session", placement: "sticky-append", text: worktreeResultText.reminder({ path, branch: "feature", originalCwd: repo }) }
+			: { key: "cc-worktree-session", remove: true };
+		expect(reminders).toEqual([expect.objectContaining(expectedReminder)]);
+		expect(resumed.appendedEntries).toHaveLength(0);
 	});
 
 	describe("/clear and /new keep an entered worktree, as Claude Code does (R3-M23)", () => {

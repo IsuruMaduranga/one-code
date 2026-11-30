@@ -242,7 +242,10 @@ function resolveAlias(
 	if (matches.length > 0) {
 		const undated = matches.filter((model) => !isSnapshotDatedId(model.id));
 		const pool = undated.length > 0 ? undated : matches;
-		return { model: pool.sort((a, b) => b.id.localeCompare(a.id))[0], how: "name" };
+		const newest = pool.sort((a, b) => b.id.localeCompare(a.id))[0];
+		// Prefer the ordinary endpoint only within the winning generation.
+		const ordinaryId = newest.id.replace(/-fast$/i, "");
+		return { model: pool.find((model) => model.id === ordinaryId) ?? newest, how: "name" };
 	}
 	if (!sessionModel) return undefined;
 	const tier = ALIAS_TIER[alias];

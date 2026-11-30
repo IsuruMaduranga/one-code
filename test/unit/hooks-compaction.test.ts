@@ -9,7 +9,7 @@ import { createFakeCtx, createFakePi } from "./helpers/fake-pi.ts";
 /** Stands in for the provider behind the model registry's stream (helpers/side-call-registry.ts). */
 const completeSimple = vi.fn<typeof CompleteSimple>();
 
-vi.mock("../../extensions/safety/hooks/executor.ts", () => ({ runHookCommand: vi.fn() }));
+vi.mock("../../extensions/safety/hooks/executor.ts", () => ({ defaultHookShell: () => "bash", runHookCommand: vi.fn() }));
 vi.mock("../../extensions/safety/hooks/settings.ts", () => ({
 	loadHookSettings: () => ({
 		diagnostics: [],

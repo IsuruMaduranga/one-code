@@ -63,6 +63,7 @@ import {
 	writeKnownMarketplace,
 } from "./marketplace/registry.ts";
 import { installLocationFor, marketplaceCacheDir, type MarketplaceSnapshot, syncMarketplace } from "./marketplace/sync.ts";
+import { MarketplaceOperations } from "./marketplace/operations.ts";
 import type { KnownMarketplace } from "./marketplace/types.ts";
 import { decodePanelKey } from "./panel/keys.ts";
 import { type DiscoverDetail, renderPanel, type PanelPaint } from "./panel/render.ts";
@@ -151,13 +152,14 @@ function pluginsExtension(pi: ExtensionAPI) {
 	// Latest MCP snapshot; the panel triggers a request on open (the bus does
 	// not replay, and this extension can't read the mcp extension's state).
 	let mcpStatus: McpStatusEvent | undefined;
-	let repaintPanel: (() => void) | undefined;
+	let repaintPanel: ((snapshot?: MarketplaceSnapshot) => void) | undefined;
 	pi.events.on(MCP_STATUS_CHANNEL, (event) => {
 		mcpStatus = event as McpStatusEvent;
 		repaintPanel?.();
 	});
 
 	let panelOpen = false;
+	const operations = new MarketplaceOperations();
 
 	const openPanel = async (ctx: ExtensionContext): Promise<void> => {
 		if (panelOpen) return;
@@ -175,7 +177,6 @@ function pluginsExtension(pi: ExtensionAPI) {
 
 				const state = initialPanelState();
 				const snapshots = new Map<string, MarketplaceSnapshot>();
-				const loading = new Set<string>();
 				const actionErrors: string[] = [];
 				const busy = new Set<string>();
 				let counts = readCachedCounts(productRoot);
@@ -195,11 +196,17 @@ function pluginsExtension(pi: ExtensionAPI) {
 					viewCache = undefined;
 					repaint();
 				};
-				repaintPanel = refresh;
+				repaintPanel = (snapshot) => {
+					if (snapshot) {
+						snapshots.set(snapshot.name, snapshot);
+						known = { ...known, [snapshot.name]: snapshot.known };
+					}
+					refresh();
+				};
 				// The ticker only animates in-flight async work; every real state
 				// change repaints explicitly.
 				const ticker = setInterval(() => {
-					if (loading.size > 0 || busy.size > 0) repaint();
+					if (operations.active || busy.size > 0) repaint();
 				}, 500);
 				ticker.unref?.();
 
@@ -210,29 +217,26 @@ function pluginsExtension(pi: ExtensionAPI) {
 					viewCache = undefined;
 				};
 
-				const track = async <T>(label: string, work: Promise<T>): Promise<T | undefined> => {
-					loading.add(label);
+				const showProgress = async <T>(label: string, work: Promise<T>, marketplace?: string): Promise<T | undefined> => {
+					const pending = operations.track(label, work, marketplace);
 					repaint();
 					try {
-						return await work;
+						return await pending;
 					} catch (error) {
 						actionErrors.push(`${label} failed: ${(error as Error).message}`);
 						return undefined;
 					} finally {
-						loading.delete(label);
-						refresh();
+						repaintPanel?.();
 					}
 				};
 
 				const syncOne = async (name: string, entry: KnownMarketplace, refreshContent: boolean) => {
-					const snapshot = await track(
+					const snapshot = await showProgress(
 						`${refreshContent ? "updating" : "loading"} ${name}…`,
 						syncMarketplace(productRoot, name, entry, { refresh: refreshContent }),
+						name,
 					);
-					if (snapshot) {
-						snapshots.set(name, snapshot);
-						known = { ...known, [name]: snapshot.known };
-					}
+					if (snapshot) repaintPanel?.(snapshot);
 				};
 
 				// Lazy startup work — on open only, never at session start: register
@@ -249,7 +253,7 @@ function pluginsExtension(pi: ExtensionAPI) {
 						...Object.entries(known).map(([name, entry]) =>
 							syncOne(name, entry, name === OFFICIAL_MARKETPLACE_NAME && isStale(entry)),
 						),
-						track("fetching install counts…", fetchInstallCounts(productRoot)).then((fetched) => {
+							showProgress("fetching install counts…", fetchInstallCounts(productRoot)).then((fetched) => {
 							if (fetched) counts = fetched;
 						}),
 					]);
@@ -419,6 +423,10 @@ function pluginsExtension(pi: ExtensionAPI) {
 							return syncOne(name, entry, false);
 						}
 						case "removeMarketplace": {
+							if (!operations.canRemove(effect.name)) {
+								state.notice = `${effect.name} is updating. Try removing it when the update finishes.`;
+								return;
+							}
 							if (effect.name === OFFICIAL_MARKETPLACE_NAME) {
 								state.notice = "The official marketplace re-registers on next open; remove individual plugins instead.";
 							}
@@ -454,7 +462,7 @@ function pluginsExtension(pi: ExtensionAPI) {
 								view: currentView(),
 								width,
 								height,
-								loading: [...loading],
+								loading: operations.labels,
 								discoverDetails: discoverDetails(),
 								restartNeeded: state.restartNeeded,
 							},

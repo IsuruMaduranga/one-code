@@ -2,7 +2,7 @@
 # The pre-PR and pre-release cache check: test/e2e/cache-probe.sh on one model
 # per provider family One Code is tested on (Anthropic, OpenAI, OpenAI Codex,
 # OpenRouter, and Claude on OpenRouter), each against the repo's own pi.
-# Prints each run and a one-line summary; exits non-zero when any probe fails.
+# Exits 1 for a failed check or 77 if only a provider refusal leaves a review unchecked.
 # About 100k tokens in all, mostly cache writes. The `pre-pr-cache-check` skill (.claude/skills/) says when to run it
 # and how to read a failure.
 #
@@ -59,7 +59,9 @@ RUNS=(
 )
 
 summary=()
-failed=0
+status=0
+leg_log=$(mktemp) || exit 1
+trap '/bin/rm -f "$leg_log"' EXIT
 REPO_ONLY=(--repo-only)
 [ "${CACHE_PROBE_REGISTERED:-0}" = 1 ] && REPO_ONLY=()
 # Whether the leg whose summary line is "$1" runs (CACHE_PROBE_ONLY).
@@ -70,11 +72,16 @@ for run in "${RUNS[@]}"; do
 	selected "$model" || continue
 	echo "=== $model ${flags}"
 	# shellcheck disable=SC2086
-	if bash "$REPO/test/e2e/cache-probe.sh" "$model" $flags ${REPO_ONLY[@]+"${REPO_ONLY[@]}"}; then
-		summary+=("PASS  $model")
-	else
-		summary+=("FAIL  $model")
-		failed=1
+	bash "$REPO/test/e2e/cache-probe.sh" "$model" $flags ${REPO_ONLY[@]+"${REPO_ONLY[@]}"} | tee "$leg_log"
+	case $? in
+		0) summary+=("PASS  $model") ;;
+		77) [ "$status" != 0 ] || status=77 ;;
+		*) summary+=("FAIL  $model"); status=1 ;;
+	esac
+	# A refusal and a genuine miss can occur on the same leg.
+	refusals=$(grep -c '^REFUSED  hand-back review not checked\.' "$leg_log")
+	if [ "$refusals" -gt 0 ]; then
+		summary+=("REFUSED  $model hand-back review not checked (refusals=$refusals, reruns=0)")
 	fi
 	echo
 done
@@ -86,7 +93,7 @@ if selected "$addition_model late tool"; then
 		summary+=("PASS  $addition_model late tool")
 	else
 		summary+=("FAIL  $addition_model late tool")
-		failed=1
+		status=1
 	fi
 	echo
 fi
@@ -116,16 +123,16 @@ elif login_dir="$(login_agent_dir)"; then
 		summary+=("PASS  $login_model on the Anthropic login")
 	else
 		summary+=("FAIL  $login_model on the Anthropic login")
-		failed=1
+		status=1
 	fi
 else
 	echo "=== $login_model on the Anthropic login"
 	echo "!!! SKIP: no Anthropic login found (looked in CACHE_PROBE_LOGIN_AGENT_DIR, PI_CODING_AGENT_DIR"
 	echo "!!! and ${ONECODE_STATE_DIR:-$HOME/.onecode}/agent). The login path was NOT checked."
 	summary+=("SKIP  $login_model on the Anthropic login: no login found, NOT checked")
-	[ "${CACHE_PROBE_REQUIRE_LOGIN:-0}" = 1 ] && failed=1
+	[ "${CACHE_PROBE_REQUIRE_LOGIN:-0}" = 1 ] && status=1
 fi
 echo
 echo "=== summary"
 printf '%s\n' ${summary[@]+"${summary[@]}"}
-exit $failed
+exit "$status"

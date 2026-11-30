@@ -183,6 +183,11 @@ export function validPluginName(value: unknown): string | undefined {
 	return trimmed;
 }
 
+export function pluginLspConfigPath(plugin: Pick<Plugin, "path">): string | undefined {
+	const path = join(plugin.path, ".lsp.json");
+	return existsSync(path) ? path : undefined;
+}
+
 export function pluginResources(plugin: Pick<Plugin, "path">): PluginResources {
 	const dirIfExists = (name: string) => {
 		const path = join(plugin.path, name);
@@ -198,7 +203,7 @@ export function pluginResources(plugin: Pick<Plugin, "path">): PluginResources {
 		skillsDir: dirIfExists("skills"),
 		mcpConfig: fileIfExists(".mcp.json"),
 		hooksConfig: fileIfExists("hooks", "hooks.json"),
-		lspConfig: fileIfExists(".lsp.json"),
+		lspConfig: pluginLspConfigPath(plugin),
 	};
 }
 

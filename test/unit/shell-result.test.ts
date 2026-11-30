@@ -90,7 +90,12 @@ describe("registerShellTool: the foreground result reads as Claude Code's", () =
 		expect((await run("echo hi")).content[0].text).toBe("hi");
 	});
 
-	it.each(["grep absent file", "rg absent file", "egrep absent file", "fgrep absent file", "find file", "diff a b", "test -e file", "[ -e file ]", "git grep absent", "git -C root diff --quiet", "git --git-dir .git --work-tree . diff --quiet", "echo one | rg absent", "echo one; rg absent", "echo one || rg absent"])("marks a blank semantic-success exit 1 for %s", async (command) => {
+	it.each([
+		"grep absent file", "rg absent file", "egrep absent file", "fgrep absent file", "find file", "diff a b", "test -e file", "[ -e file ]",
+		"git grep absent", "git -C root diff --quiet", "git --git-dir .git --work-tree . diff --quiet",
+		'git -C "sample repo" grep absent', "git -c 'user.name=Some Person' diff --quiet",
+		"echo one | rg absent", "echo one; rg absent", "echo one || rg absent",
+	])("marks a blank semantic-success exit 1 for %s", async (command) => {
 		const run = mount({ content: [{ type: "text", text: "(no output)\n\nCommand exited with code 1" }], structuredContent: { output: "", exit_code: 1 }, isError: true });
 		const result = await run(command);
 		expect(result.content[0].text).toBe(emptyText("Bash"));
@@ -98,7 +103,10 @@ describe("registerShellTool: the foreground result reads as Claude Code's", () =
 		expect(result.structuredContent).toEqual({ output: "", exit_code: 1 });
 	});
 
-	it.each(["false", "false && rg absent", "env rg absent", "/usr/bin/grep absent file", "git status", `rg ${"x".repeat(10_000)}`])("keeps an ordinary blank failure for %s", async (command) => {
+	it.each([
+		"false", "false && rg absent", "env rg absent", "/usr/bin/grep absent file", "git status", `rg ${"x".repeat(10_000)}`,
+		"git -c 'user.name=Some grep Person' rev-parse --verify --quiet missing",
+	])("keeps an ordinary blank failure for %s", async (command) => {
 		const run = mount({ content: [{ type: "text", text: "(no output)\n\nCommand exited with code 1" }], structuredContent: { output: "", exit_code: 1 }, isError: true });
 		const result = await run(command);
 		expect(result.content[0].text).toBe(exitText(1));

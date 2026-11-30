@@ -1,10 +1,13 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sanitizePathSegment } from "../../extensions/lib/plugins/plugin-root.ts";
+import { resolveLanguageServers } from "../../extensions/lib/profile/language-servers.ts";
+import { routeForExtension } from "../../extensions/tools/lsp/servers.ts";
 import {
 	collectRawServers,
+	loadPluginRouting,
 	pluginDataDir,
 	pluginLanguageId,
 	readManifestLspServers,
@@ -15,6 +18,11 @@ import {
 	resolveWithinPlugin,
 	substitute,
 } from "../../extensions/tools/lsp/plugin-servers.ts";
+
+vi.mock("node:fs", async (load) => {
+	const fs = await load<typeof import("node:fs")>();
+	return { ...fs, existsSync: vi.fn(fs.existsSync) };
+});
 
 const PLUGIN = { name: "demo", path: "/plugins/demo", dataRoot: "/data-root" };
 
@@ -150,6 +158,29 @@ describe("config sources", () => {
 
 	const plugin = () => ({ name: "demo", path: dir, dataRoot: join(dir, "data") });
 
+	it("retains other plugins' routes when a resource directory disappears during inspection", async () => {
+		const plugins = ["first", "changing", "last"].map((name) => ({ ...plugin(), name, path: join(dir, name) }));
+		for (const item of plugins) {
+			mkdirSync(item.path);
+			writeFileSync(join(item.path, ".lsp.json"), JSON.stringify({
+				server: baseConfig({ extensionToLanguage: { ["." + item.name]: "lang" } }),
+			}));
+		}
+		const disappearing = join(plugins[1].path, "agents");
+		mkdirSync(disappearing);
+		const fs = await vi.importActual<typeof import("node:fs")>("node:fs");
+		await vi.mocked(existsSync).withImplementation((path) => {
+			const present = fs.existsSync(path);
+			if (present && path === disappearing) rmSync(disappearing, { recursive: true });
+			return present;
+		}, () => {
+			const { byExtension } = loadPluginRouting(plugins, {});
+			expect(byExtension.get(".first")?.pluginName).toBe("first");
+			expect(byExtension.get(".changing")?.pluginName).toBe("changing");
+			expect(byExtension.get(".last")?.pluginName).toBe("last");
+		});
+	});
+
 	it("reads .lsp.json and manifest lspServers, manifest winning on collision", () => {
 		writeFileSync(
 			join(dir, ".lsp.json"),
@@ -219,6 +250,16 @@ describe("extension routing", () => {
 		expect(routing.byExtension.get(".x")?.key).toBe("plugin:a:s1");
 		expect(routing.byExtension.get(".y")?.key).toBe("plugin:b:s2");
 		expect(routing.collisions).toEqual([]);
+	});
+
+	it("selects an enabled plugin, then a profile server, then the built-in for each extension", () => {
+		const plugin = server("demo", "custom", [".js"]);
+		const { byExtension } = resolveExtensionRouting([plugin]);
+		const profiles = resolveLanguageServers({ product: { command: "p", extensions: { ".js": "js", ".jsx": "jsx" } } }, "/p");
+		expect(routeForExtension(".js", byExtension, profiles)).toEqual({ kind: "plugin", server: plugin });
+		expect(routeForExtension(".jsx", byExtension, profiles)).toEqual({ kind: "profile", server: profiles[0] });
+		expect(routeForExtension(".mjs", byExtension, profiles)).toMatchObject({ kind: "builtin", languageId: "javascript" });
+		expect(routeForExtension(".txt", byExtension, profiles)).toBeUndefined();
 	});
 
 	it("is deterministic on collision (sorted by key, first wins) and records the loser", () => {

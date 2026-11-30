@@ -4,6 +4,7 @@ import { isDatedDuplicate } from "../../extensions/lib/models/model-catalog.ts";
 import {
 	BUILTIN_PROVIDER_POLICIES,
 	crossesProvider,
+	findConfigured,
 	forcedReasoningLevel,
 	isMovingAlias,
 	isReasoningMandatoryError,
@@ -80,6 +81,26 @@ const model = (provider: string, id: string, input = 1, api = "openai-responses"
 		contextWindow: 128_000,
 		maxTokens: 32_000,
 	}) as any;
+
+describe("findConfigured", () => {
+	const direct = model("openai", "gpt-6.2-sol");
+	const gateway = model("openrouter", "openai/gpt-6.2-sol");
+
+	it("keeps a qualified choice on its named provider when credentials change", () => {
+		expect(findConfigured([gateway, direct], "openai/gpt-6.2-sol")).toBe(direct);
+		expect(findConfigured([gateway], "openai/gpt-6.2-sol")).toBeUndefined();
+		expect(findConfigured([gateway], "openai/gpt-6.2")).toBeUndefined();
+		expect(findConfigured([gateway], "openrouter/openai/gpt-6.2-sol")).toBe(gateway);
+	});
+
+	it("prefers an exact ID to a prefix and still resolves prefixes within the named provider", () => {
+		const variant = model("openai", "gpt-6.2-sol-fast");
+		const available = [gateway, variant, direct];
+		expect(findConfigured(available, "gpt-6.2-sol")).toBe(direct);
+		expect(findConfigured(available, "openai/gpt-6.2-sol")).toBe(direct);
+		expect(findConfigured([gateway, direct], "openai/gpt-6.2")).toBe(direct);
+	});
+});
 
 /** pi's built-in language-model providers: every provider with at least one chat model. */
 const BUILTIN_PROVIDERS = getBuiltinProviders().filter((provider) => getBuiltinModels(provider).length > 0);

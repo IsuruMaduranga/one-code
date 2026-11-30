@@ -25,6 +25,8 @@
 import { readFileSync } from "node:fs";
 import { extname, isAbsolute, join, resolve } from "node:path";
 import { pathWithinBase, sanitizePathSegment } from "../../lib/plugins/plugin-root.ts";
+import { pluginLspConfigPath } from "../../lib/plugins/plugins.ts";
+import { brandedId } from "../../lib/profile/brand.mjs";
 import { normalizeExtension } from "../../lib/profile/language-servers.ts";
 
 export interface ResolvedPluginServer {
@@ -302,6 +304,16 @@ export interface ExtensionRouting {
 	collisions: string[];
 }
 
+export type PluginRoutes = ReadonlyMap<string, ResolvedPluginServer>;
+export const LSP_ROUTES_CHANNEL = brandedId("lsp-routes");
+
+/** Ask the running editor for its routes without triggering discovery before its first file. */
+export function sessionPluginRoutes(events: { emit(channel: string, data: unknown): void }): PluginRoutes | undefined {
+	let routes: PluginRoutes | undefined;
+	events.emit(LSP_ROUTES_CHANNEL, (active: PluginRoutes) => { routes = active; });
+	return routes;
+}
+
 /**
  * Extension → server routing across all plugins. Deterministic on collision:
  * servers sorted by plugin then server name, first claim wins, the loser is
@@ -322,6 +334,21 @@ export function resolveExtensionRouting(servers: ResolvedPluginServer[]): Extens
 		}
 	}
 	return { byExtension, collisions };
+}
+
+/** Read the enabled plugins' declarations without starting any server. */
+export function loadPluginRouting(plugins: readonly PluginServerSource[], env: NodeJS.ProcessEnv) {
+	const diagnostics: string[] = [];
+	const servers: ResolvedPluginServer[] = [];
+	for (const plugin of plugins) {
+		const lspConfig = pluginLspConfigPath(plugin);
+		const manifestServers = readManifestLspServers(plugin.path);
+		if (!lspConfig && manifestServers === undefined) continue;
+		const resolved = resolvePluginServers(plugin, lspConfig, manifestServers, env);
+		servers.push(...resolved.servers);
+		diagnostics.push(...resolved.diagnostics);
+	}
+	return { ...resolveExtensionRouting(servers), diagnostics };
 }
 
 /** LanguageId a plugin server uses for a path (routing already matched it). */

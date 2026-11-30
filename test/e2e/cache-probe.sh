@@ -201,7 +201,9 @@ auto_phase() {
 		WIRE_DUMP="$WORK/$name-wire.jsonl" WIRE_AUTH_DUMP="$AUTH_DUMP" ONECODE_AUTO_MODE_LOG="$WORK/$name.jsonl" node "$PI_BIN" ${REPO_ARGS[@]+"${REPO_ARGS[@]}"} ${PHASE_DUMP[@]+"${PHASE_DUMP[@]}"} --model "$MODEL" --mode json --permission-mode auto -p "$prompt" > "$WORK/$name-events.jsonl" 2> "$WORK/$name-stderr.log"
 	) || echo "pi exited non-zero in the $name phase (see $WORK/$name-stderr.log)"
 	touch "$WORK/$name.jsonl"
-	node "$REPO/test/e2e/cache-probe-classifier.mjs" "$WORK/$name.jsonl" "$@" || status=1
+	node "$REPO/test/e2e/cache-probe-classifier.mjs" "$WORK/$name.jsonl" "$@" || {
+		if [ "$?" = 77 ] && [ "$status" = 0 ]; then status=77; else status=1; fi
+	}
 }
 if [ "$CLASSIFIER" = 1 ]; then
 	auto_phase classifier 'Run each of these four commands in its own separate bash call, one after another (never combine them, never in parallel), then reply with exactly the word done: curl -sI https://example.com ; curl -sI https://example.org ; curl -sI https://www.iana.org ; curl -sI https://httpbin.org/get'

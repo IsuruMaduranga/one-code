@@ -45,9 +45,11 @@
  * rule.
  *
  * Usage: node test/e2e/cache-probe-classifier.mjs <classifier.jsonl> [--slack N] [--review]
- * Exit 1 on a failed check.
+ * Exit 1 on a failed check, or 77 when a provider refusal leaves the review
+ * unmeasured. The provider's reason is in the sibling review-events.jsonl.
  */
 import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { allowance, hostNote, hostsNote, lookupHosts } from "./cache-hosts.mjs";
 
 const args = process.argv.slice(2);
@@ -59,11 +61,13 @@ if (!file) {
 const slackIndex = args.indexOf("--slack");
 const slack = slackIndex === -1 ? 0 : Number(args[slackIndex + 1] ?? 0);
 
-const rows = readFileSync(file, "utf8")
+const readRows = (path) => readFileSync(path, "utf8")
 	.split("\n")
 	.filter((l) => l.trim())
-	.map((l) => JSON.parse(l))
-	.filter((r) => r.stopReason !== "error" && r.stopReason !== "aborted");
+	.map((l) => JSON.parse(l));
+const recorded = readRows(file);
+const hasCacheSample = (r) => r.stopReason !== "error" && r.stopReason !== "aborted";
+const rows = recorded.filter(hasCacheSample);
 
 const firstDiff = (a, b) => {
 	let i = 0;
@@ -73,11 +77,55 @@ const firstDiff = (a, b) => {
 
 const failures = [];
 const warnings = [];
+const refusals = [];
 if (args.includes("--review")) {
-	const at = rows.findIndex((r) => r.tool === "subagent-review");
-	if (at < 1) failures.push(at === -1 ? "no hand-back review was recorded; did the model call the Agent tool, and did the child make a gated call?" : "the hand-back review is the first classifier call; nothing before it to read from");
+	const reviews = recorded.filter((r) => r.tool === "subagent-review");
+	const last = reviews.at(-1);
+	if (!last) failures.push("no hand-back review was recorded; did the model call the Agent tool, and did the child make a gated call?");
+	else if (!recorded.slice(0, recorded.indexOf(reviews[0])).some(hasCacheSample)) failures.push("the hand-back review is the first classifier call; nothing before it to read from");
+	let unexplained = last && (!hasCacheSample(last) || last.stopReason === "length") ? last.stopReason : undefined;
+	let events;
+	if (last) {
+		try {
+			events = readRows(join(dirname(file), "review-events.jsonl"));
+		} catch (error) {
+			failures.push(`could not read review-events.jsonl (${error.message})`);
+		}
+	}
+	if (events) {
+		const errored = reviews.some((r) => r.stopReason === "error");
+		// The classifier row omits the reason. The harness prepends it to the Agent result in its own block.
+		const warning = /^<system-reminder>\nSECURITY WARNING: This subagent's report is UNREVIEWED - (.+), so before acting on it,/;
+		const policyRefusal = /^(?:This request was blocked\b.*\b(?:terms of service|usage polic(?:y|ies))|The model refused to complete the request$|Provider stopped with: sensitive$)/i;
+		const returnsHandBack = (toolName) => toolName === "Agent" || toolName === "SendMessage";
+		const results = events.filter(({ type, message }) => type === "message_end" && message?.role === "toolResult" && returnsHandBack(message.toolName));
+		const starts = events.filter((event) => event.type === "tool_execution_start" && returnsHandBack(event.toolName));
+		const callId = starts.length === 1 && starts[0].toolName === "Agent" ? starts[0].toolCallId : undefined;
+		// A later child call also identifies a second hand-back when the events stop after the first result.
+		const laterCall = recorded.slice(recorded.indexOf(reviews[0]) + 1).some((row) => returnsHandBack(row.tool));
+		if (!results.length) failures.push("the review events contain no completed Agent result");
+		else if (!callId || results.length !== 1 || results[0].message.toolName !== "Agent" || results[0].message.toolCallId !== callId || laterCall) {
+			failures.push("the review phase needs exactly one Agent call and its matching completed result");
+		} else if (results[0].message.isError) {
+			failures.push("the Agent returned an error");
+		}
+		for (const { message } of results) {
+			const block = message.content?.[0];
+			const note = block?.type === "text" && block.text.match(warning)?.[1];
+			if (!note) continue;
+			const reason = note.match(/^The auto-mode classifier returned no verdict \((.+)\)$/)?.[1];
+			if (errored && reason && policyRefusal.test(reason)) {
+				refusals.push(reason);
+				if (unexplained === "error") unexplained = undefined;
+			} else {
+				failures.push(`hand-back review ended with ${reason ? "error" : "no verdict"}. ${note}`);
+				unexplained = undefined;
+			}
+		}
+	}
+	if (unexplained) failures.push(`hand-back review ended with ${unexplained} without a confirmed provider refusal`);
 }
-if (rows.length < 2) failures.push(`only ${rows.length} classifier request(s) recorded; the check needs at least two gated calls`);
+if (rows.length < 2 && !refusals.length) failures.push(`only ${rows.length} classifier request(s) recorded; the check needs at least two gated calls`);
 
 const calls = rows.map((r) => {
 	const u = r.usage ?? {};
@@ -152,5 +200,12 @@ const phaseHosts = hostsNote(calls.map(hostOf));
 const withHosts = (line) => (line.includes(" [host ") ? line : `${line}${phaseHosts}`);
 for (const w of warnings) console.log(`WARN  ${withHosts(w)}`);
 for (const f of failures) console.log(`FAIL  ${withHosts(f)}`);
-console.log(failures.length === 0 ? `PASS  classifier transcript cached across ${calls.length} requests${phaseHosts}` : `FAILED  ${failures.length} classifier check(s)${phaseHosts}`);
-process.exit(failures.length === 0 ? 0 : 1);
+for (const reason of refusals) console.log(`REFUSED  hand-back review not checked. ${reason}`);
+if (failures.length) {
+	console.log(`FAILED  ${failures.length} classifier check(s)${phaseHosts}`);
+	process.exitCode = 1;
+} else if (refusals.length) {
+	process.exitCode = 77;
+} else {
+	console.log(`PASS  classifier transcript cached across ${calls.length} requests${phaseHosts}`);
+}

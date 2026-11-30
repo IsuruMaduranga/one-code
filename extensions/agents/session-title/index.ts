@@ -29,6 +29,7 @@ import { sessionOutlivesTurn } from "../../lib/notify/notifications.ts";
 import { isUserRun } from "../../lib/ui/prompt-options.ts";
 import { recordUsage } from "../../lib/notify/usage-bus.ts";
 import { requireText } from "../../lib/profile/profile.ts";
+import { redactSecretValues } from "../../lib/profile/secrets.ts";
 import { firstUserText, isNameableText, parseTitle, sessionTitleInput } from "./title.ts";
 
 const TITLE_MAX_TOKENS = 128; // a noun phrase, with room for a JSON wrapper
@@ -91,7 +92,7 @@ function sessionTitleExtension(pi: ExtensionAPI) {
 				sessionId: ctx.sessionManager.getSessionId(),
 				context: {
 					systemPrompt: words.system,
-					messages: [{ role: "user", content: sessionTitleInput(words, text), timestamp: Date.now() }],
+					messages: [{ role: "user", content: sessionTitleInput(words, redactSecretValues(text)), timestamp: Date.now() }],
 					tools: [],
 				},
 				signal: controller.signal,

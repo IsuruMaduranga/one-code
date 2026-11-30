@@ -31,7 +31,7 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { catalogModelFor, isDatedDuplicate } from "./model-catalog.ts";
 import { isAliasOrVariantId, modelsContainedToSession, pricedInput, supportsImageInput, vendorProfile } from "./model-policy.ts";
-import { isAutoSelectable, type ModelPrice, servedCatalogIds } from "./model-tier.ts";
+import { intrinsicTier, isAutoSelectable, type ModelPrice, servedCatalogIds } from "./model-tier.ts";
 
 export type PairingRole = "subagent" | "classifier";
 
@@ -190,6 +190,7 @@ export function pairedModel(
 		.filter(
 			(model) =>
 				catalogModelFor(model)?.id.toLowerCase() === wanted &&
+				intrinsicTier(model) !== "tiny" &&
 				(!opts.requireImageInput || supportsImageInput(model)) &&
 				notDearer(model) &&
 				accept(model),

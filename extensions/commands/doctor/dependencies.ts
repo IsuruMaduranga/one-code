@@ -14,22 +14,22 @@
 import { SETTINGS_DISPLAY } from "../../lib/profile/product-settings.ts";
 import { brand, envName } from "../../lib/profile/brand.mjs";
 import { POWERSHELL_KNOB } from "../../tools/powershell/policy.ts";
-import { type Dirent, existsSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { whichOnPath } from "../../lib/shell-run/which.ts";
 import { USERNS_FIX } from "../../lib/shell-run/sandbox-probe.ts";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { getProviderKind } from "pi-web-search/src/api.ts";
-import { installHint, serverInstallHint } from "../../tools/lsp/install-hints.ts";
-import { languageIdForPath, SERVERS } from "../../tools/lsp/servers.ts";
-import { typescriptPreflight } from "../../tools/lsp/servers.ts";
+import { installHint } from "../../tools/lsp/install-hints.ts";
+import type { PluginRoutes, PluginServerSource } from "../../tools/lsp/plugin-servers.ts";
 import { featureEnabled } from "../../lib/profile/profile.ts";
 import type { McpServer } from "../../tools/mcp/config.ts";
 import { BRAVE_KEY_ENV, resolveChain, TAVILY_KEY_ENV, type WebSearchSettings } from "../../tools/web/backends.ts";
 import type { Finding, ReportLine, ReportSection } from "./report.ts";
-import { lspResultText } from "../../tools/lsp/text.ts";
+import { checkLanguageServers } from "./language-servers.ts";
+export { projectLanguages } from "./language-servers.ts";
 
-export type DependencyNeed = "required" | "project" | "optional" | "unused";
+export type DependencyNeed = "required" | "project" | "optional" | "unused" | "unknown";
 
 export interface DependencyCheck {
 	name: string;
@@ -40,6 +40,8 @@ export interface DependencyCheck {
 	reason: string;
 	/** Install command when known. */
 	hint?: string;
+	/** A found executable has a missing prerequisite in a named package. */
+	warning?: string;
 }
 
 export type WebSearchRoute = "provider-native" | "brave" | "tavily" | "exa-free" | "none";
@@ -48,52 +50,6 @@ export interface DependencyReport {
 	checks: DependencyCheck[];
 	webSearch: { route: WebSearchRoute; detail: string };
 	findings: Finding[];
-}
-
-/** Folders the language scan never enters: dependencies, build output, virtual environments. */
-const SCAN_SKIP = new Set(["node_modules", "vendor", "dist", "build", "out", "target", "venv", "env", "__pycache__", "coverage"]);
-const SCAN_MAX_DEPTH = 4;
-const SCAN_MAX_ENTRIES = 5000;
-
-/**
- * Languages the working directory contains: by the LSP table's own root
- * markers, or by a source file the language server would open. The file scan
- * is bounded (a few levels deep, a few thousand entries, no dot, dependency
- * or build folders), so a project with `.py` files and no `pyproject.toml`,
- * or TypeScript under `web/src`, still counts.
- */
-export function projectLanguages(cwd: string): string[] {
-	const seen = new Map<string, string>(); // command → languageId (one per server binary)
-	for (const [languageId, config] of Object.entries(SERVERS)) {
-		if (seen.has(config.command)) continue;
-		if (config.rootMarkers.some((marker) => existsSync(join(cwd, marker)))) seen.set(config.command, languageId);
-	}
-	// One entry per server binary: the walk stops once every one is accounted for.
-	const servers = new Set(Object.values(SERVERS).map((config) => config.command)).size;
-	if (seen.size < servers) {
-		let visited = 0;
-		const walk = (dir: string, depth: number): void => {
-			let entries: Dirent[];
-			try {
-				entries = readdirSync(dir, { withFileTypes: true });
-			} catch {
-				return;
-			}
-			for (const entry of entries) {
-				if (++visited > SCAN_MAX_ENTRIES || seen.size === servers) return;
-				if (entry.name.startsWith(".")) continue;
-				if (entry.isDirectory()) {
-					if (depth < SCAN_MAX_DEPTH && !SCAN_SKIP.has(entry.name)) walk(join(dir, entry.name), depth + 1);
-					continue;
-				}
-				const languageId = languageIdForPath(entry.name);
-				const config = languageId ? SERVERS[languageId] : undefined;
-				if (languageId && config && !seen.has(config.command)) seen.set(config.command, languageId);
-			}
-		};
-		walk(cwd, 0);
-	}
-	return [...seen.values()];
 }
 
 /** Whether the model's provider has a search API of its own — pi-web-search's judgement, the same gate the web_search tool uses. */
@@ -107,6 +63,9 @@ export interface DependencyInput {
 	platform?: string;
 	/** pi's agent dir; its `bin/` holds the ripgrep pi downloads itself. */
 	agentDir?: string;
+	/** The enabled plugins already discovered for this report. */
+	enabledPlugins?: readonly PluginServerSource[];
+	lspRoutes?: PluginRoutes;
 	mcpServers: McpServer[];
 	sessionModel?: Model<Api>;
 	webSearchSettings: WebSearchSettings;
@@ -213,35 +172,10 @@ export function checkDependencies(input: DependencyInput): DependencyReport {
 	const rg = which("rg") ?? (bundledRg && existsSync(bundledRg) ? bundledRg : undefined);
 	checks.push({ name: "rg", found: !!rg, path: rg, need: "optional", reason: "faster code search when the model shells out to ripgrep", hint: installHint("ripgrep", platform) });
 
-	// Language servers matter only to a session that has the language-server tool.
-	const servers = featureEnabled("lsp") ? Object.entries(SERVERS) : [];
-	const languages = projectLanguages(cwd);
-	const seenCommands = new Set<string>();
-	for (const [languageId, config] of servers) {
-		if (seenCommands.has(config.command)) continue;
-		seenCommands.add(config.command);
-		const found = which(config.command);
-		const needed = languages.includes(languageId);
-		const family = Object.entries(SERVERS).filter(([, c]) => c.command === config.command).map(([id]) => id);
-		checks.push({
-			name: config.command,
-			found: !!found,
-			path: found,
-			need: needed ? "project" : "unused",
-			reason: `lsp_diagnostics for ${family.join("/")}${needed ? " (this project)" : ""}`,
-			hint: serverInstallHint(config.command, platform),
-		});
-		if (needed && !found) {
-			findings.push({
-				level: "warn",
-				text: `${config.command} is not installed, so the model gets no language-server diagnostics after editing ${family[0]} files here.`,
-				fix: serverInstallHint(config.command, platform) ? `Install it with: ${serverInstallHint(config.command, platform)}` : "Install it and make sure it is on your PATH.",
-			});
-		}
-		if (needed && found && config.command === "typescript-language-server") {
-			const preflight = typescriptPreflight(cwd);
-			if (preflight) findings.push({ level: "warn", text: lspResultText.failure(preflight) });
-		}
+	if (featureEnabled("lsp")) {
+		const servers = checkLanguageServers(input);
+		checks.push(...servers.checks);
+		findings.push(...servers.findings);
 	}
 
 	for (const server of input.mcpServers) {
@@ -280,17 +214,19 @@ export function webSearchRoute(input: Pick<DependencyInput, "env" | "sessionMode
 
 export function dependenciesSection(report: DependencyReport): ReportSection {
 	const lines: ReportLine[] = [];
-	const label: Record<DependencyNeed, string> = { required: "needed", project: "needed for this project", optional: "optional", unused: "not needed here" };
+	const label: Record<DependencyNeed, string> = { required: "needed", project: "needed for this project", optional: "optional", unused: "not needed here", unknown: "need unknown" };
 	const ordered = [...report.checks].sort((a, b) => rank(a) - rank(b));
 	for (const check of ordered) {
 		const state = check.found ? `found${check.path ? ` (${check.path})` : ""}` : "not found";
-		const level: ReportLine["level"] = check.found ? (check.need === "unused" ? "dim" : "ok") : check.need === "unused" || check.need === "optional" ? "dim" : "warn";
-		const hint = !check.found && check.hint && check.need !== "unused" ? ` — install: ${check.hint}` : "";
-		lines.push({ text: `${check.name}: ${state} · ${label[check.need]} · ${check.reason}${hint}`, level });
+		const relevant = check.need !== "unused" && check.need !== "unknown";
+		const missing = !check.found && relevant && check.need !== "optional";
+		const level: ReportLine["level"] = check.warning || missing ? "warn" : check.found && relevant ? "ok" : "dim";
+		const hint = !check.found && check.hint && relevant ? ` — install: ${check.hint}` : "";
+		lines.push({ text: `${check.name}: ${state} · ${label[check.need]} · ${check.reason}${hint}${check.warning ? ` · ${check.warning}` : ""}`, level });
 	}
 	lines.push({ text: `Web search: ${report.webSearch.detail}`, level: report.webSearch.route === "exa-free" ? "dim" : "ok" });
 	return { title: "Dependencies", lines };
 }
 
-const NEED_RANK: Record<DependencyNeed, number> = { required: 0, project: 1, optional: 2, unused: 3 };
+const NEED_RANK: Record<DependencyNeed, number> = { required: 0, project: 1, optional: 2, unused: 3, unknown: 3 };
 const rank = (check: DependencyCheck): number => NEED_RANK[check.need] * 2 + (check.found ? 1 : 0);

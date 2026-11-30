@@ -41,12 +41,12 @@ export function listKey(api: string): "messages" | "input" | "contents" {
  */
 const DATA_FIELDS: ReadonlySet<string> = new Set(["input", "args", "arguments", "input_schema", "inputSchema", "parameters"]);
 
-/** `value` without cache markers (`cache_control`, Bedrock `cachePoint` blocks), deeply, except inside `DATA_FIELDS`. */
-export function stripMarkers<T>(value: T): T {
-	if (Array.isArray(value)) return value.filter((item) => !isCachePoint(item)).map(stripMarkers) as T;
-	if (!isPlainObject(value)) return value;
+/** Remove cache markers outside `DATA_FIELDS`. A Bedrock wire tail keeps byte arrays. Records use numbered JSON properties. */
+export function stripMarkers<T>(value: T, preserveBytes = false): T {
+	if (Array.isArray(value)) return value.filter((item) => !isCachePoint(item)).map((item) => stripMarkers(item, preserveBytes)) as T;
+	if (!isPlainObject(value) || (preserveBytes && ArrayBuffer.isView(value))) return value;
 	const out: Record<string, unknown> = {};
-	for (const [key, item] of Object.entries(value)) if (key !== "cache_control") out[key] = DATA_FIELDS.has(key) ? item : stripMarkers(item);
+	for (const [key, item] of Object.entries(value)) if (key !== "cache_control") out[key] = DATA_FIELDS.has(key) ? item : stripMarkers(item, preserveBytes);
 	return out as T;
 }
 
@@ -731,22 +731,32 @@ function listMarker(list: readonly unknown[]): unknown {
 	return undefined;
 }
 
+/** Bedrock places its conversation cache point at the end of a final user message. */
+function bedrockUserContent(message: unknown): unknown[] | undefined {
+	return isPlainObject(message) && message.role === "user" && Array.isArray(message.content) ? message.content : undefined;
+}
+
 /**
  * The recorded request `base` as a body to send again, under `payload`'s
  * request-only fields (a cache warm that outlived the instance that sent it:
- * pi's own rendering of its context is the cut tail). pi's conversation
- * marker goes back on the last block before the trailing directives, where pi
- * put it.
+ * pi's own rendering of its context is the cut tail). The adapter's cache
+ * marker returns to the end of the conversation before any trailing directives.
  */
 export function recordedBody(base: RecordedRequest, payload: WirePayload, api: string): WirePayload {
 	const list = cloneRecordedList(base.list, api);
-	const mark = listMarker(payloadList(payload, api));
+	const live = payloadList(payload, api);
 	const last = list[appendPoint(list, api) - 1];
-	if (mark !== undefined && isPlainObject(last)) {
-		const blocks = Array.isArray(last.content) ? last.content : undefined;
-		const target = blocks?.at(-1);
-		if (isPlainObject(target)) target.cache_control = mark;
-		else if (!blocks) last.cache_control = mark;
+	if (api === "bedrock-converse-stream") {
+		const point = bedrockUserContent(live.at(-1))?.at(-1);
+		if (isCachePoint(point)) bedrockUserContent(last)?.push(point);
+	} else {
+		const mark = listMarker(live);
+		if (mark !== undefined && isPlainObject(last)) {
+			const blocks = Array.isArray(last.content) ? last.content : undefined;
+			const target = blocks?.at(-1);
+			if (isPlainObject(target)) target.cache_control = mark;
+			else if (!blocks) last.cache_control = mark;
+		}
 	}
 	return withRequestFields(underRecordedHead(base, payload, api, list), payload);
 }

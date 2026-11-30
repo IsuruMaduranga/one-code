@@ -35,19 +35,17 @@ export function installHint(tool: string, platform: string = process.platform): 
 	return platform === "win32" ? byPlatform.win32 : platform === "darwin" ? byPlatform.darwin : byPlatform.linux;
 }
 
-/**
- * The install command for a built-in server on `platform`: the package-manager
- * ones (jdtls) per platform, the rest as in `INSTALL_HINTS`. The doctor
- * renders a report for an injected platform, so it must not read the
- * module-load default frozen into `INSTALL_HINTS`.
- */
+const TYPESCRIPT_SERVER_INSTALL = "npm install -g typescript-language-server";
+
+/** The doctor's install hint for the executable on the requested platform. It checks the project's compiler separately. */
 export function serverInstallHint(command: string, platform: string = process.platform): string | undefined {
+	if (command === "typescript-language-server") return TYPESCRIPT_SERVER_INSTALL;
 	return PACKAGE_MANAGER_HINTS[command] ? installHint(command, platform) : INSTALL_HINTS[command];
 }
 
 /** Install commands for the built-in table's servers (and their npm siblings). */
 export const INSTALL_HINTS: Record<string, string> = {
-	"typescript-language-server": `npm install -g typescript-language-server (and in the project: ${TYPESCRIPT_PROJECT_INSTALL} — the server never uses a global TypeScript)`,
+	"typescript-language-server": `${TYPESCRIPT_SERVER_INSTALL} (and in the project: ${TYPESCRIPT_PROJECT_INSTALL} — the server never uses a global TypeScript)`,
 	"pyright-langserver": "npm install -g pyright",
 	gopls: "go install golang.org/x/tools/gopls@latest",
 	"rust-analyzer": "rustup component add rust-analyzer",

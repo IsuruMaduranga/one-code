@@ -296,12 +296,15 @@ function effortExtension(pi: ExtensionAPI) {
 		return report(ctx, `Effort: ${actual}${note}`);
 	};
 
+	const checkReasoningSupport = (ctx: ExtensionContext, supported: ThinkingLevel[]): boolean => {
+		if (supported.some((level) => level !== "off")) return true;
+		report(ctx, `${modelLabel(ctx)} doesn't support reasoning effort.`);
+		return false;
+	};
+
 	const showSlider = async (ctx: ExtensionContext): Promise<string | void> => {
 		const supported = supportedLevels(ctx);
-		if (!supported.some((level) => level !== "off")) {
-			ctx.ui.notify(`${modelLabel(ctx)} doesn't support reasoning effort.`, "info");
-			return;
-		}
+		if (!checkReasoningSupport(ctx, supported)) return;
 		const enabled = enabledStops(supported);
 
 		// Start on the current stop, snapped onto a stop this model can actually
@@ -374,16 +377,16 @@ function effortExtension(pi: ExtensionAPI) {
 				}
 				// A plain level the model can't reach would silently clamp to something
 				// else; refuse it and name what this model does support instead.
-				if (parsed !== ULTRACODE) {
-					const supported = supportedLevels(ctx);
-					if (!supported.includes(parsed as ThinkingLevel)) {
-						report(
-							ctx,
-							`Effort "${parsed}" isn't supported by ${modelLabel(ctx)} — it supports ${supported.join(", ")} (shift+tab cycles these).`,
-							true,
-						);
-						return;
-					}
+				const supported = supportedLevels(ctx);
+				if (parsed === ULTRACODE) {
+					if (!checkReasoningSupport(ctx, supported)) return;
+				} else if (!supported.includes(parsed)) {
+					report(
+						ctx,
+						`Effort "${parsed}" isn't supported by ${modelLabel(ctx)} — it supports ${supported.join(", ")} (shift+tab cycles these).`,
+						true,
+					);
+					return;
 				}
 				return applyChoice(parsed, ctx);
 			}

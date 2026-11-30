@@ -254,7 +254,7 @@ export function extendPayload(capture: RequestCapture, tail: Record<string, unkn
 	const key = listKey(capture.api);
 	const base = capture.payload[key] as unknown[];
 	// The tail's own markers are dropped: the capture's mark the entry the session wrote.
-	const extra = stripMarkers(Array.isArray(tail[key]) ? (tail[key] as unknown[]) : []);
+	const extra = stripMarkers(Array.isArray(tail[key]) ? (tail[key] as unknown[]) : [], capture.api === "bedrock-converse-stream");
 	const list =
 		capture.api === "anthropic-messages"
 			? settleSystemMessages(appendAnthropic(base, extra), capture.api, base.length)

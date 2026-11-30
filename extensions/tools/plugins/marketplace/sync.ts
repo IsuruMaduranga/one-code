@@ -8,9 +8,10 @@
 
 import { brand } from "../../../lib/profile/brand.mjs";
 import { existsSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { readJsonFile, writeJsonAtomic } from "../../../lib/core/atomic-write.ts";
 import { fetchWithTimeout } from "../../../lib/core/fetch-timeout.ts";
+import { tryRealpath } from "../../../lib/profile/paths.ts";
 import { gitClone, gitUpdate } from "./git.ts";
 import { writeKnownMarketplace } from "./registry.ts";
 import {
@@ -45,6 +46,18 @@ function cloneUrl(source: MarketplaceSource): string | undefined {
 }
 
 const FETCH_TIMEOUT_MS = 10_000;
+const STANDARD_MANIFEST = join(".claude-plugin", "marketplace.json");
+
+function localManifestRoot(path: string): string {
+	const folder = dirname(path);
+	const root = dirname(folder);
+	const layout = join(basename(folder), basename(path));
+	if (layout === STANDARD_MANIFEST) return root;
+	if (layout.toLowerCase() !== STANDARD_MANIFEST) return folder;
+	// A different capitalization can name the same manifest or a separate file.
+	const selected = tryRealpath(path);
+	return selected && selected === tryRealpath(join(root, STANDARD_MANIFEST)) ? root : folder;
+}
 
 async function fetchManifestJson(url: string): Promise<unknown> {
 	return fetchWithTimeout(
@@ -100,7 +113,7 @@ export async function syncMarketplace(
 		}
 		if (existsSync(dest)) {
 			contentRoot = dest;
-			manifestPath = join(dest, ".claude-plugin", "marketplace.json");
+			manifestPath = join(dest, STANDARD_MANIFEST);
 		}
 	} else if (source.source === "url") {
 		const cache = installLocationFor(root, name, source);
@@ -121,10 +134,10 @@ export async function syncMarketplace(
 		if (existsSync(cache)) manifestPath = cache;
 	} else if (source.source === "file") {
 		manifestPath = source.path;
-		contentRoot = join(source.path, "..", "..");
+		contentRoot = localManifestRoot(manifestPath);
 	} else if (source.source === "directory") {
 		contentRoot = source.path;
-		manifestPath = join(source.path, ".claude-plugin", "marketplace.json");
+		manifestPath = join(source.path, STANDARD_MANIFEST);
 	}
 
 	let manifest: MarketplaceManifest | undefined;

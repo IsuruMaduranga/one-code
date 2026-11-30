@@ -111,6 +111,20 @@ describe("resolveSubagentModel: aliases", () => {
 		expect(resolution.model?.id).toBe("anthropic/claude-haiku-4.5");
 	});
 
+	it.each([
+		["opus", "5.5", "5"],
+		["fable", "5.2", "5.1"],
+	])("prefers the ordinary %s endpoint in the same generation", (alias, current, previous) => {
+		const endpoint = (version: string) => model("vercel-ai-gateway", `anthropic/claude-${alias}-${version}`);
+		const ordinary = endpoint(current);
+		const fast = endpoint(`${current}-fast`);
+		const sessionModel = endpoint(previous);
+		const available = [fast, sessionModel, ordinary];
+		expect(resolveSubagentModel({ requested: `vercel-ai-gateway/${fast.id}`, sessionModel, available }).model).toBe(fast);
+		expect(resolveSubagentModel({ requested: alias, sessionModel, available: [sessionModel, fast] }).model).toBe(fast);
+		expect(resolveSubagentModel({ requested: alias, sessionModel, available }).model).toBe(ordinary);
+	});
+
 	it("resolves Claude Code aliases within the session's provider, preferring undated ids", () => {
 		const resolution = resolveSubagentModel({
 			requested: "haiku",

@@ -55,7 +55,7 @@ import { RunOutcomeLatch } from "../../lib/notify/interrupt.ts";
 import { querySessionWork } from "../../lib/notify/session-work.ts";
 import { defaultDiscoverRoots } from "../../lib/plugins/plugins.ts";
 import { appendHookLog, formatDebugLine, hooksDebugEnabled, hooksLogPath } from "./debug.ts";
-import { runHookCommand } from "./executor.ts";
+import { defaultHookShell, runHookCommand } from "./executor.ts";
 import { PRECOMPACT_INSTRUCTIONS_CHANNEL, type PreCompactInstructions } from "../../lib/request/precompact-instructions.ts";
 import { changedSince, type FileSnapshot, fileToolTarget, snapshotFile } from "./formatter-notice.ts";
 import { matcherApplies, ccToolName, toolMatchCandidates, ccToolInput, nativeToolInput } from "../../lib/rules/hook-matcher.ts";
@@ -213,11 +213,16 @@ function hooksExtension(pi: ExtensionAPI) {
 
 		const matched: MatchedHook[] = [];
 		for (const source of sources) {
+			const commands = new Map<string, HookCommand>();
 			for (const entry of source.config[event] ?? []) {
 				const applies = matchValue.ignoreMatcher || matcherApplies(entry.matcher, matchValue.candidates ?? []);
 				if (!applies) continue;
-				for (const hook of entry.hooks) matched.push({ source, hook });
+				for (const hook of entry.hooks) {
+					// Keep the last matching options at the command's original position.
+					commands.set(`${hook.shell ?? defaultHookShell()}\0${hook.command}`, hook);
+				}
 			}
+			for (const hook of commands.values()) matched.push({ source, hook });
 		}
 		return matched;
 	};

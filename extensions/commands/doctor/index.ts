@@ -60,6 +60,7 @@ import { applyDoctorKey, decodeDoctorKey, type DoctorViewerState, renderDoctorVi
 import { announceArgumentHint, extendingCompletions } from "../../lib/ui/argument-hints.ts";
 import { announceLocalCommand } from "../../lib/ui/local-command.ts";
 import { registeredMcpServers } from "../../tools/mcp/config.ts";
+import { sessionPluginRoutes } from "../../tools/lsp/plugin-servers.ts";
 import { sourceSwitchStatus, sourcesOff } from "../../lib/profile/sources.ts";
 import { promptCommandText } from "../../lib/plugins/skill-invoke.ts";
 import { projectSessionsDir } from "../../lib/request/persisted-output.ts";
@@ -191,6 +192,7 @@ function doctorExtension(pi: ExtensionAPI) {
 		let manager: SettingsManager | undefined;
 		const piSettings = () => (manager ??= SettingsManager.create(ctx.cwd, piPaths.agentDir));
 		return buildDoctorReport({
+			lspRoutes: sessionPluginRoutes(pi.events),
 			env: {
 				cwd: ctx.cwd,
 				home,

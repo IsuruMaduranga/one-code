@@ -8,7 +8,7 @@ import { DESKTOP_NOTIFICATION_CHANNEL } from "../../extensions/lib/notify/deskto
 import { createFakeCtx, createFakePi } from "./helpers/fake-pi.ts";
 import { envName } from "../../extensions/lib/profile/brand.mjs";
 
-vi.mock("../../extensions/safety/hooks/executor.ts", () => ({ runHookCommand: vi.fn() }));
+vi.mock("../../extensions/safety/hooks/executor.ts", () => ({ defaultHookShell: () => "bash", runHookCommand: vi.fn() }));
 const USER_SOURCES = [
 	{
 		scope: "user",

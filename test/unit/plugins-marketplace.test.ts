@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchInstallCounts, formatInstallCount, readCachedCounts } from "../../extensions/tools/plugins/counts.ts";
 import { installPlugin, uninstallPlugin } from "../../extensions/tools/plugins/install/install.ts";
@@ -11,6 +11,7 @@ import { sanitizePathSegment } from "../../extensions/lib/plugins/plugin-root.ts
 import { versionedCachePath, withinBase } from "../../extensions/tools/plugins/install/paths.ts";
 import { ensureOfficialRegistered, isStale, OFFICIAL_MARKETPLACE_NAME } from "../../extensions/tools/plugins/marketplace/official.ts";
 import { parseMarketplaceInput } from "../../extensions/tools/plugins/marketplace/parse.ts";
+import { MarketplaceOperations } from "../../extensions/tools/plugins/marketplace/operations.ts";
 import {
 	availableMarketplaceName,
 	readKnownMarketplaces,
@@ -29,6 +30,26 @@ afterEach(() => {
 	rmSync(root, { recursive: true, force: true });
 	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
+});
+
+it("allows removal after the last operation for that marketplace settles", async () => {
+	const operations = new MarketplaceOperations();
+	let finish!: () => void;
+	const refresh = operations.track("refresh alpha", new Promise<void>((resolve) => { finish = resolve; }), "alpha");
+	const failed = operations.track("refresh alpha", Promise.reject(new Error("offline")), "alpha");
+	const counts = operations.track("install counts", Promise.resolve(5));
+	expect(operations.labels).toEqual(["refresh alpha", "install counts"]);
+	expect(operations.canRemove("alpha")).toBe(false);
+	expect(operations.canRemove("bravo")).toBe(true);
+	await expect(failed).rejects.toThrow("offline");
+	await expect(counts).resolves.toBe(5);
+	expect(operations.labels).toEqual(["refresh alpha"]);
+	expect(operations.canRemove("alpha")).toBe(false);
+	expect(operations.active).toBe(true);
+	finish();
+	await refresh;
+	expect(operations.canRemove("alpha")).toBe(true);
+	expect(operations.active).toBe(false);
 });
 
 describe("parseMarketplaceInput", () => {
@@ -177,6 +198,45 @@ describe("known marketplaces registry", () => {
 });
 
 describe("syncMarketplace (offline sources)", () => {
+	it.each([
+		["catalog.json", "."],
+		[join(".claude-plugin", "marketplace.json"), "."],
+		[join(".claude-plugin", "catalog.json"), ".claude-plugin"],
+	])("installs a relative plugin from the selected manifest %s", async (manifestFile, contentDir) => {
+		const catalog = join(root, "team");
+		const manifest = join(catalog, manifestFile);
+		mkdirSync(dirname(manifest), { recursive: true });
+		writeFileSync(manifest, JSON.stringify({ name: "team", plugins: [{ name: "demo", source: "./plugins/demo" }] }));
+		const plugin = join(catalog, contentDir, "plugins", "demo");
+		mkdirSync(plugin, { recursive: true });
+		writeFileSync(join(plugin, "README.md"), "Team plugin");
+
+		const snapshot = await syncMarketplace(root, "team", {
+			source: { source: "file", path: manifest }, installLocation: manifest, lastUpdated: "",
+		});
+		expect(snapshot.errors).toEqual([]);
+		const installed = await installPlugin(root, "team", snapshot.manifest!.plugins[0], snapshot.contentRoot);
+		expect(readFileSync(join(installed.installPath, "README.md"), "utf8")).toBe("Team plugin");
+	});
+
+	it("uses the standard root for a different capitalization only when it opens the same manifest", async () => {
+		const standard = join(root, ".claude-plugin", "marketplace.json");
+		const selected = join(root, ".CLAUDE-PLUGIN", "Marketplace.json");
+		const manifest = JSON.stringify({ name: "team", plugins: [] });
+		mkdirSync(dirname(standard));
+		writeFileSync(standard, manifest);
+		const sameFile = existsSync(selected);
+		if (!sameFile) {
+			mkdirSync(dirname(selected), { recursive: true });
+			writeFileSync(selected, manifest);
+		}
+		const snapshot = await syncMarketplace(root, "team", {
+			source: { source: "file", path: selected }, installLocation: selected, lastUpdated: "",
+		});
+		expect(snapshot.errors).toEqual([]);
+		expect(snapshot.contentRoot).toBe(sameFile ? root : dirname(selected));
+	});
+
 	it("directory source reads .claude-plugin/marketplace.json in place", async () => {
 		const dir = join(root, "local-mp");
 		mkdirSync(join(dir, ".claude-plugin"), { recursive: true });
