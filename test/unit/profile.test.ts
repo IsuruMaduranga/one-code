@@ -39,11 +39,16 @@ const endsWith = (paths: string[], entry: string) => paths.some((p) => p.replace
 const tool = (name: string) => ({ name, label: name, description: name, parameters: {}, execute: async () => ({ content: [], details: {} }) });
 
 describe("a profile's source provider", () => {
+	const exportError = 'export a named "sources" object with an open({ home }) method';
+	const viewError = "sources.open({ home }) must return a source view object synchronously";
 	it.each([
-		["export const sources = { open: () => ({ name: 'Fixture source' }) };", true],
-		["export default { open: () => ({ name: 'Fixture source' }) };", false],
-		["export const sources = {};", false],
-	])("loads a named provider or stops with the module and the required export (%s)", (source, valid) => {
+		["export const sources = { open: () => ({ name: 'Fixture source' }) };", "Fixture source", ""],
+		["export const sources = { open: () => ({}) };", "undefined", ""],
+		["export default { open: () => ({ name: 'Fixture source' }) };", "", exportError],
+		["export const sources = {};", "", exportError],
+		["export const sources = { async open() { return { name: 'Fixture source' }; } };", "", viewError],
+		["export const sources = { open: () => undefined };", "", viewError],
+	])("opens a source view or names the invalid part of the provider (%s)", (source, name, error) => {
 		const { cwd } = tempHome("profile-sources-");
 		const path = join(cwd, "provider.mjs");
 		writeFileSync(path, source);
@@ -56,12 +61,11 @@ describe("a profile's source provider", () => {
 			console.log(openSources(process.cwd()).name);
 		`;
 		const run = spawnSync(process.execPath, ["--input-type=module", "-e", script, path], { cwd, encoding: "utf8" });
-		expect(run.status, run.stderr).toBe(valid ? 0 : 1);
-		if (valid) expect(run.stdout.trim()).toBe("Fixture source");
-		else {
+		expect(run.status, run.stderr).toBe(error ? 1 : 0);
+		if (error) {
 			expect(run.stderr).toContain(path);
-			expect(run.stderr).toContain('export a named "sources" object with an open({ home }) method');
-		}
+			expect(run.stderr).toContain(error);
+		} else expect(run.stdout.trim()).toBe(name);
 	});
 });
 
