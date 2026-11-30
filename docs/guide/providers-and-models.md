@@ -132,8 +132,9 @@ role has its own rule, built on the model tiers that
   If your provider serves an eligible model from the same vendor released
   after the table's date, this rule applies to that vendor until the next
   table update. If nothing qualifies, your own model does the job.
-- **The reader** (web fetch answers, recaps) uses the cheapest model that
-  isn't tiny.
+- **The reader** picks the lowest-priced eligible non-tiny alternative on
+  your provider, or your session model if none qualifies. One Code uses
+  this choice for web fetch answers, standalone recaps, and session titles.
 
 You can choose the subagent and classifier models yourself with `/subagent`
 and `/auto-mode model`. Naming a model is choosing it, even on another
