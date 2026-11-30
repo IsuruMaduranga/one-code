@@ -75,6 +75,16 @@ describe("SessionTurnTracker", () => {
 		expect(first.usage).toMatchObject({ total: 30, cost: 0.01 });
 	});
 
+	it("includes the final provider usage in a stopped turn's pending report", () => {
+		const tracker = new SessionTurnTracker();
+		tracker.beginTurn();
+		tracker.markAborted();
+		const stopped = tracker.turnOutcome();
+		tracker.process(assistantEnd("", { totalTokens: 17 }, "aborted"));
+		tracker.process(settled);
+		expect(stopped.usage.total).toBe(17);
+	});
+
 	it("captures a provider error and clears it on a later successful message", () => {
 		const t = new SessionTurnTracker();
 		t.beginTurn();
