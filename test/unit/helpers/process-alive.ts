@@ -13,6 +13,17 @@ export const alive = (pid: number): boolean => {
 	}
 };
 
+/** Whether a POSIX process has exited, even if its parent has yet to reap it. */
+export const exited = (pid: number): boolean => {
+	// Include ourselves so ps succeeds when the target disappears between polls.
+	const rows = execFileSync("ps", ["-o", "pid=,stat=", "-p", `${process.pid},${pid}`], { encoding: "utf8" });
+	for (const row of rows.trim().split("\n")) {
+		const [id, state] = row.trim().split(/\s+/);
+		if (Number(id) === pid) return state.startsWith("Z");
+	}
+	return true;
+};
+
 /** A process's parent pid and process group, read from `ps` (POSIX only). */
 export const parentAndGroup = (pid: number): { ppid: number; pgid: number } => {
 	const [ppid, pgid] = execFileSync("ps", ["-o", "ppid=,pgid=", "-p", String(pid)], { encoding: "utf8" }).trim().split(/\s+/).map(Number);
