@@ -120,8 +120,8 @@ mkdir -p "$S/proj"
 echo "smoke: launching onecode -p (no credentials expected)"
 OUT="$S/out.txt"
 set +e
-env -i HOME="$S/home" PATH="$PATH" TERM=xterm-256color \
-  "$BIN" -p "Reply with the single word ok" </dev/null >"$OUT" 2>&1
+(cd "$S/proj" && env -i HOME="$S/home" PATH="$PATH" TERM=xterm-256color \
+  "$BIN" -p "Reply with the single word ok") </dev/null >"$OUT" 2>&1
 STATUS=$?
 set -e
 
