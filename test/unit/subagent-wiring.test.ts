@@ -1246,6 +1246,26 @@ describe("the launch result's count of agents", () => {
 // design.md section 14: a /tree switch used to add the selected branch's runs
 // to the abandoned branch's, which stayed addressable by SendMessage and list_agents.
 describe("subagent runs follow a /tree switch", () => {
+	it("forgets a stopped agent from the abandoned branch while its worktree is being removed", async () => {
+		fakeResident();
+		vi.spyOn(worktrees, "isGitRepo").mockResolvedValue(true);
+		vi.spyOn(worktrees, "createWorktree").mockResolvedValue({ path: dir, branch: "fixture", baseCommit: "abc" });
+		let finishCleanup!: (removed: boolean) => void;
+		const cleanup = vi.spyOn(worktrees, "cleanupWorktree").mockReturnValue(new Promise((resolve) => { finishCleanup = resolve; }));
+		const h = await mount();
+		const spawned = await h.call("Agent", { subagent_type: "general-purpose", name: "old-branch", task: "Summarize", isolation: "worktree" }) as { details: { agentRuns: AgentRunRecord[] } };
+		const [record] = spawned.details.agentRuns;
+		writeFileSync(join(record.sessionSearchDir, "child.jsonl"), "");
+		await h.call("task_stop", { task_id: record.taskId });
+		expect(cleanup).toHaveBeenCalledOnce();
+		await h.fake.fire("session_tree", {}, h.ctx); // The selected branch has no recorded agent.
+		finishCleanup(false);
+		await vi.advanceTimersByTimeAsync(0);
+		const listing = await h.call("list_agents", {}) as { details: { agents: unknown[] } };
+		expect(listing.details.agents).toEqual([]);
+		expect(await h.call("SendMessage", { to: "old-branch", message: "Continue" })).toMatchObject({ isError: true });
+	});
+
 	it("lists only the selected branch's runs", async () => {
 		const run = (name: string): AgentRunRecord => ({ taskId: `id-${name}`, name, agent: "general-purpose", cwd: dir, sessionFile: join(dir, `${name}.jsonl`), sessionSearchDir: dir });
 		const h = await mount([run("abandoned")]);

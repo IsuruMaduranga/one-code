@@ -403,7 +403,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 	// going, a resident between turns and a nested run (recorded only in memory)
 	// stay reachable, and so do names held for spawns in flight.
 	pi.on("session_tree", (_event, ctx) => {
-		registry.retain((record) => liveRuns.get(record.taskId)?.status === "running" || residents.has(record.taskId) || parentTaskOf.has(record.taskId));
+		registry.retain((record) => liveRuns.get(record.taskId)?.status === "running" || residents.get(record.taskId)?.handle.exited() === false || parentTaskOf.has(record.taskId));
 		reconstructRuns(ctx);
 	});
 	pi.on("session_shutdown", async () => {
