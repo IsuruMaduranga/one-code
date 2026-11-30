@@ -159,6 +159,21 @@ describe("known marketplaces registry", () => {
 		register();
 		expect(Object.keys(readKnownMarketplaces(root))).toEqual(["company", OFFICIAL_MARKETPLACE_NAME]);
 	});
+
+	it("keeps the registry link when the official marketplace cannot read its target", ({ skip }) => {
+		const path = join(root, "known_marketplaces.json");
+		const target = join(root, "shared.json");
+		try {
+			symlinkSync(target, path, "file");
+		} catch (error) {
+			if (process.platform === "win32" && (error as NodeJS.ErrnoException).code === "EPERM") return skip();
+			throw error;
+		}
+		expect(() => ensureOfficialRegistered(root, join(root, "official"))).toThrow(path);
+		const company = { source: { source: "directory", path: root }, installLocation: root, lastUpdated: "2026-11-30" };
+		writeFileSync(target, JSON.stringify({ company }));
+		expect(readKnownMarketplaces(root)).toEqual({ company });
+	});
 });
 
 describe("syncMarketplace (offline sources)", () => {

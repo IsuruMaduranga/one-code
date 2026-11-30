@@ -20,7 +20,7 @@
  * `home === os.homedir()`.
  */
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readJsonFile, writeJsonAtomic } from "../core/atomic-write.ts";
 import { findProjectRoot } from "../context/git.ts";
@@ -68,7 +68,8 @@ export function productProjectSettingsPathFor(root: string, home: string, env: N
  * A missing file is an empty object (the writer creates it).
  */
 export function readSettingsForWrite(path: string): Record<string, unknown> {
-	if (!existsSync(path)) return {};
+	// A dangling link is an existing settings path. Leave it in place for its target to return.
+	if (!lstatSync(path, { throwIfNoEntry: false })) return {};
 	const parsed = JSON.parse(readFileSync(path, "utf-8")) as unknown;
 	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
 		throw new Error(`${path}: root must be a JSON object`);
