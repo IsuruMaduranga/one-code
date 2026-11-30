@@ -179,6 +179,10 @@ describe("the /help panel", () => {
 		expect(lines).toContain(`  ${"/cmd29".padEnd(12)}Command 29`);
 		expect(lines.some((line) => line.startsWith("  ↑ "))).toBe(true);
 		expect(lines.at(-1)).toBe("  ←/→ to switch · ↑/↓ to scroll · Esc to close");
+		// Growing the window moves its visible bottom. The first Up starts there.
+		const tallerRows = helpListRows(height + 5, 100, 1);
+		applyHelpKey(state, "up", data, tallerRows);
+		expect(state.scroll).toBe(data.commands.length - tallerRows - 1);
 	});
 
 	it("says how to add a custom command when there is none", () => {

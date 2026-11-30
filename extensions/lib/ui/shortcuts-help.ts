@@ -110,7 +110,8 @@ export function applyHelpKey(state: HelpState, key: string | undefined, data: He
 	const rows = list ? listRows : (window?.rows ?? 0);
 	if (length === 0) return undefined;
 	const max = Math.max(0, length - Math.max(1, rows));
-	state.scroll = Math.min(max, Math.max(0, state.scroll + (key === "up" ? -1 : 1)));
+	const visibleScroll = Math.min(state.scroll, max);
+	state.scroll = Math.min(max, Math.max(0, visibleScroll + (key === "up" ? -1 : 1)));
 	return undefined;
 }
 
