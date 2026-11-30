@@ -80,6 +80,14 @@ describe("mergeDeclarations", () => {
 		expect(mergeDeclarations([recorded], [live])).toEqual([{ ...live, defer_loading: true }]);
 	});
 
+	it("merges Chat Completions custom tools by name and updates their grammars", () => {
+		const tool = (name: string, definition: string) => ({
+			type: "custom", custom: { name, format: { type: "grammar", grammar: { syntax: "regex", definition } } },
+		});
+		const live = [tool("label", "[0-9]+"), tool("color", "red|blue")];
+		expect(mergeDeclarations([tool("label", "[a-z]+")], live)).toEqual(live);
+	});
+
 	// pi 1.6 sends the root `additionalProperties` on Anthropic; a deferred
 	// declaration and one recorded on an earlier pi lack it. A load must not
 	// move the tools array for that keyword alone.

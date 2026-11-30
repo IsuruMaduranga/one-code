@@ -94,6 +94,16 @@ describe("spliceRequest on a pi 1.4.0 record", () => {
 		expect(added.tools.map((tool) => tool.name)).toEqual(["read"]);
 	});
 
+	it("appends a changed custom tool grammar once, keeping the recorded input prefix", () => {
+		const tool = (definition: string) => ({ type: "custom", name: "label", format: { type: "grammar", syntax: "regex", definition } });
+		const original = recorded({ input: [toolsItem([tool("[a-z]+")]), userStack] });
+		const revised = tool("[0-9]+");
+		const tail = { input: [toolsItem([revised]), { role: "user", content: "Label the next item." }] };
+		const sent = spliceRequest(original, tail, api);
+		expect(sent.input).toEqual([...original.list, toolsItem([revised]), tail.input[1]]);
+		expect(spliceRequest(recorded(sent), tail, api).input).toEqual([...input(sent), tail.input[1]]);
+	});
+
 	it("restores an earlier schema after a later declaration replaced it", () => {
 		const original = startingTools.find((tool) => tool.name === "read")!;
 		const revised = { ...original, parameters: { type: "object", properties: { id: { type: "integer" } } } };

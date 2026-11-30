@@ -297,6 +297,7 @@ export function toolName(tool: unknown): string | undefined {
 	if (!isPlainObject(tool)) return undefined;
 	if (typeof tool.name === "string") return tool.name;
 	if (isPlainObject(tool.function) && typeof tool.function.name === "string") return tool.function.name;
+	if (tool.type === "custom" && isPlainObject(tool.custom) && typeof tool.custom.name === "string") return tool.custom.name;
 	if (isPlainObject(tool.toolSpec) && typeof tool.toolSpec.name === "string") return tool.toolSpec.name;
 	return typeof tool.type === "string" && !("cachePoint" in tool) ? `type:${tool.type}` : undefined;
 }
@@ -347,9 +348,10 @@ export function declaredToolNames(payload: WirePayload, { eager = false } = {}):
 	return names;
 }
 
-/** A declaration's input schema, in any API's shape: what pi validates a call's arguments against. */
+/** A declaration's input schema or grammar, in the shape the provider receives. */
 function inputSchemaOf(tool: unknown): unknown {
 	if (!isPlainObject(tool)) return undefined;
+	if (tool.type === "custom") return (isPlainObject(tool.custom) ? tool.custom : tool).format;
 	if (isPlainObject(tool.function)) return tool.function.parameters;
 	if (isPlainObject(tool.toolSpec)) return tool.toolSpec.inputSchema;
 	return tool.input_schema ?? tool.parameters ?? tool.parametersJsonSchema;
