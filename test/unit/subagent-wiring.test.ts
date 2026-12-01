@@ -1,6 +1,7 @@
 import { mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { claimGateScratch } from "../e2e/lib/harness.mjs";
 import { tempHome } from "./helpers/temp-home.ts";
 import { SUBAGENT_ACTIONS_CHANNEL, type SubagentActionsPayload } from "../../extensions/lib/rules/auto-mode-actions.ts";
 import backgroundExtension from "../../extensions/tools/background/index.ts";
@@ -47,6 +48,8 @@ let dir: string;
 beforeEach(() => {
 	const { home, cwd } = tempHome("subagent-wiring-");
 	dir = cwd;
+	const releaseScratch = claimGateScratch(cwd);
+	if (releaseScratch) onTestFinished(releaseScratch);
 	vi.stubEnv("PI_CODING_AGENT_DIR", join(home, "agent"));
 	vi.useFakeTimers();
 	vi.spyOn(defaults, "loadSubagentDefault").mockReturnValue(undefined);
