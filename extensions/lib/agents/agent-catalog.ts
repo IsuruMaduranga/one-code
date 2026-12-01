@@ -232,11 +232,10 @@ export const BUNDLED_AGENTS_DIR = catalogDir("agents");
 export const BUNDLED_WEB_FETCH_FILE = join(BUNDLED_AGENTS_DIR, WEB_FETCH_AGENT_FILENAME);
 
 /**
- * Every agent-file source in rank order, as the Agent tool loads them:
- * bundled, then plugin agents, then the user and project folders. Workflows
- * resolve `agentType` from the same list. The Agent tool adds the guide and
- * the conditional web-fetch agent separately. A user or project file of the
- * same name stays in ordinary discovery.
+ * Load bundled definitions first, followed by plugin, user and project files.
+ * Workflows resolve named definitions from the same sources. The delegation
+ * tool also offers the guide and the conditional web-fetch reader. An ordinary
+ * user or project file of the same name keeps its usual precedence.
  */
 export function agentFileSources(cwd: string, home: string, pluginAgentDirs: readonly (string | AgentSource)[], bundledDir = BUNDLED_AGENTS_DIR): Array<string | AgentSource> {
 	const bundled = { dir: bundledDir, bundled: true };

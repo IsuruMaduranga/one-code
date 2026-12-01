@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Prompt-cache prefix check over one pi run (CACHE-REVIEW-2026-09-04 L3).
+ * Prompt-cache prefix check over one pi run.
  *
  * Reads the requests `dump-requests.ts` wrote (one JSON payload per line) and
  * the `--mode json` event stream of the same run, and asserts what a healthy
@@ -13,7 +13,7 @@
  *   1. `system`/`instructions` is byte-identical across every request.
  *   2. The head of the conversation, every item up to and including the first
  *      user message (its reminder stack), is byte-identical across every
- *      request — the H2 regression rewrote it. A request whose response
+ *      request. A request whose response
  *      errored (stopReason "error", e.g. "servers overloaded") cached nothing,
  *      so the head compares from the first request that did not error: a
  *      one-shot that arrived meanwhile legitimately rides message 1.
@@ -23,10 +23,10 @@
  *   3. The eager tools (every entry without `defer_loading: true`) are identical
  *      in order and schema — `--eager-load-ok` downgrades this to a warning for
  *      models without tool references, where a tool_search load legitimately
- *      grows the array (findings §7).
+ *      grows the array.
  *   4. Request N+1 reads at least what request N had cached:
- *      cacheRead[N+1] >= cacheRead[N] + cacheWrite[N] - slack (default 0; the
- *      probe numbers in the review were exact). A provider that caches
+ *      cacheRead[N+1] >= cacheRead[N] + cacheWrite[N] - slack (default 0).
+ *      A provider that caches
  *      implicitly reports no writes (DeepSeek through OpenRouter); when no
  *      request of the run reports one, the floor is everything request N sent,
  *      input + cacheRead, less one cache block (cache-hosts.mjs DEFAULT_BLOCK, 256) for the

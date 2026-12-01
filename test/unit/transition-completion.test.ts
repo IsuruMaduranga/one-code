@@ -81,7 +81,7 @@ it.each([[0, 1], [4000, 0]])("checks a cache read of %i after a transport retry"
 	if (status === 1) expect(result.output).toContain("read 0, expected at least 3968");
 });
 
-it("rejects an empty capture", () => {
+it("rejects a run with no recorded steps", () => {
 	const result = check([]);
 	expect(result.status).toBe(1);
 	expect(result.output).toContain("no prompted steps were recorded");

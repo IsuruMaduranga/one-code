@@ -1,7 +1,7 @@
 /**
- * Load the profile's web-fetch agent for conditional registration beside
+ * Load the profile's web-fetch reader for conditional registration beside
  * the guide. Only this copy gets the built-in identity that selects page
- * mode in the child. An ordinary agent file can override it by name.
+ * mode in the child. An ordinary catalog file can override it by name.
  */
 
 import { type AgentDefinition, BUNDLED_WEB_FETCH_FILE, readAgentFile } from "../../lib/agents/agent-catalog.ts";

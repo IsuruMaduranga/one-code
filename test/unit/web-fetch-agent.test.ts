@@ -1,11 +1,7 @@
 /**
- * The built-in web-fetch agent (lib/agents/web-fetch-agent.ts,
- * agents/subagents/web-fetch-agent.ts): offered in place of the main
- * session's web_fetch on frontier and workhorse models only, listed by the
- * subagents extension while it is, and the web-fetch tool withdrawing itself
- * for it and coming back when a model switch ends it. A stand-in description
- * keeps these checks independent of the profile's wording. One Code's words:
- * profile/test/web-fetch-agent-wording.test.ts.
+ * Check which model tiers offer the built-in reader, how it appears in the
+ * catalog, and when a model switch restores direct web_fetch. A stand-in
+ * description keeps these checks independent of the profile's wording.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -83,7 +79,7 @@ describe("the web-fetch agent's definition", () => {
 	});
 	afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-	it("reads the model, tools and prompt from the agent file", () => {
+	it("reads the model, tools and prompt from the reader definition", () => {
 		writeFileSync(file, markedReader("model: inherit\ntools: WebFetch\ndisallowedTools: Read"));
 		expect(reader.webFetchAgentDefinition(FROM_FILE, file)).toEqual({
 			name: WEB_FETCH_AGENT, description: "Read a page.", model: "inherit", tools: ["web_fetch"],
@@ -145,7 +141,7 @@ describe("the web-fetch agent's definition", () => {
 		expect(reader.webFetchAgentDefinition(FROM_FILE, file)).toBeUndefined();
 	});
 
-	it("treats a project copy of the marked reader as a custom agent", () => {
+	it("loads a project copy of the marked reader as an ordinary project definition", () => {
 		const agentsDir = join(projectConfigDir(dir), "agents");
 		mkdirSync(agentsDir, { recursive: true });
 		writeFileSync(join(agentsDir, "web-fetch.md"), markedReader("tools: WebFetch"));

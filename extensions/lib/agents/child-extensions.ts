@@ -97,11 +97,9 @@ const childView = memoOn((profile: ResolvedProfile): { live: LiveTools; features
 const CHILD_PROBE_CHANNEL = brandedId("child-session-probe");
 
 /**
- * Make `bus` a child session's: it answers the probe, with the name of the
- * built-in agent the child runs (`agent`, none for a fork, a workflow agent
- * or a custom agent; agents/subagents/runner.ts `builtInAgentName`). The
- * loader of every in-process child session passes such a bus
- * (lib/agents/agent-loader.ts).
+ * The loader marks each child session's bus so it can answer the probe.
+ * A named built-in also reports its identity. Forks, workflows and custom
+ * definitions only report that this is a child session.
  */
 export function markChildBus<B extends { on(channel: string, handler: (data: unknown) => void): unknown }>(bus: B, agent?: string): B {
 	bus.on(CHILD_PROBE_CHANNEL, (data) => {
@@ -123,7 +121,7 @@ export function markChildBus<B extends { on(channel: string, handler: (data: unk
  */
 export interface SessionView {
 	child: boolean;
-	/** The child's built-in identity. A main session, fork, workflow or custom agent has none, including a user's own `web-fetch`. */
+	/** Present for a named built-in child. A user-defined `web-fetch` keeps its ordinary file identity. */
 	agent?: string;
 	live: LiveTools;
 	/** The features that run in this session: the profile's, or for a child those it loads an entry of. */

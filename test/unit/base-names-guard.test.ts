@@ -21,7 +21,7 @@ import { stringLiterals } from "./helpers/sentence-literals.ts";
 const ROOT = join(import.meta.dirname, "..", "..");
 const BASE = join(ROOT, "extensions");
 
-/** Catalog entries the base reads by name. A profile can omit the conditional web-fetch agent. */
+/** Catalog entries the base reads by name. A profile can omit the web-fetch reader. */
 const RELIED_ON = new Set(["general-purpose", "loop", "code-review", "web-fetch"]);
 
 /** One Code's catalog names that only its profile ships, read from the repo's profile when it is One Code's. */

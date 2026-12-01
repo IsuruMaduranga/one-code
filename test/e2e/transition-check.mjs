@@ -1,8 +1,6 @@
 #!/usr/bin/env node
 /**
- * The append-only check over a transition-probe.mjs run. It asserts the
- * invariants of the record-once design (working-docs/features/lifecycle-grid-hunt/design.md
- * sections 5 and 12) on the session's own requests:
+ * Check how each step of a transition-probe.mjs run extends the session's requests.
  *
  *   ok       every prompt reached a completed assistant answer. An error
  *            fails the step unless pi retried it and the prompt finished.
@@ -25,8 +23,8 @@
  *   cache    inside an epoch, this request reads at least what the base had
  *            read and written, less END_TOKENS: a request's last cache entry
  *            holds about 25 tokens past its final block that only the
- *            identical request reads back (findings §73). Anthropic usage;
- *            skipped where the provider reports no cache writes.
+ *            identical request reads back. This check uses Anthropic usage
+ *            and skips providers that report no cache writes.
  *
  * The base of a step's first request is the last request of the step named
  * by its `base` (the branch it extends); a later request in a step extends

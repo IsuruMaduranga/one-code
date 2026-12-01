@@ -104,7 +104,7 @@ describe("dump-requests", () => {
 		});
 	});
 
-	it("links a WebSocket response to its exact captured continuation while sending the original frame", () => {
+	it("links a WebSocket response to its recorded continuation while sending the original frame", () => {
 		directory = mkdtempSync(join(tmpdir(), "dump-requests-"));
 		process.env.WIRE_DUMP = join(directory, "wire.jsonl");
 		const responses = join(directory, "responses.jsonl");

@@ -142,7 +142,7 @@ describe("workflow agent() sessions", () => {
 		expect(first).toBeDefined();
 	});
 
-	it.skipIf(bundled.includes(WEB_FETCH_AGENT))("leaves the built-in web-fetch agent to the Agent tool", async () => {
+	it.skipIf(bundled.includes(WEB_FETCH_AGENT))("keeps the built-in web-fetch reader out of workflow type lookup", async () => {
 		const { first, error } = await toolsOf({ agentType: WEB_FETCH_AGENT });
 		expect(first).toBeUndefined();
 		expect(error).toContain('agentType "web-fetch" is not defined');

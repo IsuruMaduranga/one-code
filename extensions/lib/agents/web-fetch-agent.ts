@@ -1,17 +1,10 @@
 /**
- * The built-in `web-fetch` agent (no pi imports): where it is offered in place of a
- * direct web_fetch, and the channel the web-fetch tool asks it on.
- *
- * Claude Code gives the main session either WebFetch or the agent, never
- * both. One Code offers the agent where the session model delegates well (the
- * frontier and workhorse tiers): there the main session's web_fetch is
- * withdrawn and the agent reads pages for it. On cheap and tiny models, which
- * delegate poorly, the session keeps web_fetch and no agent is listed. The
- * agent also needs its feature on, a profile that defines it, both the Agent
- * tool and web_fetch in the session, and no deny rule that refuses it (as
- * Claude Code does not offer its agent under one). A child session keeps its
- * own web_fetch; inside the agent's own session the tool is up front and
- * returns the page itself (tools/web-fetch/frame.ts).
+ * The web-fetch tool uses this channel to check whether the main session
+ * delegates page reading. Frontier and workhorse models can use the reader
+ * when the profile supplies it, its feature and both required tools are
+ * enabled, and the permission rules permit delegation. Other sessions keep
+ * direct web_fetch. In the built-in reader's child session, web_fetch is
+ * available up front and returns the page itself (tools/web-fetch/frame.ts).
  */
 
 import { homedir } from "node:os";

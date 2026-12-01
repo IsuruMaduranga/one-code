@@ -1,8 +1,6 @@
 /**
- * One Code's words for the web-fetch agent: its listing row and prompt
- * (profile/agents/web-fetch.md) and the prompt of the call that
- * summarizes the rest of a long page (profile/text/web-fetch/index.ts), each
- * compatible with Claude Code's word for word, with One Code's tool names.
+ * Check the bundled web-fetch reader's catalog row, system prompt and
+ * instructions for summarizing the rest of a long page.
  */
 import { describe, expect, it } from "vitest";
 import { activeProfile, requireText } from "../../extensions/lib/profile/profile.ts";

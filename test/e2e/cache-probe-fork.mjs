@@ -2,24 +2,22 @@
 /**
  * Fork cache check over one pi run (cache-probe.sh's fork phase): a fork's
  * first request extends its parent's last one, so it must read the parent's
- * cached prompt (decisions/caching.md, "How forks do it"). The things that
- * broke it before: a fork tool declared with a schema other than the
- * parent's (the ledger then declares the fork's in its place, mid-array), and
- * on Codex the fork's own session id, which pi-ai puts in the header and the
- * cache key (findings §75).
+ * cached prompt. A different tool schema can force a new declaration in
+ * the middle of the request. On Codex, the fork must also share the parent
+ * session id because pi-ai uses it in the header and the cache key.
  *
  *   node test/e2e/cache-probe-fork.mjs <session-dir> --model <provider/model> --wire <dump> --responses <receipts>
  *
- * Reads the run's session files: the main session (top level) and the fork's
- * (`<session id>/subagents/<task>/`). The parent's request is its reply that called
- * Agent with subagent_type fork. That call's result identifies the child's
- * session file. Its first answered reply after the copied spawn belongs to the fork.
+ * The main session file is at the top level. The fork's file is under the
+ * parent session's directory. The parent reply that requested the fork and
+ * its matching tool result identify the child's session file. The first
+ * answered reply after the copied spawn belongs to the fork.
  * The fork must read the parent's whole prompt, less one
  * implicit-cache block (`DEFAULT_BLOCK`, as the other probes allow), and so
  * must the parent's own next request after the fork. On OpenAI's models with
  * explicit breakpoints that holds only because the context message after the
- * first user message carries one (findings §95): without it the parent's
- * first request caches only up to the user message.
+ * first user message carries one. Without it, the parent's first request
+ * caches only up to the user message.
  * A miss is a FAIL, except on OpenRouter, which can route either request to
  * another upstream host than the parent's: a WARN there.
  *

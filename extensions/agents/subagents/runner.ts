@@ -80,9 +80,8 @@ const NEVER_GATE = new Set(["structured_output", "SendMessage", SUBAGENT_HANDBAC
 type Session = AgentSession;
 
 /**
- * The child receives the identity assigned during built-in registration
- * (lib/agents/child-extensions.ts `SessionView.agent`). A user or project
- * file can replace web-fetch by name and still uses ordinary fetch results.
+ * The child receives the identity assigned during built-in registration.
+ * A user or project definition that replaces web-fetch by name keeps ordinary fetch results.
  */
 export function builtInAgentName(agent: Pick<AgentDefinition, "name" | "source"> | undefined): string | undefined {
 	return agent?.source === "built-in" ? agent.name : undefined;

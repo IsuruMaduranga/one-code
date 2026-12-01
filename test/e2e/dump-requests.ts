@@ -1,7 +1,6 @@
 /**
  * Wire probe: dump every provider request body exactly as the provider receives
- * it. debug-capture.ts records requests before this package's mutations
- * (findings §8), and a `before_provider_request` hook in a `-e` extension runs
+ * it. A `before_provider_request` hook in a `-e` extension runs
  * BEFORE the package's own (so it would miss what tool-search does to `tools`
  * and `messages`); this one wraps `globalThis.fetch` instead, which the
  * provider SDKs pick up when they build their client for each call, so the line
@@ -19,10 +18,7 @@
  *
  * One JSON line per request (a body with a `messages` or `input` array; token
  * counting is skipped). An SDK retry re-sends and so re-dumps — cache-probe.mjs
- * warns when the line count and the assistant usages disagree. Used 2026-09-04
- * to verify the sticky-append reminder placement (working-docs/decisions/tools.md,
- * "Three reminder placements") and 2026-09-21 for the deferred-tool stability
- * check (working-docs/decisions/caching.md).
+ * warns when the line count and the assistant usages disagree.
  *
  * With WIRE_DUMP_META set, every dumped line also gets one line in that file,
  * `{"session":bool,"pid":n}`: `session` is true when the request went through
@@ -41,8 +37,7 @@
  * (`response.completed`, `.failed`, `.incomplete` or `error`), with its usage and error.
  * The provider's response ID and the SHA-256 of the request line link a session reply to its exact wire body.
  * On Codex that usage carries cache writes by TTL and an `attribution` map with
- * every input item's input and cached tokens: the evidence a cache miss needs
- * (findings §90, "Main-session misses, 2026-11-25").
+ * each input item's token and cache-read counts.
  * A `/reload` re-runs this factory in the same process: the wrappers are
  * installed once per process, so a request is never dumped twice.
  */

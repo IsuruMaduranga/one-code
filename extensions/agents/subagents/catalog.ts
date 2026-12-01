@@ -36,7 +36,7 @@ const MCP_STATUS_LABELS: Record<McpStatusKind, string | undefined> = {
 	disabled: "disabled",
 };
 
-/** The reader is resolved only when eligible or when resuming a run of that agent. */
+/** Resolve the reader when the session offers it or resumes one of its runs. */
 export function createAgentCatalog(pi: ExtensionAPI, webFetchAgent: (resuming?: boolean) => AgentDefinition | undefined) {
 	// The mcp extension answers a status request synchronously on the bus.
 	let mcpStatus: McpServerStatus[] | undefined;
@@ -103,11 +103,11 @@ export function createAgentCatalog(pi: ExtensionAPI, webFetchAgent: (resuming?: 
 
 	/**
 	 * `sources` when the caller already resolved them (the catalog stamp). The
-	 * web-fetch agent is in the catalog only while it is offered, unless
+	 * web-fetch reader is in the catalog only while it is offered, unless
 	 * a finished run of that reader is being resumed.
 	 */
 	const loadAgents = (cwd: string, sources: AgentSources = agentSources(cwd), resumingAgent?: string) => {
-		// The guide and the conditional web-fetch agent rank below ordinary agent files.
+		// Files in the catalog can override the guide and the conditional web-fetch reader.
 		const { plugins, fileSources } = sources;
 		// The prompt is built from the catalog it sits in, when a spawn reads it.
 		let catalog: AgentDefinition[] = [];

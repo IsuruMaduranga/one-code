@@ -2,17 +2,14 @@
 /**
  * Golden request snapshot: runs One Code offline (test/e2e/golden-fixture.ts
  * answers every model call) once per configuration, records every request body
- * the provider would have received, and compares them with
- * `captures/golden-requests/<config>.json` (or `--dir <path>`). It is the byte
- * reference for the profile split: moving text out of the base must leave
- * every recorded request unchanged. The snapshot is local working state, kept
- * out of the public repo; record it with `--update` before a change.
+ * the provider would have received, and compares them with the reference
+ * snapshots. Use `--dir <path>` to select the snapshot directory or
+ * `--update` to record a baseline before changing the profile.
  *
  *   node test/e2e/golden-requests.mjs           compare; exit 1 on any difference
  *   node test/e2e/golden-requests.mjs --summary compare, and for a scenario that
- *       differs list which requests changed and what kind each is (main,
- *       classifier stage 1 or 2, subagent review, side call), so an intended
- *       change can be told from a stray one in one run
+ *       differs, list the changed requests by kind, including the main
+ *       conversation, classifier stages, child result checks and side calls
  *   node test/e2e/golden-requests.mjs --update  rewrite the snapshot files
  *   node test/e2e/golden-requests.mjs --only anthropic-tiny
  *   node test/e2e/golden-requests.mjs --keep     keep each temporary home, project and session scratch tree
@@ -25,7 +22,7 @@
  *       combine it with --update or --dir to snapshot one feature turned off
  *   node test/e2e/golden-requests.mjs --sweep   one turn per optional feature
  *       turned off (ONECODE_FEATURES_OFF), plus a tool-switch check
- *       (ONECODE_TOOLS_OFF) and a run under pi's `--exclude-tools Agent`:
+ *       (ONECODE_TOOLS_OFF) and a run that excludes the delegation tool:
  *       each run must finish and send a request, the
  *       turned-off tools and a turned-off feature's own tools
  *       (TOOL_FEATURES) must be missing from it, and no text may name one
@@ -34,7 +31,7 @@
  *       startup instead; with --dir, each run's requests are written there
  *
  * Each run gets a fresh HOME (so no real CLAUDE.md, settings or memory leaks
- * in), pi's agent dir under it with this repo as the only package and the
+ * in), pi's state directory under it with this repo as the only package and the
  * app's settings (pi's replaced built-ins off, the compaction keep window),
  * and a fixed project directory. The tier is forced through One Code's
  * `modelTiers` setting, so one model covers every register. Values that differ
@@ -43,7 +40,7 @@
  * several at a time; results print in config order.
  *
  * Needs a real terminal-less pi run: from a sandboxed assistant shell, run it
- * inside tmux (findings §10).
+ * inside tmux.
  */
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -483,13 +480,10 @@ function makeNormalizer({ home, project, root }) {
 }
 
 /**
- * What one recorded request is, read from the base's own bytes, never a
- * profile's words: the fixture identifies its side question and compactions
- * before the remaining tool-bearing requests are labeled main. One whose
- * last user message holds a `<transcript>` is the auto-mode classifier (a
- * `<subagent_hand_back>` there makes it a subagent review; below
- * 4,096 output tokens it is stage 1, which asks for 64 plus any forced
- * thinking); anything else is a side call.
+ * Identify side questions and compactions from the fixture prompt first.
+ * Remaining requests with tool declarations belong to the main session.
+ * A transcript marks a classifier call. Its hand-back tag identifies a
+ * child result check, and its output budget distinguishes the two stages.
  */
 function requestKind(request) {
 	const body = request?.body ?? {};
