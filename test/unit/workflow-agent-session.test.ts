@@ -13,9 +13,10 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { AgentSession, type ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
+import { AgentSession, ModelRuntime, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentRunner } from "../../extensions/agents/workflow/agent-session.ts";
 import { persistedFileBlock, PREVIEW_BYTES } from "../../extensions/lib/request/persisted-output.ts";
 import { parseFrontmatterLoosely } from "../../extensions/lib/core/frontmatter.ts";
@@ -42,6 +43,13 @@ afterAll(() => {
 	vi.unstubAllEnvs();
 	rmSync(agentDir, { recursive: true, force: true });
 	rmSync(cwd, { recursive: true, force: true });
+});
+beforeEach(() => {
+	// A late catalog refresh must not recreate the fixture directory after teardown.
+	const create = ModelRuntime.create.bind(ModelRuntime);
+	vi.spyOn(ModelRuntime, "create").mockImplementation((options) =>
+		create({ ...options, credentials: new InMemoryCredentialStore(), modelsPath: null }),
+	);
 });
 afterEach(() => vi.restoreAllMocks());
 
