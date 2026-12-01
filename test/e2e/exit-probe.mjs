@@ -194,8 +194,7 @@ function writeLauncher(path, server, label) {
 	return path;
 }
 
-function makeWorld(tag) {
-	const root = join(realpathSync(os.tmpdir()), `exit-probe-${tag}`);
+function makeWorld(tag, root) {
 	const { home, project, env: baseEnv } = writeFreshHome(root, { model: MODEL, tier: "frontier", extraPrefixes: ["EXIT_PROBE_", "GOLDEN_"] });
 	const bin = join(root, "bin");
 	for (const dir of [join(home, ".claude"), bin]) mkdirSync(dir, { recursive: true });
@@ -420,8 +419,10 @@ for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) {
 
 async function runEnding(ending) {
 	const tag = `xp${randomUUID().replace(/-/g, "").slice(0, 16)}`;
-	const world = makeWorld(tag);
+	const root = join(realpathSync(os.tmpdir()), `exit-probe-${tag}`);
+	mkdirSync(root, { mode: 0o700 });
 	const result = { ending: ending.id, cells: [], problems: [], survivorsKilled: 0 };
+	let world;
 	let pi;
 	let removeScratch;
 	const cleanup = () => {
@@ -429,20 +430,21 @@ async function runEnding(ending) {
 		if (pi && (pi.running() || (pi.child.exitCode === null && pi.child.signalCode === null))) pi.kill();
 		pi?.child.stdin.end();
 		try {
-			for (const p of scan(tag)) {
+			for (const p of world ? scan(tag) : []) {
 				killHard(p.pid);
 				result.survivorsKilled += 1;
 			}
 		} finally {
-			if (opts.keep) result.root = world.root;
+			if (opts.keep) result.root = root;
 			else {
 				try { removeScratch?.(); }
-				finally { rmSync(world.root, { recursive: true, force: true }); }
+				finally { rmSync(root, { recursive: true, force: true }); }
 			}
 		}
 	};
 	activeCleanups.add(cleanup);
 	try {
+		world = makeWorld(tag, root);
 		if (!opts.keep) removeScratch = claimGateScratch(world.project);
 		if (ending.id.startsWith("print-")) {
 			const block = ending.id === "print-sigterm" ? " PROBE_BLOCK" : "";

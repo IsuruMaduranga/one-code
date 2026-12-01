@@ -1,11 +1,37 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, it } from "vitest";
 import { exited, until } from "./helpers/process-alive.ts";
+
+it.each([false, true])("honors keep=%s when fixture setup fails before launch", (keep) => {
+	const root = mkdtempSync(join(tmpdir(), "exit-setup-"));
+	try {
+		const preload = join(root, "fail-setup.mjs");
+		writeFileSync(preload, `
+			import fs from "node:fs";
+			import { basename } from "node:path";
+			import { syncBuiltinESMExports } from "node:module";
+			const write = fs.writeFileSync;
+			fs.writeFileSync = (file, ...args) => {
+				if (basename(file) === "README.md") throw new Error("fixture write failed");
+				return write(file, ...args);
+			};
+			syncBuiltinESMExports();
+		`);
+		const result = spawnSync(process.execPath, ["--import", pathToFileURL(preload).href, resolve("test/e2e/exit-probe.mjs"), "--only", "rpc-stdin", ...(keep ? ["--keep"] : [])], {
+			env: { ...process.env, TMPDIR: root, TMP: root, TEMP: root }, encoding: "utf8", timeout: 10_000,
+		});
+		expect(result.status).toBe(1);
+		expect(result.stdout + result.stderr).toContain("fixture write failed");
+		expect(readdirSync(root).filter((entry) => entry.startsWith("exit-probe-"))).toHaveLength(keep ? 1 : 0);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
 
 it.skipIf(process.platform === "win32").each([
 	["SIGINT", false, 130], ["SIGTERM", true, 143],
