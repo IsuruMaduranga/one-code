@@ -91,7 +91,7 @@ function openRouterKey() {
 }
 
 /**
- * The serving host of each generation id, as `{ host }` or `{ error }`.
+ * The serving host and model of each generation id, or `{ error }`.
  * OpenRouter records a generation some seconds after the reply, so a 404 is
  * retried (RETRY_DELAYS_MS, at most TOTAL_WAIT_MS in all per call).
  */
@@ -119,8 +119,8 @@ export async function lookupHosts(ids) {
 			try {
 				const res = await fetch(`https://openrouter.ai/api/v1/generation?id=${encodeURIComponent(id)}`, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(Math.min(10_000, remaining)) });
 				if (res.ok) {
-					const host = (await res.json())?.data?.provider_name;
-					result = host ? { host } : { error: "the generation names no host" };
+					const receipt = (await res.json())?.data;
+					result = receipt?.provider_name ? { host: receipt.provider_name, model: receipt.model } : { error: "the generation names no host" };
 				} else if (res.status !== 404 || isLast()) result = { error: `generation lookup returned ${res.status}${res.status === 404 ? ` after ${Math.round((Date.now() - started) / 1000)} s of retries` : ""}` };
 			} catch (error) {
 				if (isLast()) result = { error: `generation lookup failed: ${error?.message ?? error}` };
@@ -142,6 +142,8 @@ export async function lookupHosts(ids) {
 export function allowance(lookup, read) {
 	const measured = lookup?.host ? MEASURED_HOSTS[lookup.host] : undefined;
 	if (!measured || read <= 0) return DEFAULT_BLOCK;
+	// This OpenInference build reported eight positive DeepSeek reads 34 tokens below a 512-token boundary.
+	if (lookup.host === "OpenInference" && lookup.model === "deepseek/deepseek-v4.1-flash-20260910" && (read + 34) % measured.block === 0) return measured.block;
 	return measured.offsets.some((offset) => (read + offset) % measured.block === 0) ? Math.max(DEFAULT_BLOCK, measured.block + (measured.tail ?? 0)) : DEFAULT_BLOCK;
 }
 
