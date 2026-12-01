@@ -379,7 +379,9 @@ run()
 		sampler.stop();
 		clearTimeout(overall);
 
+		let skipped = 0;
 		if (!supportsSampling) {
+			skipped = 2;
 			console.log(`SKIP nested pi and MCP reuse checks: process sampling is unsupported on ${process.platform}`);
 		} else if (unobserved.length) {
 			check("architecture: process sampling", false, `no valid process-table observations during: ${unobserved.join(", ")}`);
@@ -389,11 +391,16 @@ run()
 				sampler.nestedPiSeen.length === 0,
 				sampler.nestedPiSeen.length ? sampler.nestedPiSeen.map((n) => `${n.pid}:${n.args}`).join(" | ") : "descendant tree stayed pi-free",
 			);
-			check(
-				"architecture: MCP connection reused (no extra server spawned)",
-				sampler.mcpBaseline !== undefined && sampler.mcpMax <= sampler.mcpBaseline,
-				`baseline=${sampler.mcpBaseline ?? "unavailable"} max=${sampler.mcpMax}`,
-			);
+			if (sampler.mcpBaseline === 0 && sampler.mcpMax === 0) {
+				skipped = 1;
+				console.log("SKIP MCP connection reuse: no server process was observed");
+			} else {
+				check(
+					"architecture: MCP server process count stayed within the baseline",
+					sampler.mcpBaseline !== undefined && sampler.mcpMax <= sampler.mcpBaseline,
+					`baseline=${sampler.mcpBaseline ?? "unavailable"} max=${sampler.mcpMax}`,
+				);
+			}
 		}
 
 		try { child.kill(); } catch {}
@@ -402,8 +409,9 @@ run()
 			writeFileSync(join(scratch, "raw-stdout.txt"), rawStdout);
 		} catch {}
 		const ok = results.every((r) => r.passed);
-		const summary = ok ? (supportsSampling ? "ALL PASS" : "PASS") : "SOME FAILED";
-		console.log(`\n${summary} (${results.filter((r) => r.passed).length}/${results.length})${supportsSampling ? "" : "; 2 architecture checks skipped"}`);
+		const summary = ok ? (skipped ? "PASS" : "ALL PASS") : "SOME FAILED";
+		const skippedText = skipped ? `; ${skipped} architecture check${skipped === 1 ? "" : "s"} skipped` : "";
+		console.log(`\n${summary} (${results.filter((r) => r.passed).length}/${results.length})${skippedText}`);
 		console.log(`scratch: ${scratch}`);
 		process.exit(ok ? 0 : 2);
 	});

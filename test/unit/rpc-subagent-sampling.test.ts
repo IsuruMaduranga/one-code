@@ -22,12 +22,14 @@ import { syncBuiltinESMExports } from "node:module";
 const { spawn, execFileSync } = cp;
 let rootPid;
 let unavailable = false;
+let dispatched = false;
 cp.spawn = (cmd, args, opts) => {
   if (cmd !== "pi") return spawn(cmd, args, opts);
   const child = spawn(process.execPath, [process.env.FIXTURE_PI], opts);
   rootPid = child.pid;
   const write = child.stdin.write.bind(child.stdin);
   child.stdin.write = (line, ...rest) => {
+    dispatched = true;
     unavailable = process.env.SAMPLE_CASE === "after scenarios only" ||
       (process.env.SAMPLE_CASE === "one unobserved scenario" && line.includes("WT-MARK-3"));
     return write(line, ...rest);
@@ -40,6 +42,10 @@ cp.execFileSync = (cmd, args, opts) => {
   if (process.env.SAMPLE_CASE === "failed") throw new Error("ps failed");
   if (process.env.SAMPLE_CASE === "empty" || unavailable) return "";
   const parent = rootPid + " 1 node rpc-fixture\\n";
+  if (process.env.SAMPLE_CASE === "healthy" || process.env.SAMPLE_CASE === "extra server") {
+    const server = "999998 " + rootPid + " node node mcp-server.mjs\\n";
+    return parent + server + (dispatched && process.env.SAMPLE_CASE === "extra server" ? server.replace("999998", "999997") : "");
+  }
   if (process.env.SAMPLE_CASE === "ordinary project") return parent + "999999 " + rootPid + " node node /home/pi/projects/helper.mjs\\n";
   if (process.env.SAMPLE_CASE === "ordinary argument") return parent + "999999 " + rootPid + " node node helper.mjs /usr/local/bin/pi\\n";
   if (process.env.SAMPLE_CASE === "packaged CLI") return parent + "999999 " + rootPid + " node node /lib/pi-coding-agent/dist/bundle/cli.js\\n";
@@ -83,6 +89,8 @@ it.runIf(process.platform === "darwin" || process.platform === "linux").each([
 	["ordinary project", 0, "PASS architecture: no nested pi"],
 	["ordinary argument", 0, "PASS architecture: no nested pi"],
 	["healthy", 0, "ALL PASS (8/8)"],
+	["no server", 0, "PASS (7/7); 1 architecture check skipped"],
+	["extra server", 2, "FAIL architecture: MCP"],
 ] as const)("reports %s process observations", (scenario, status, verdict) => {
 	const result = run(scenario);
 	expect(result.status, result.output).toBe(status);
