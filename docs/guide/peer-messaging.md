@@ -8,8 +8,7 @@ This page covers how a session is named, how a message gets in, what the
 permission gate does with it, the `onecode peers` command, and how to turn
 the feature off.
 
-The `onecode peers` command ships with the release after 0.9.0. It isn't in
-0.9.0.
+The `onecode peers` command needs One Code 0.10.0 or later.
 
 ## What you get
 
