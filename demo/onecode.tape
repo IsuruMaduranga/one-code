@@ -45,13 +45,14 @@ Set Theme { "name": "onecode", "background": "#1c1917", "foreground": "#e8e2d8",
 Hide
 Type `cd $(mktemp -d) && git clone -q --depth 1 https://github.com/IsuruMaduranga/one-code && cd one-code && clear`
 Enter
+Sleep 10s         # wait for the clone: keys typed before it ends go to the shell, not to One Code
 Show
 Sleep 800ms
 
 # --- Launch One Code ---
 Type "onecode"
 Enter
-Sleep 7s          # let the UI come up (keys pressed before that are lost)
+Sleep 10s         # let the UI come up (keys pressed before that are lost)
 
 # --- The permission modes: auto is the default; ctrl+q cycles through them ---
 # auto -> manual -> accept edits -> plan -> auto (watch the badge)
@@ -68,7 +69,7 @@ Sleep 1500ms
 Type "/model"
 Enter
 Sleep 2000ms
-Type "luna"       # type to filter — prefix your provider ("openai luna") when the name is not unique
+Type "codex gpt-6-luna"   # type to filter; the provider in front keeps the match unique
 Sleep 1500ms
 Enter
 Sleep 2000ms
