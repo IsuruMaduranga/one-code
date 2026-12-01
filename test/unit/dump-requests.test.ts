@@ -12,10 +12,10 @@ describe("dump-requests", () => {
 	const originalWireDump = process.env.WIRE_DUMP;
 	const originalMeta = process.env.WIRE_DUMP_META;
 	const originalResponses = process.env.WIRE_RESPONSE_DUMP;
-	/** A pi stand-in that keeps its `before_provider_request` handlers, so a test can fire them. */
 	const fakePi = () => {
-		const hooks: Array<() => void> = [];
-		return { pi: { on: (_event: string, handler: () => void) => hooks.push(handler) } as never, fire: () => hooks.forEach((hook) => hook()) };
+		const hooks = new Map<string, (event: object) => void>();
+		return { pi: { on: (name: string, hook: (event: object) => void) => hooks.set(name, hook) } as never,
+			fire: (name = "before_provider_request", event: object = {}) => hooks.get(name)?.(event) };
 	};
 	let directory: string | undefined;
 
@@ -147,6 +147,37 @@ describe("dump-requests", () => {
 		await reader.cancel();
 		await vi.waitFor(() => expect(readFileSync(responses, "utf8")).not.toBe(""));
 		expect(JSON.parse(readFileSync(responses, "utf8"))).toMatchObject({ line: 1, type: "response.completed", usage });
+	});
+
+	it("marks the first session send after successful overflow recovery without changing its body", async () => {
+		directory = mkdtempSync(join(tmpdir(), "dump-requests-"));
+		const wire = join(directory, "wire.jsonl");
+		const meta = join(directory, "wire.meta.jsonl");
+		process.env.WIRE_DUMP = wire;
+		process.env.WIRE_DUMP_META = meta;
+		const original = vi.fn(async () => new Response("{}"));
+		globalThis.fetch = original;
+		const first = fakePi(), reloaded = fakePi();
+		dump(first.pi);
+		const url = "https://example.invalid/messages";
+		const init = { method: "POST", body: '{ "messages": [] }' };
+		const send = () => globalThis.fetch(url, init);
+		first.fire("session_compact", { reason: "manual", willRetry: false });
+		first.fire("session_compact_failed", { reason: "overflow", willRetry: true });
+		first.fire("session_compact", { reason: "overflow", willRetry: false });
+		first.fire();
+		await send();
+		first.fire("session_compact", { reason: "overflow", willRetry: true });
+		await send(); // A side call cannot consume the marker.
+		dump(reloaded.pi);
+		reloaded.fire();
+		await send();
+		reloaded.fire();
+		await send();
+		const rows = readFileSync(meta, "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
+		expect(rows.map((row) => [row.session, row.afterOverflow])).toEqual([[true, undefined], [false, undefined], [true, true], [true, undefined]]);
+		expect(original.mock.calls).toEqual(Array(4).fill([url, init]));
+		expect(readFileSync(wire, "utf8")).toBe(`${init.body}\n`.repeat(4));
 	});
 
 	it("tags session requests in the meta file and wraps fetch once across a reload", async () => {

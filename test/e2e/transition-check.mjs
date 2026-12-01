@@ -105,10 +105,14 @@ const preview = (value) => {
 const perStep = new Map();
 for (const step of steps) {
 	const requests = [];
+	let afterOverflow = false;
 	for (let i = step.wireStart; i < step.wireEnd; i++) {
 		if (meta[i] && meta[i].session === false) continue;
+		// A cache warm can be the first session send after compaction.
+		afterOverflow ||= meta[i]?.afterOverflow === true;
 		if (isWarm(wire[i])) continue;
-		requests.push({ index: i, body: wire[i] });
+		requests.push({ index: i, body: wire[i], afterOverflow });
+		afterOverflow = false;
 	}
 	const ends = step.ends ?? [];
 	requests.forEach((request, n) => {
@@ -160,6 +164,7 @@ for (const step of steps) {
 	observations.cachedTokens = cachedTokens;
 	let base = baseStep?.requests.at(-1) ?? null;
 	if (!step.epoch && !base) fail(step.label, "prefix", `base step ${step.base} has no request to compare with`);
+	const unpairedRecovery = ends.length !== requests.length && ends.some((end) => end.compacted === true && end.retried === true);
 	for (const request of requests) {
 		checked++;
 		const current = shape(request.body);
@@ -179,7 +184,8 @@ for (const step of steps) {
 		if (twice.length) fail(step.label, "once", `request ${request.index} announces again: ${twice.join(", ")}`);
 		// pi omits a failed reply before the next request, so an errored base's tail
 		// changes legitimately: compare only against a request that got an answer.
-		if (base && base.end?.stopReason !== "error" && !base.end?.compacted) {
+		const startsAfterOverflow = unpairedRecovery && request.afterOverflow && request !== requests[0];
+		if (base && !startsAfterOverflow && base.end?.stopReason !== "error" && !base.end?.compacted) {
 			const previous = shape(base.body);
 			const where = `request ${request.index} against ${base.index}`;
 			if (!same(previous.system, current.system)) fail(step.label, "head", `${where}: the system prompt changed`);

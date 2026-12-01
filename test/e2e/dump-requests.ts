@@ -24,7 +24,8 @@
  * `{"session":bool,"pid":n}`: `session` is true when the request went through
  * the session's own `before_provider_request` hooks (the main loop and pi's
  * cache warm), false for side calls made with completeSimple (compaction's
- * summarizer, recap, btw, the classifier). transition-probe uses it.
+ * summarizer, recap, btw, the classifier). After a successful overflow compaction,
+ * the first session send carries `afterOverflow: true` in its metadata.
  * With WIRE_AUTH_DUMP set, every request sent through fetch also gets one line
  * there, `{"model":…,"bearer":bool,"apiKey":bool}`: whether it carried an
  * `Authorization: Bearer` header and an `x-api-key` header. Never a header's
@@ -78,7 +79,7 @@ type WireLine = { line: number; bodySha256?: string };
 
 /** Marks an installed wrapper, so a `/reload` (a second factory run) does not wrap it again. */
 const WRAPPED = Symbol.for("one-code.dump-requests");
-type Marked = { [WRAPPED]?: { sessionRequest: boolean } };
+type Marked = { [WRAPPED]?: { sessionRequest: boolean; overflowPending: boolean } };
 
 export default function dump(pi: ExtensionAPI) {
 	const out = process.env.WIRE_DUMP ?? "/tmp/wire-dump.jsonl";
@@ -86,9 +87,12 @@ export default function dump(pi: ExtensionAPI) {
 	const auth = process.env.WIRE_AUTH_DUMP;
 	const responses = process.env.WIRE_RESPONSE_DUMP;
 	const installed = (globalThis.fetch as Marked)[WRAPPED];
-	const state = installed ?? { sessionRequest: false };
+	const state = installed ?? { sessionRequest: false, overflowPending: false };
 	pi.on("before_provider_request", () => {
 		state.sessionRequest = true;
+	});
+	if (meta) pi.on("session_compact", (event) => {
+		if (event.reason === "overflow" && event.willRetry) state.overflowPending = true;
 	});
 	if (installed) return;
 	// Line numbers continue an existing dump file; `pid` tells processes sharing it apart.
@@ -96,7 +100,11 @@ export default function dump(pi: ExtensionAPI) {
 	/** Appends the request body; returns its line number in the dump. */
 	const write = (body: string) => {
 		appendFileSync(out, `${body}\n`);
-		if (meta) appendFileSync(meta, `${JSON.stringify({ session: state.sessionRequest, pid: process.pid })}\n`);
+		if (meta) {
+			const afterOverflow = state.sessionRequest && state.overflowPending;
+			appendFileSync(meta, `${JSON.stringify({ session: state.sessionRequest, pid: process.pid, afterOverflow: afterOverflow || undefined })}\n`);
+			if (afterOverflow) state.overflowPending = false;
+		}
 		state.sessionRequest = false;
 		return { line: ++lines, bodySha256: responses ? createHash("sha256").update(body).digest("hex") : undefined };
 	};
