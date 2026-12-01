@@ -35,9 +35,8 @@
 # `--no-late-tool` skips it; `--late-tool-form tool_addition|addendum` also
 # requires that announcement form.
 #
-# openai-codex models talk over WebSocket by default, which dump-requests.ts
-# cannot see; the probe project sets `transport: "sse"` and is trusted with
-# --approve so the session's requests go through fetch.
+# The session phase uses trusted SSE settings on Codex so the prefix check
+# sees full bodies. The fork phase also understands WebSocket continuations.
 #
 # `--repo-only` loads only this repo's extensions (`--no-extensions -e <repo>`),
 # for an agent dir (PI_CODING_AGENT_DIR) whose settings name another package.
@@ -221,14 +220,13 @@ if [ "$FORK" = 1 ]; then
 	echo "--- fork phase"
 	# Codex's default WebSocket transport, where a fork shares its parent's session
 	# id (and cached socket); the read check uses the session files, not a wire dump.
-	# The dump is loaded for the tools check, which needs the request bodies (it
-	# sees none over a WebSocket and says so).
+	# Response receipts link the fork's own reply to its full body or WebSocket delta.
 	probe_project "$WORK/fork-project" websocket
 	(
 		cd "$WORK/fork-project"
 		WIRE_DUMP="$WORK/fork-wire.jsonl" WIRE_AUTH_DUMP="$AUTH_DUMP" node "$PI_BIN" ${REPO_ARGS[@]+"${REPO_ARGS[@]}"} -e "$REPO/test/e2e/dump-requests.ts" --model "$MODEL" --mode json --session-dir "$WORK/fork-sessions" -p 'Call the Agent tool exactly once, with subagent_type "fork" and this prompt: "Run echo fork-probe with the bash tool, then reply with exactly the word done." After it returns, reply with exactly the word done.' > "$WORK/fork-events.jsonl" 2> "$WORK/fork-stderr.log"
 	) || phase_failed "$?" fork "$WORK/fork-stderr.log"
-	node "$REPO/test/e2e/cache-probe-fork.mjs" "$WORK/fork-sessions" --model "$MODEL" --wire "$WORK/fork-wire.jsonl" || status=1
+	node "$REPO/test/e2e/cache-probe-fork.mjs" "$WORK/fork-sessions" --model "$MODEL" --wire "$WORK/fork-wire.jsonl" --responses "$WIRE_RESPONSE_DUMP" || status=1
 fi
 if [ "$READER" = 1 ]; then
 	echo "--- reader phase"

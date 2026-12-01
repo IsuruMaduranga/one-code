@@ -39,12 +39,14 @@
  * response's `x-*` and `cf-ray` headers (none on a WebSocket frame; an opaque
  * token is cut to its length), `type` the event that ended the response
  * (`response.completed`, `.failed`, `.incomplete` or `error`), with its usage and error.
+ * The provider's response ID and the SHA-256 of the request line link a session reply to its exact wire body.
  * On Codex that usage carries cache writes by TTL and an `attribution` map with
  * every input item's input and cached tokens: the evidence a cache miss needs
  * (findings §90, "Main-session misses, 2026-11-25").
  * A `/reload` re-runs this factory in the same process: the wrappers are
  * installed once per process, so a request is never dumped twice.
  */
+import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { zstdDecompressSync } from "node:zlib";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -61,6 +63,23 @@ function jsonRequestBody(raw: unknown, headers: RequestInit["headers"] | undefin
 
 /** A Responses API event that ends a response. */
 const TERMINAL = /"type"\s*:\s*"(response\.(completed|failed|incomplete)|error)"/;
+
+/** The reply ID pi stores in its session, from a Responses, Anthropic or Chat Completions event. */
+function responseId(text: string): string | undefined {
+	for (const line of text.split("\n")) {
+		if (!line.startsWith("data:") && !line.startsWith("{")) continue;
+		try {
+			const event = JSON.parse(line.replace(/^data:\s*/, ""));
+			const id = event.response?.id ?? (event.type === "message_start" ? event.message?.id : undefined) ?? (Array.isArray(event.choices) ? event.id : undefined);
+			if (typeof id === "string" && id) return id;
+		} catch {
+			// Comments, end markers and incomplete events contain no ID.
+		}
+	}
+	return undefined;
+}
+
+type WireLine = { line: number; bodySha256?: string };
 
 /** Marks an installed wrapper, so a `/reload` (a second factory run) does not wrap it again. */
 const WRAPPED = Symbol.for("one-code.dump-requests");
@@ -84,13 +103,13 @@ export default function dump(pi: ExtensionAPI) {
 		appendFileSync(out, `${body}\n`);
 		if (meta) appendFileSync(meta, `${JSON.stringify({ session: state.sessionRequest, pid: process.pid })}\n`);
 		state.sessionRequest = false;
-		return ++lines;
+		return { line: ++lines, bodySha256: responses ? createHash("sha256").update(body).digest("hex") : undefined };
 	};
 	/**
 	 * `text` is a whole SSE stream or one WebSocket frame; `res` is absent on a
 	 * socket. Records the terminal event: its type, usage and any error.
 	 */
-	const writeResponse = (line: number, text: string, res?: Response) => {
+	const writeResponse = (line: WireLine, text: string, res?: Response) => {
 		if (!responses) return;
 		const last = text.split("\n").find((l) => TERMINAL.test(l));
 		let event: { type?: string; response?: { usage?: unknown; error?: unknown }; error?: unknown } | undefined;
@@ -99,7 +118,7 @@ export default function dump(pi: ExtensionAPI) {
 		} catch {
 			// a cut-off stream: keep the headers
 		}
-		const record = { dump: out, line, pid: process.pid, status: res?.status, headers: res && responseHeaders(res), type: event?.type, usage: event?.response?.usage, error: event?.response?.error ?? event?.error };
+		const record = { dump: out, ...line, responseId: responseId(text), pid: process.pid, status: res?.status, headers: res && responseHeaders(res), type: event?.type, usage: event?.response?.usage, error: event?.response?.error ?? event?.error };
 		try {
 			appendFileSync(responses, `${JSON.stringify(record)}\n`);
 		} catch {
@@ -110,7 +129,7 @@ export default function dump(pi: ExtensionAPI) {
 	 * `res` with its body passed through a recorder, so a provider's cancel still
 	 * reaches the connection. `url`, `redirected` and `type` are not carried over.
 	 */
-	const recordResponse = (line: number, res: Response) => {
+	const recordResponse = (line: WireLine, res: Response) => {
 		if (!res.body) {
 			writeResponse(line, "", res);
 			return res;
@@ -140,7 +159,7 @@ export default function dump(pi: ExtensionAPI) {
 	const original = globalThis.fetch.bind(globalThis);
 	const wrapped: typeof fetch & Marked = (input, init) => {
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-		let line: number | undefined;
+		let line: WireLine | undefined;
 		if (!url.includes("count_tokens")) {
 			try {
 				const body = jsonRequestBody(init?.body, init?.headers);
@@ -168,7 +187,7 @@ export default function dump(pi: ExtensionAPI) {
 	// A socket carries one response at a time, so a terminal frame answers its last dumped request.
 	type Socket = { send(data: unknown): void; addEventListener(type: string, fn: (event: { data: unknown }) => void): void };
 	const socket = (globalThis as { WebSocket?: { prototype: Socket } }).WebSocket;
-	const lastLine = new WeakMap<Socket, number>();
+	const lastLine = new WeakMap<Socket, WireLine>();
 	if (socket) {
 		const send = socket.prototype.send;
 		socket.prototype.send = function (this: Socket, data: unknown) {
