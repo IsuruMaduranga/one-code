@@ -17,6 +17,7 @@ import { captureRequest, LAST_REQUEST_CHANNEL } from "../../extensions/lib/side-
 import { SESSION_WORK_CHANNEL, type SessionWorkQuery } from "../../extensions/lib/notify/session-work.ts";
 import * as defaults from "../../extensions/lib/models/subagent-default.ts";
 import subagentsExtension from "../../extensions/agents/subagents/index.ts";
+import * as reader from "../../extensions/agents/subagents/web-fetch-agent.ts";
 import type { ChildOutcome } from "../../extensions/agents/subagents/outcome.ts";
 import { SubagentRuntime } from "../../extensions/agents/subagents/runner.ts";
 import type { AgentRunRecord } from "../../extensions/agents/subagents/runs.ts";
@@ -391,6 +392,19 @@ describe("the main-session call that started a run's turn", () => {
 // turn runs as a background task, so its child gets the stall watch a
 // resident has (runner.ts childLoaderOptions).
 describe("a resumed agent's background turn", () => {
+	it("refuses to resume a web reader without a current definition", async () => {
+		const sessionFile = join(dir, "reader.jsonl");
+		writeFileSync(sessionFile, "");
+		const record: AgentRunRecord = { taskId: "reader-id", name: "reader", agent: "web-fetch", cwd: dir, sessionFile, sessionSearchDir: dir };
+		vi.spyOn(reader, "webFetchAgentDefinition").mockReturnValue(undefined);
+		const runtime = vi.spyOn(SubagentRuntime, "create");
+		const h = await mount([record]);
+		const result = await h.call("SendMessage", { to: record.taskId, message: "Continue" }) as { isError?: boolean; content: { text: string }[] };
+		expect(result.isError).toBe(true);
+		expect(result.content[0].text).toContain("Unknown agent(s): web-fetch");
+		expect(runtime).not.toHaveBeenCalled();
+	});
+
 	it("runs as a background run in a TUI session", async () => {
 		const runtime = fakeResident();
 		runtime.runner.run.mockReturnValue({ result: new Promise(() => {}), kill: vi.fn(), snapshot: () => ({ text: "", toolCalls: 0, usage: emptyUsage() }) });

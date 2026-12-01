@@ -12,15 +12,16 @@
  */
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { AgentSession, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { AgentRunner } from "../../extensions/agents/workflow/agent-session.ts";
 import { persistedFileBlock, PREVIEW_BYTES } from "../../extensions/lib/request/persisted-output.ts";
-import { requireText } from "../../extensions/lib/profile/profile.ts";
+import { parseFrontmatterLoosely } from "../../extensions/lib/core/frontmatter.ts";
 import { projectConfigDirName } from "../../extensions/lib/profile/sources.ts";
-import { BUNDLED_AGENTS_DIR } from "../../extensions/lib/agents/agent-catalog.ts";
+import { BUNDLED_AGENTS_DIR, BUNDLED_WEB_FETCH_FILE } from "../../extensions/lib/agents/agent-catalog.ts";
+import { WEB_FETCH_AGENT } from "../../extensions/lib/agents/web-fetch-agent.ts";
 import { subagentResultText } from "../../extensions/lib/agents/subagent-text.ts";
 import { workflowResultText } from "../../extensions/agents/workflow/text.ts";
 
@@ -128,11 +129,23 @@ describe("workflow agent() sessions", () => {
 
 	// Battery round 7: the workflow reference says agent types resolve from the
 	// Agent tool's registry, but only user and project agent files were loaded.
-	const bundled = readdirSync(BUNDLED_AGENTS_DIR).filter((file) => file.endsWith(".md")).map((file) => file.slice(0, -".md".length));
+	const bundled = readdirSync(BUNDLED_AGENTS_DIR, { recursive: true, encoding: "utf8" }).flatMap((relative) => {
+		if (!relative.endsWith(".md")) return [];
+		const file = join(BUNDLED_AGENTS_DIR, relative);
+		const { frontmatter } = parseFrontmatterLoosely(readFileSync(file, "utf8"));
+		const name = typeof frontmatter.name === "string" && frontmatter.name.trim() ? frontmatter.name.trim() : basename(file, ".md");
+		return file === BUNDLED_WEB_FETCH_FILE && name === WEB_FETCH_AGENT && frontmatter.builtin === WEB_FETCH_AGENT ? [] : [name];
+	});
 	it.each(bundled)("resolves the bundled %s agent as the Agent tool does", async (agentType) => {
 		const { first, error } = await toolsOf({ agentType });
 		expect(error ?? "").not.toContain("is not defined");
 		expect(first).toBeDefined();
+	});
+
+	it.skipIf(bundled.includes(WEB_FETCH_AGENT))("leaves the built-in web-fetch agent to the Agent tool", async () => {
+		const { first, error } = await toolsOf({ agentType: WEB_FETCH_AGENT });
+		expect(first).toBeUndefined();
+		expect(error).toContain('agentType "web-fetch" is not defined');
 	});
 
 	it("keeps structured_output for a schema'd agentType whose file has a tools list (H3)", async () => {

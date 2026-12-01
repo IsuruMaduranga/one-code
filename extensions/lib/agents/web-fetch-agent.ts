@@ -7,7 +7,7 @@
  * frontier and workhorse tiers): there the main session's web_fetch is
  * withdrawn and the agent reads pages for it. On cheap and tiny models, which
  * delegate poorly, the session keeps web_fetch and no agent is listed. The
- * agent also needs its feature on, a profile that words it, both the Agent
+ * agent also needs its feature on, a profile that defines it, both the Agent
  * tool and web_fetch in the session, and no deny rule that refuses it (as
  * Claude Code does not offer its agent under one). A child session keeps its
  * own web_fetch; inside the agent's own session the tool is up front and
@@ -23,12 +23,13 @@ import { decide, extractSubject, parseRules } from "../rules/matcher.ts";
 import { loadPermissionSettings } from "../rules/settings.ts";
 
 export const WEB_FETCH_AGENT = "web-fetch";
+export const WEB_FETCH_AGENT_FILENAME = `${WEB_FETCH_AGENT}.md`;
 
 /** What decides whether the agent is offered. */
 export interface WebFetchAgentFacts {
 	/** The `web-fetch-agent` feature is on. */
 	featureOn: boolean;
-	/** The profile words the agent (`SubagentsText.webFetchAgent`). */
+	/** The profile opted into a bundled reader or supplied an inline definition. */
 	defined: boolean;
 	/** The session can have the Agent tool. */
 	agentTool: boolean;

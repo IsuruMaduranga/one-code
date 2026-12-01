@@ -99,7 +99,7 @@ const CHILD_PROBE_CHANNEL = brandedId("child-session-probe");
 /**
  * Make `bus` a child session's: it answers the probe, with the name of the
  * built-in agent the child runs (`agent`, none for a fork, a workflow agent
- * or an agent file; agents/subagents/runner.ts `builtInAgentName`). The
+ * or a custom agent; agents/subagents/runner.ts `builtInAgentName`). The
  * loader of every in-process child session passes such a bus
  * (lib/agents/agent-loader.ts).
  */
@@ -123,7 +123,7 @@ export function markChildBus<B extends { on(channel: string, handler: (data: unk
  */
 export interface SessionView {
 	child: boolean;
-	/** The built-in agent a child session runs (`web-fetch`); undefined in the main session, a fork, a workflow agent and an agent from a file (a user's own `web-fetch` included). */
+	/** The child's built-in identity. A main session, fork, workflow or custom agent has none, including a user's own `web-fetch`. */
 	agent?: string;
 	live: LiveTools;
 	/** The features that run in this session: the profile's, or for a child those it loads an entry of. */

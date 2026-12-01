@@ -113,6 +113,9 @@ function patternRegExp(pattern: string): RegExp {
 
 const MCP_RESOURCE_TOOLS = new Set(["list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource"]);
 
+/** Explicit exclusions for every MCP tool pi implicitly keeps under an ordinary tool allowlist. */
+export const PI_MCP_TOOL_EXCLUSIONS = ["mcp__*", ...MCP_RESOURCE_TOOLS] as const;
+
 /** Whether pi keeps `name` registered under `filter`. An allowlist keeps MCP tools it does not name, unless it is empty or names an `mcp__` entry. */
 export function piRegisters(filter: PiToolFilter | undefined, name: string): boolean {
 	if (!filter) return true;

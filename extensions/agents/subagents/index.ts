@@ -269,7 +269,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 	const followWebFetchDeny = (ctx: ExtensionContext) => {
 		webFetchDenied = webFetchAgentDenied(ctx.cwd);
 	};
-	const webFetchOffered = (): boolean => {
+	const webFetchEligible = (): boolean => {
 		let tier: ReturnType<typeof requestTier>;
 		try {
 			tier = requestTier();
@@ -278,12 +278,20 @@ function subagentsExtension(pi: ExtensionAPI) {
 		}
 		return webFetchAgentOffered({ featureOn: featureEnabled("web-fetch-agent"), defined: words.webFetchAgent !== undefined, agentTool: toolLive("Agent"), webFetchTool: toolLive("web_fetch"), denied: webFetchDenied, tier });
 	};
+	// Resolve on the first eligible offer or reader resume. Remember a missing or invalid file for this session too.
+	let reader: ReturnType<typeof webFetchAgentDefinition> | null;
+	const webFetchAgent = (resuming = false) => {
+		if (!resuming && !webFetchEligible()) return undefined;
+		if (reader === undefined) reader = webFetchAgentDefinition(words) ?? null;
+		return reader ?? undefined;
+	};
+	const webFetchOffered = () => webFetchAgent() !== undefined;
 	pi.events.on(WEB_FETCH_AGENT_QUERY_CHANNEL, (data) => {
 		(data as WebFetchAgentQuery).offered = webFetchOffered();
 	});
 
 	// The agents a session can run, and their rows for the model (catalog.ts).
-	const { agentSources, loadAgents, catalogLines, describeAgents, childCatalog } = createAgentCatalog(pi, { webFetchAgent: () => webFetchAgentDefinition(words), webFetchOffered });
+	const { agentSources, loadAgents, catalogLines, describeAgents, childCatalog } = createAgentCatalog(pi, webFetchAgent);
 
 	const reconstructRuns = (ctx: ExtensionContext) => {
 		/** Loop-invariant; computed lazily so worktree-free histories pay nothing. */
@@ -507,7 +515,7 @@ function subagentsExtension(pi: ExtensionAPI) {
 	// SendMessage: reach a live agent or resume a finished one; what the user types while viewing an agent goes the same way (send-message.ts).
 	const { SendMessageParams, sendMessage } = createSendMessage({
 		pi, words, registry, residents, runningIds, liveRuns, liveHandles, mainCallFor, mainCallOf, registerTask, workCwd, runtimeOrError, panel,
-		loadAgents, readForkPrompt, readForkRequest, forkResumeTools, bounded, notifyAgentMessage, outputLogPath, notifyHandBack, stopThatEnded, stopAgent, viewOpen, trackLiveRun, spawnToolsFor,
+		loadAgents, catalogLines, readForkPrompt, readForkRequest, forkResumeTools, bounded, notifyAgentMessage, outputLogPath, notifyHandBack, stopThatEnded, stopAgent, viewOpen, trackLiveRun, spawnToolsFor,
 	});
 
 	const sendMessageTool = defineTool({
