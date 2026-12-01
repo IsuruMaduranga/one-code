@@ -105,18 +105,43 @@ describe("cache-probe expected tool load", () => {
 	const start = { type: "tool_execution_start", toolName: "tool_search", toolCallId: "call|item", args: { query: "select:cron_list" } };
 	const end = { type: "tool_execution_end", toolName: "tool_search", toolCallId: start.toolCallId, result: { details: { added: ["cron_list"] } } };
 	const result = { type: "tool_search_output", call_id: "call", tools: [{ name: "cron_list" }] };
-	const run = (events: object[], wireResult = result) => {
+	const responsesRequests = (wireResult = result) => {
 		const head = { model: "probe", instructions: "system", tools: [{ name: "tool_search" }], input: [{ role: "user", content: "start" }] };
+		return [head, { ...head, input: [...head.input, wireResult] }];
+	};
+	const run = (events: object[], requests: object[] = responsesRequests()) => {
 		const wire = join(dir, "wire.jsonl");
 		const log = join(dir, "events.jsonl");
 		const answered = (cacheRead: number) => ({ type: "message_end", message: { role: "assistant", stopReason: "stop", usage: { input: 6000 - cacheRead, cacheWrite: 0, cacheRead } } });
-		writeFileSync(wire, asJsonl([head, { ...head, input: [...head.input, wireResult] }]));
+		writeFileSync(wire, asJsonl(requests));
 		writeFileSync(log, asJsonl([answered(0), ...events, answered(6000)]));
 		return node("test/e2e/cache-probe.mjs", [wire, log, "--expect-load", "cron_list"]);
 	};
 
 	it("accepts the requested search, its result and its subsequent Responses declaration", () => {
 		expect(run([start, end]).status).toBe(0);
+	});
+
+	it("requires the Anthropic tool reference in each copy of the matched result", () => {
+		const head = { model: "probe", tools: [{ name: "tool_search" }, { name: "cron_list", defer_loading: true }], messages: [{ role: "user", content: "start" }] };
+		const reference = { type: "tool_reference", tool_name: "cron_list" };
+		const output = { type: "tool_result", tool_use_id: "call", content: [reference] };
+		const frame = (block: object) => ({ ...head, messages: [...head.messages, { role: "user", content: [block] }] });
+		const good = frame(output);
+		expect(run([start, end], [head, good]).status).toBe(0);
+		for (const bad of [
+			frame({ ...output, content: [{ type: "text", text: "Loaded" }] }),
+			frame({ ...output, content: [{ ...reference, tool_name: "read" }] }),
+			frame({ ...output, is_error: true }),
+		]) {
+			expect(run([start, end], [head, bad, good]).out).toContain("FAIL  request 2's tool_search result does not expose cron_list");
+			expect(run([start, end], [head, good, bad]).status).toBe(1);
+		}
+	});
+
+	it("requires a matched Responses search output to carry the requested tool", () => {
+		const frames = responsesRequests({ ...result, tools: [{ name: "read" }] }).map((body) => ({ ...body, tools: [...body.tools, { name: "cron_list" }] }));
+		expect(run([start, end], frames).status).toBe(1);
 	});
 
 	it.each([
@@ -127,7 +152,7 @@ describe("cache-probe expected tool load", () => {
 		{ reason: "a result that added nothing", events: [start, { ...end, result: { details: { added: [] } } }] },
 		{ reason: "a call on the wire without its output", events: [start, end], wireResult: { ...result, type: "function_call" } },
 	])("rejects $reason despite a full cache read", ({ events, wireResult }) => {
-		const check = run(events, wireResult);
+		const check = run(events, responsesRequests(wireResult));
 		expect(check.status).toBe(1);
 		expect(check.out).toContain("no successful tool_search for select:cron_list");
 	});

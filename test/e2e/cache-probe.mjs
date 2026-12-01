@@ -229,14 +229,25 @@ requests.forEach((p, i) => {
 });
 /** A wire call id: pi sends Responses ids as `<call_id>|<item_id>`. */
 const wireCallId = (id) => String(id).split("|")[0];
-/** Whether request p carries the result of tool call `callId` (Responses output, Anthropic tool_result, Completions tool message). */
-const carriesResult = (p, callId) =>
-	listOf(p).some(
-		(item) =>
-			((item?.type === "function_call_output" || item?.type === "tool_search_output") && item.call_id === callId) ||
-			(item?.role === "tool" && item.tool_call_id === callId) ||
-			(Array.isArray(item?.content) && item.content.some((block) => block?.type === "tool_result" && block.tool_use_id === callId)),
-	);
+/** The provider's result for this call, which can sit inside an Anthropic user message. */
+function wireResult(p, callId) {
+	for (const item of listOf(p)) {
+		if ((item?.type === "function_call_output" || item?.type === "tool_search_output") && item.call_id === callId) return item;
+		if (item?.role === "tool" && item.tool_call_id === callId) return item;
+		const block = Array.isArray(item?.content) && item.content.find((b) => b?.type === "tool_result" && b.tool_use_id === callId);
+		if (block) return block;
+	}
+}
+
+/** Anthropic predeclares deferred names. Only the reference in this result exposes the requested tool. */
+function showsExpectedLoad(p, result, name) {
+	if (result.is_error || (result.status !== undefined && result.status !== "completed")) return false;
+	if (result.type === "tool_search_output") return Array.isArray(result.tools) && result.tools.some((tool) => toolNameOf(tool) === name);
+	if (result.type === "tool_result" && p.tools?.some((tool) => toolNameOf(tool) === name && tool.defer_loading === true)) {
+		return Array.isArray(result.content) && result.content.some((block) => block?.type === "tool_reference" && block.tool_name === name);
+	}
+	return true; // Eager and additional_tools declarations are checked below.
+}
 let sawExpectedLoad = false;
 const searches = new Map();
 for (const event of events) {
@@ -247,10 +258,15 @@ for (const event of events) {
 	searches.delete(event.toolCallId);
 	const added = event.result?.details?.added;
 	if (!Array.isArray(added) || event.isError || event.result?.isError) continue;
-	const from = requests.findIndex((p) => carriesResult(p, wireCallId(event.toolCallId)));
+	const results = requests.map((p) => wireResult(p, wireCallId(event.toolCallId)));
+	const from = results.findIndex(Boolean);
 	if (from === -1) continue;
-	if (query === `select:${expectedLoad}` && added.includes(expectedLoad)) sawExpectedLoad = true;
+	const expected = expectedLoad !== undefined && query === `select:${expectedLoad}` && added.includes(expectedLoad);
+	if (expected) sawExpectedLoad = true;
 	for (let i = from; i < requests.length; i++) {
+		if (expected && results[i] && !showsExpectedLoad(requests[i], results[i], expectedLoad)) {
+			failures.push(`request ${i + 1}'s tool_search result does not expose ${expectedLoad}`);
+		}
 		const missing = added.filter((name) => !declaredSets[i].has(name));
 		if (missing.length > 0) failures.push(`request ${i + 1} carries the tool_search load of ${missing.join(", ")} but does not declare it`);
 	}
