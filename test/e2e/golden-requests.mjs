@@ -2,19 +2,17 @@
 /**
  * Golden request snapshot: runs One Code offline (test/e2e/golden-fixture.ts
  * answers every model call) once per configuration, records every request body
- * the provider would have received, and compares them with
- * `captures/golden-requests/<config>.json` (or `--dir <path>`). It is the byte
- * reference for the profile split: moving text out of the base must leave
- * every recorded request unchanged. The snapshot is local working state, kept
- * out of the public repo; record it with `--update` before a change.
+ * the provider would have received, and compares them with the reference
+ * snapshots. Use `--dir <path>` to select the snapshot directory or
+ * `--update` to record a baseline before changing the profile.
  *
  *   node test/e2e/golden-requests.mjs           compare; exit 1 on any difference
  *   node test/e2e/golden-requests.mjs --summary compare, and for a scenario that
- *       differs list which requests changed and what kind each is (main,
- *       classifier stage 1 or 2, subagent review, side call), so an intended
- *       change can be told from a stray one in one run
+ *       differs, list the changed requests by kind, including the main
+ *       conversation, classifier stages, child result checks and side calls
  *   node test/e2e/golden-requests.mjs --update  rewrite the snapshot files
  *   node test/e2e/golden-requests.mjs --only anthropic-tiny
+ *   node test/e2e/golden-requests.mjs --keep     keep each temporary home, project and session scratch tree
  *   node test/e2e/golden-requests.mjs --dir /tmp/golden
  *   node test/e2e/golden-requests.mjs --jobs 2  runs at once (default: half the CPUs)
  *   node test/e2e/golden-requests.mjs --env ONECODE_FEATURES_OFF=peers
@@ -24,7 +22,7 @@
  *       combine it with --update or --dir to snapshot one feature turned off
  *   node test/e2e/golden-requests.mjs --sweep   one turn per optional feature
  *       turned off (ONECODE_FEATURES_OFF), plus a tool-switch check
- *       (ONECODE_TOOLS_OFF) and a run under pi's `--exclude-tools Agent`:
+ *       (ONECODE_TOOLS_OFF) and a run that excludes the delegation tool:
  *       each run must finish and send a request, the
  *       turned-off tools and a turned-off feature's own tools
  *       (TOOL_FEATURES) must be missing from it, and no text may name one
@@ -33,7 +31,7 @@
  *       startup instead; with --dir, each run's requests are written there
  *
  * Each run gets a fresh HOME (so no real CLAUDE.md, settings or memory leaks
- * in), pi's agent dir under it with this repo as the only package and the
+ * in), pi's state directory under it with this repo as the only package and the
  * app's settings (pi's replaced built-ins off, the compaction keep window),
  * and a fixed project directory. The tier is forced through One Code's
  * `modelTiers` setting, so one model covers every register. Values that differ
@@ -42,7 +40,7 @@
  * several at a time; results print in config order.
  *
  * Needs a real terminal-less pi run: from a sandboxed assistant shell, run it
- * inside tmux (findings §10).
+ * inside tmux.
  */
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -52,12 +50,14 @@ import { parseArgs } from "node:util";
 import { FEATURE_IDS, FEATURES, isGuardFeature, TOOL_FEATURES } from "../../extensions/lib/profile/features.ts";
 import { projectSlug } from "../../extensions/lib/context/memory.ts";
 import { STAGE2_MAX_TOKENS } from "../../extensions/safety/permissions/auto-mode/prompt.ts";
-import { cleanEnv, firstJsonDifference, piSessionDirectoryName, repo, rpcClient, selectCases, writeFreshHome } from "./lib/harness.mjs";
+import { claimGateScratch, cleanEnv, firstJsonDifference, piSessionDirectoryName, repo, rpcClient, selectCases, writeFreshHome } from "./lib/harness.mjs";
+import { GOLDEN_SIDE_QUESTION, goldenSideCallKind } from "./golden-fixture.ts";
 
 const { values: opts } = parseArgs({
 	options: {
 		update: { type: "boolean", default: false },
 		summary: { type: "boolean", default: false },
+		keep: { type: "boolean", default: false },
 		sweep: { type: "boolean", default: false },
 		only: { type: "string" },
 		dir: { type: "string" },
@@ -243,6 +243,7 @@ const SESSION_PROMPTS = ["GOLDEN_TOOLS GOLDEN_BIGFILE GOLDEN_DENY: read README.m
 /** Run one config in a fresh temp root; resolves with its normalized `{ dialogs, requests }` or throws. */
 async function runConfig(config) {
 	const root = realpathSync(mkdtempSync(join(os.tmpdir(), "golden-")));
+	let removeScratch;
 	try {
 		const { home, agentDir, project, dump, env: baseEnv } = writeFreshHome(root, { model: config.model, tier: config.tier });
 		const bin = join(root, "bin");
@@ -272,6 +273,7 @@ async function runConfig(config) {
 			...config.env,
 			...extraEnv,
 		};
+		if (!opts.keep) removeScratch = claimGateScratch(project);
 		const outcome = config.mode === "session" ? await runSession(config, { cwd: project, env }) : await runPrint(config, { cwd: project, env });
 		if (outcome.problem) throw new Error(outcome.problem);
 		if (!existsSync(dump)) throw new Error("no request was recorded");
@@ -287,7 +289,11 @@ async function runConfig(config) {
 	} catch (error) {
 		throw new Error(`${config.name}: ${error.message ?? error}`);
 	} finally {
-		rmSync(root, { recursive: true, force: true });
+		if (opts.keep) console.log(`${config.name}: kept ${root}`);
+		else {
+			try { removeScratch?.(); }
+			finally { rmSync(root, { recursive: true, force: true }); }
+		}
 	}
 }
 
@@ -332,7 +338,7 @@ function runSession(config, { cwd, env }) {
 			{ type: "prompt", message: SESSION_PROMPTS[0] },
 			{ type: "compact" },
 			{ type: "prompt", message: SESSION_PROMPTS[1] },
-			{ type: "prompt", message: "/btw What is the golden project?", until: "notify" },
+			{ type: "prompt", message: `/btw ${GOLDEN_SIDE_QUESTION}`, until: "notify" },
 			{ type: "prompt", message: "/init" },
 			// Plan mode end to end, then a compaction, after which the plan file is re-attached.
 			{ type: "prompt", message: "GOLDEN_TOOLS GOLDEN_PLAN: make the scripted calls." },
@@ -474,20 +480,21 @@ function makeNormalizer({ home, project, root }) {
 }
 
 /**
- * What one recorded request is, read from the base's own bytes, never a
- * profile's words: a request with tools is the agent's own turn; one whose
- * last user message holds a `<transcript>` is the auto-mode classifier (a
- * `<subagent_hand_back>` there makes it a subagent review; below
- * 4,096 output tokens it is stage 1, which asks for 64 plus any forced
- * thinking); anything else is a side call.
+ * Identify side questions and compactions from the fixture prompt first.
+ * Remaining requests with tool declarations belong to the main session.
+ * A transcript marks a classifier call. Its hand-back tag identifies a
+ * child result check, and its output budget distinguishes the two stages.
  */
 function requestKind(request) {
 	const body = request?.body ?? {};
-	if (Array.isArray(body.tools) && body.tools.length > 0) return "main";
 	// The last user message only: on Chat Completions the system prompt is a
 	// message too, and the ruleset in it names both tags.
 	// The Responses API carries the messages as `input`.
-	const last = JSON.stringify((body.messages ?? body.input ?? []).findLast?.((message) => message?.role === "user") ?? "");
+	const user = (body.messages ?? body.input ?? []).findLast?.((message) => message?.role === "user");
+	const sideCall = goldenSideCallKind(user);
+	if (sideCall) return sideCall;
+	if (Array.isArray(body.tools) && body.tools.length > 0) return "main";
+	const last = JSON.stringify(user ?? "");
 	if (!last.includes("<transcript>")) return "side call";
 	if (last.includes("<subagent_hand_back>")) return "subagent review";
 	// Stage 1's budget, even on its retry, stays below stage 2's; any

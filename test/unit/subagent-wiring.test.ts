@@ -1,6 +1,7 @@
 import { mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { claimGateScratch } from "../e2e/lib/harness.mjs";
 import { tempHome } from "./helpers/temp-home.ts";
 import { SUBAGENT_ACTIONS_CHANNEL, type SubagentActionsPayload } from "../../extensions/lib/rules/auto-mode-actions.ts";
 import backgroundExtension from "../../extensions/tools/background/index.ts";
@@ -17,6 +18,7 @@ import { captureRequest, LAST_REQUEST_CHANNEL } from "../../extensions/lib/side-
 import { SESSION_WORK_CHANNEL, type SessionWorkQuery } from "../../extensions/lib/notify/session-work.ts";
 import * as defaults from "../../extensions/lib/models/subagent-default.ts";
 import subagentsExtension from "../../extensions/agents/subagents/index.ts";
+import * as reader from "../../extensions/agents/subagents/web-fetch-agent.ts";
 import type { ChildOutcome } from "../../extensions/agents/subagents/outcome.ts";
 import { SubagentRuntime } from "../../extensions/agents/subagents/runner.ts";
 import type { AgentRunRecord } from "../../extensions/agents/subagents/runs.ts";
@@ -46,6 +48,8 @@ let dir: string;
 beforeEach(() => {
 	const { home, cwd } = tempHome("subagent-wiring-");
 	dir = cwd;
+	const releaseScratch = claimGateScratch(cwd);
+	if (releaseScratch) onTestFinished(releaseScratch);
 	vi.stubEnv("PI_CODING_AGENT_DIR", join(home, "agent"));
 	vi.useFakeTimers();
 	vi.spyOn(defaults, "loadSubagentDefault").mockReturnValue(undefined);
@@ -391,6 +395,19 @@ describe("the main-session call that started a run's turn", () => {
 // turn runs as a background task, so its child gets the stall watch a
 // resident has (runner.ts childLoaderOptions).
 describe("a resumed agent's background turn", () => {
+	it("refuses to resume a web reader without a current definition", async () => {
+		const sessionFile = join(dir, "reader.jsonl");
+		writeFileSync(sessionFile, "");
+		const record: AgentRunRecord = { taskId: "reader-id", name: "reader", agent: "web-fetch", cwd: dir, sessionFile, sessionSearchDir: dir };
+		vi.spyOn(reader, "webFetchAgentDefinition").mockReturnValue(undefined);
+		const runtime = vi.spyOn(SubagentRuntime, "create");
+		const h = await mount([record]);
+		const result = await h.call("SendMessage", { to: record.taskId, message: "Continue" }) as { isError?: boolean; content: { text: string }[] };
+		expect(result.isError).toBe(true);
+		expect(result.content[0].text).toContain("Unknown agent(s): web-fetch");
+		expect(runtime).not.toHaveBeenCalled();
+	});
+
 	it("runs as a background run in a TUI session", async () => {
 		const runtime = fakeResident();
 		runtime.runner.run.mockReturnValue({ result: new Promise(() => {}), kill: vi.fn(), snapshot: () => ({ text: "", toolCalls: 0, usage: emptyUsage() }) });

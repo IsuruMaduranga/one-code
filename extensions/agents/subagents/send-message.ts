@@ -23,7 +23,8 @@ import { awaitHandBackReview } from "./hand-back-review.ts";
 import type { SubagentWidget } from "./panel-widget.ts";
 import { userMessageForAgent } from "../../lib/agents/agent-view.ts";
 import { subagentResultText } from "../../lib/agents/subagent-text.ts";
-import type { Resident, LiveHandle, SubagentHost } from "./run-shapes.ts";
+import { WEB_FETCH_AGENT } from "../../lib/agents/web-fetch-agent.ts";
+import { type Resident, type LiveHandle, type SubagentHost, refuseCall } from "./run-shapes.ts";
 import type { createForkInputs } from "./fork-inputs.ts";
 import type { createAgentCatalog } from "./catalog.ts";
 import type { createHandBack } from "./hand-back.ts";
@@ -47,7 +48,7 @@ export function createSendMessage(
 		mainCallFor: Map<string, string>;
 		panel: SubagentWidget;
 	} & Pick<SubagentHost, "workCwd" | "runtimeOrError" | "mainCallOf" | "registerTask"> &
-		Pick<ReturnType<typeof createAgentCatalog>, "loadAgents"> &
+		Pick<ReturnType<typeof createAgentCatalog>, "loadAgents" | "catalogLines"> &
 		Pick<ReturnType<typeof createForkInputs>, "readForkPrompt" | "readForkRequest" | "forkResumeTools"> &
 		Pick<ReturnType<typeof createHandBack>, "bounded" | "notifyAgentMessage" | "outputLogPath" | "notifyHandBack"> &
 		Pick<ReturnType<typeof createStops>, "stopThatEnded" | "stopAgent"> &
@@ -249,6 +250,13 @@ export function createSendMessage(
 			};
 		}
 
+		// A finished reader can resume after a tier switch. Without a valid definition the child would get default tools.
+		const agents = loadAgents(ctx.cwd, undefined, record.agent);
+		const agent = agents.find((a) => a.name === record.agent);
+		if (record.agent === WEB_FETCH_AGENT && !agent) {
+			return refuseCall({ kind: "unknownAgents", names: [record.agent], catalog: deps.catalogLines(agents) });
+		}
+
 		// A worktree run whose agent left no changes had its worktree removed at
 		// exit, but the record (persisted in the tool result) still points there.
 		// Resume in the parent cwd instead of a deleted directory, say so in the
@@ -291,8 +299,7 @@ export function createSendMessage(
 		mainCallFor.set(record.taskId, toolCallId);
 		const handle = runtime.run({
 			name: record.name,
-			// A finished web-fetch agent resumes as itself after a model switch that stopped offering it.
-			agent: loadAgents(ctx.cwd, undefined, true).find((a) => a.name === record.agent),
+			agent,
 			task: params.message,
 			cwd: record.cwd,
 			sessionFile,

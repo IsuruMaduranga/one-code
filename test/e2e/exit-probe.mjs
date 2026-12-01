@@ -49,7 +49,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { alive } from "../unit/helpers/process-alive.ts";
 import { cellOutcome, endingsFor, expectation, keptOutcome, parsePs, SPAWNERS, spawnerOf } from "./exit-probe-policy.mjs";
-import { killHard, repo, rpcClient, selectCases, writeFreshHome } from "./lib/harness.mjs";
+import { claimGateScratch, killHard, repo, rpcClient, selectCases, writeFreshHome } from "./lib/harness.mjs";
 
 const { values: opts } = parseArgs({
 	options: {
@@ -194,8 +194,7 @@ function writeLauncher(path, server, label) {
 	return path;
 }
 
-function makeWorld(tag) {
-	const root = join(realpathSync(os.tmpdir()), `exit-probe-${tag}`);
+function makeWorld(tag, root) {
 	const { home, project, env: baseEnv } = writeFreshHome(root, { model: MODEL, tier: "frontier", extraPrefixes: ["EXIT_PROBE_", "GOLDEN_"] });
 	const bin = join(root, "bin");
 	for (const dir of [join(home, ".claude"), bin]) mkdirSync(dir, { recursive: true });
@@ -404,12 +403,49 @@ async function settleAndJudge(args, capMs, ready = () => true) {
 // ---------------------------------------------------------------------------
 // Endings
 
+const activeCleanups = new Set();
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) {
+	process.on(signal, () => {
+		for (const cleanup of activeCleanups) {
+			try {
+				cleanup();
+			} catch (error) {
+				console.error(`Exit probe cleanup failed: ${error.message ?? error}`);
+			}
+		}
+		process.exit(code);
+	});
+}
+
 async function runEnding(ending) {
 	const tag = `xp${randomUUID().replace(/-/g, "").slice(0, 16)}`;
-	const world = makeWorld(tag);
+	const root = join(realpathSync(os.tmpdir()), `exit-probe-${tag}`);
+	mkdirSync(root, { mode: 0o700 });
 	const result = { ending: ending.id, cells: [], problems: [], survivorsKilled: 0 };
+	let world;
 	let pi;
+	let removeScratch;
+	const cleanup = () => {
+		// The TUI launcher can already be alive before its child publishes pi.pid.
+		if (pi && (pi.running() || (pi.child.exitCode === null && pi.child.signalCode === null))) pi.kill();
+		pi?.child.stdin.end();
+		try {
+			for (const p of world ? scan(tag) : []) {
+				killHard(p.pid);
+				result.survivorsKilled += 1;
+			}
+		} finally {
+			if (opts.keep) result.root = root;
+			else {
+				try { removeScratch?.(); }
+				finally { rmSync(root, { recursive: true, force: true }); }
+			}
+		}
+	};
+	activeCleanups.add(cleanup);
 	try {
+		world = makeWorld(tag, root);
+		if (!opts.keep) removeScratch = claimGateScratch(world.project);
 		if (ending.id.startsWith("print-")) {
 			const block = ending.id === "print-sigterm" ? " PROBE_BLOCK" : "";
 			pi = startPi(world, ["--mode", "json", "-p", `PROBE_TOOLS PROBE_PRINT${block}: make the scripted calls.`]);
@@ -522,15 +558,8 @@ async function runEnding(ending) {
 		result.problems.push(`${ending.id}: ${error.message ?? error}`);
 		if (pi) result.tail = pi.output().slice(-3000);
 	} finally {
-		if (pi?.running()) pi.kill();
-		pi?.child.stdin.end();
-		// Whatever is still tagged now is reported already or a leftover of a failed run: end it.
-		for (const p of scan(tag)) {
-			killHard(p.pid);
-			result.survivorsKilled += 1;
-		}
-		if (!opts.keep) rmSync(world.root, { recursive: true, force: true });
-		else result.root = world.root;
+		activeCleanups.delete(cleanup);
+		cleanup();
 	}
 	return result;
 }

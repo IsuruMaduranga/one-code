@@ -15,6 +15,14 @@ describe("allowance", () => {
 		for (const read of [28_639, 29_663, 29_151, 31_744]) expect(allowance({ host: "OpenInference" }, read), String(read)).toBe(512);
 	});
 
+	it("limits the 34-token offset to the measured OpenInference model and keeps a zero read short", () => {
+		const receipt = { host: "OpenInference", model: "deepseek/deepseek-v4.1-flash-20260910" };
+		for (const read of [17_886, 21_982, 24_030, 26_078, 27_614]) expect(allowance(receipt, read)).toBe(512);
+		expect(allowance(receipt, 0)).toBe(DEFAULT_BLOCK);
+		expect(allowance({ ...receipt, model: "another-model" }, 17_886)).toBe(DEFAULT_BLOCK);
+		expect(allowance({ ...receipt, host: "Morph" }, 17_886)).toBe(DEFAULT_BLOCK);
+	});
+
 	it("allows one 512-token block on Morph only for whole blocks with no offset", () => {
 		expect(MEASURED_HOSTS.Morph).toEqual({ block: 512, offsets: [0] });
 		for (const read of [31_232, 30_720, 30_208, 31_744]) expect(allowance({ host: "Morph" }, read), String(read)).toBe(512);
@@ -79,13 +87,13 @@ describe("lookupHosts", () => {
 		vi.stubEnv("OPENROUTER_API_KEY", "test-key");
 		const fetch = vi.fn(async (url: string, init: { headers: Record<string, string> }) => {
 			expect(init.headers.authorization).toBe("Bearer test-key");
-			return new Response(JSON.stringify({ data: { provider_name: url.includes("gen-a") ? "OpenInference" : "Wafer" } }), { status: 200 });
+			return new Response(JSON.stringify({ data: { provider_name: url.includes("gen-a") ? "OpenInference" : "Wafer", model: "served-model" } }), { status: 200 });
 		});
 		vi.stubGlobal("fetch", fetch);
 		const hosts = await lookupHosts(["gen-a", "gen-b", "gen-a", "msg_anthropic", undefined]);
 		expect(fetch).toHaveBeenCalledTimes(2);
-		expect(hosts.get("gen-a")).toEqual({ host: "OpenInference" });
-		expect(hosts.get("gen-b")).toEqual({ host: "Wafer" });
+		expect(hosts.get("gen-a")).toEqual({ host: "OpenInference", model: "served-model" });
+		expect(hosts.get("gen-b")).toEqual({ host: "Wafer", model: "served-model" });
 		expect(hosts.has("msg_anthropic")).toBe(false);
 	});
 

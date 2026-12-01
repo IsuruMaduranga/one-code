@@ -1,11 +1,9 @@
 #!/usr/bin/env node
 /**
- * The append-only check over a transition-probe.mjs run. It asserts the
- * invariants of the record-once design (working-docs/features/lifecycle-grid-hunt/design.md
- * sections 5 and 12) on the session's own requests:
+ * Check how each step of a transition-probe.mjs run extends the session's requests.
  *
- *   ok       no request errored (a 400 from an undeclared tool reference, a
- *            rejected beta combination, anything with stopReason "error").
+ *   ok       every prompt reached a completed assistant answer. An error
+ *            fails the step unless pi retried it and the prompt finished.
  *   declared every tool_reference, tool_addition and tool_removal name in a
  *            request is a tool the same request declares.
  *   order    (Anthropic) a system message with content is followed by an
@@ -25,8 +23,8 @@
  *   cache    inside an epoch, this request reads at least what the base had
  *            read and written, less END_TOKENS: a request's last cache entry
  *            holds about 25 tokens past its final block that only the
- *            identical request reads back (findings §73). Anthropic usage;
- *            skipped where the provider reports no cache writes.
+ *            identical request reads back. This check uses Anthropic usage
+ *            and skips providers that report no cache writes.
  *
  * The base of a step's first request is the last request of the step named
  * by its `base` (the branch it extends); a later request in a step extends
@@ -103,33 +101,70 @@ const preview = (value) => {
 	return text.length > 220 ? `${text.slice(0, 220)}…` : text;
 };
 
-// The session's own requests, per step, each with the assistant usage pi reported for it.
+// The session's own requests and the assistant ends pi reported for each step.
 const perStep = new Map();
 for (const step of steps) {
 	const requests = [];
+	let afterOverflow = false;
 	for (let i = step.wireStart; i < step.wireEnd; i++) {
 		if (meta[i] && meta[i].session === false) continue;
+		// A cache warm can be the first session send after compaction.
+		afterOverflow ||= meta[i]?.afterOverflow === true;
 		if (isWarm(wire[i])) continue;
-		requests.push({ index: i, body: wire[i] });
+		requests.push({ index: i, body: wire[i], afterOverflow });
+		afterOverflow = false;
 	}
+	const ends = step.ends ?? [];
 	requests.forEach((request, n) => {
-		request.end = step.ends[n] ?? null;
+		// A retry without a separate end makes intermediate pairings ambiguous.
+		if (ends.length === requests.length) request.end = ends[n];
+		else if (n === requests.length - 1) request.end = ends.at(-1);
 	});
-	perStep.set(step.label, requests);
+	perStep.set(step.label, { requests, ends });
 }
 
 const failures = [];
 const fail = (step, check, detail) => failures.push(`FAIL ${step.padEnd(10)} ${check.padEnd(8)} ${detail}`);
 let checked = 0;
 
+if (steps.length === 0) fail("run", "ok", "no prompted steps were recorded");
 for (const step of steps) {
-	const requests = perStep.get(step.label);
+	const observations = perStep.get(step.label);
+	const { requests, ends } = observations;
 	if (step.error) fail(step.label, "ok", `the step did not run: ${step.error}`);
 	if (requests.length === 0 && !step.error) fail(step.label, "ok", "no session request was dumped");
-	for (const end of step.ends) if (end.stopReason === "error") fail(step.label, "ok", String(end.errorMessage).slice(0, 300));
+	// A transport retry can send the request again before pi reports one answer.
+	const last = ends.at(-1);
+	if (!step.error && (last?.stopReason !== "stop" || last.hasAnswer !== true)) {
+		fail(step.label, "ok", "the prompt did not reach a completed assistant answer with recorded text");
+	}
+	for (const end of ends) if (end.stopReason === "error" && end.retried !== true) fail(step.label, "ok", String(end.errorMessage).slice(0, 300));
 
-	let base = step.epoch ? null : (perStep.get(step.base) ?? []).at(-1) ?? null;
+	const baseStep = step.epoch ? undefined : perStep.get(step.base);
+	// A measured write establishes explicit caching on this branch. A later
+	// reply can read the whole cache without writing a single new token.
+	let cachedTokens = baseStep?.cachedTokens;
+	for (const [n, end] of ends.entries()) {
+		if (end.compacted) {
+			cachedTokens = undefined;
+			continue;
+		}
+		if (end.stopReason === "error" || end.stopReason === "aborted") continue;
+		const { cacheRead, cacheWrite } = end.usage ?? {};
+		if (cachedTokens === undefined && !(cacheWrite > 0)) continue;
+		if (![cacheRead, cacheWrite].every((count) => Number.isSafeInteger(count) && count >= 0)) {
+			fail(step.label, "cache", `answer ${n + 1} lacks valid cache read and write counts`);
+			continue;
+		}
+		if (cachedTokens !== undefined && cacheRead < cachedTokens - END_TOKENS) {
+			fail(step.label, "cache", `answer ${n + 1} read ${cacheRead}, expected at least ${cachedTokens - END_TOKENS}`);
+		}
+		cachedTokens = cacheRead + cacheWrite;
+	}
+	observations.cachedTokens = cachedTokens;
+	let base = baseStep?.requests.at(-1) ?? null;
 	if (!step.epoch && !base) fail(step.label, "prefix", `base step ${step.base} has no request to compare with`);
+	const unpairedRecovery = ends.length !== requests.length && ends.some((end) => end.compacted === true && end.retried === true);
 	for (const request of requests) {
 		checked++;
 		const current = shape(request.body);
@@ -149,7 +184,8 @@ for (const step of steps) {
 		if (twice.length) fail(step.label, "once", `request ${request.index} announces again: ${twice.join(", ")}`);
 		// pi omits a failed reply before the next request, so an errored base's tail
 		// changes legitimately: compare only against a request that got an answer.
-		if (base && base.end?.stopReason !== "error") {
+		const startsAfterOverflow = unpairedRecovery && request.afterOverflow && request !== requests[0];
+		if (base && !startsAfterOverflow && base.end?.stopReason !== "error" && !base.end?.compacted) {
 			const previous = shape(base.body);
 			const where = `request ${request.index} against ${base.index}`;
 			if (!same(previous.system, current.system)) fail(step.label, "head", `${where}: the system prompt changed`);
@@ -162,12 +198,6 @@ for (const step of steps) {
 			const at = previous.messages.findIndex((message, i) => !same(message, current.messages[i]));
 			if (at !== -1) {
 				fail(step.label, "prefix", `${where}: message ${at} of ${previous.messages.length} changed\n      was: ${preview(previous.messages[at])}\n      now: ${preview(current.messages[at])}`);
-			}
-			const had = base.end?.usage;
-			const got = request.end?.usage;
-			if (had && got && (had.cacheWrite ?? 0) > 0) {
-				const floor = (had.cacheRead ?? 0) + (had.cacheWrite ?? 0) - END_TOKENS;
-				if ((got.cacheRead ?? 0) < floor) fail(step.label, "cache", `${where}: read ${got.cacheRead ?? 0}, expected at least ${floor}`);
 			}
 		}
 		base = request;

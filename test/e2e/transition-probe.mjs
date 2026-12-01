@@ -173,9 +173,23 @@ class Pi {
 	/** Send a prompt (or a slash command) and wait until the session is idle again, collecting assistant ends. */
 	async prompt(message) {
 		const ends = [];
+		const retryErrors = [];
 		const listener = (event) => {
 			if (event.type === "message_end" && event.message?.role === "assistant") {
-				ends.push({ usage: event.message.usage ?? null, stopReason: event.message.stopReason, errorMessage: event.message.errorMessage ?? null });
+				const { content, usage, stopReason, errorMessage } = event.message;
+				const hasAnswer = Array.isArray(content) && content.some((part) => part?.type === "text" && typeof part.text === "string" && part.text.trim() !== "");
+				ends.push({ usage: usage ?? null, stopReason, errorMessage: errorMessage ?? null, hasAnswer });
+			} else if (event.type === "auto_retry_start") {
+				const previous = ends.at(-1);
+				if (previous?.stopReason === "error") retryErrors.push(previous);
+			} else if (event.type === "auto_retry_end") {
+				for (const end of retryErrors.splice(0)) end.retried = event.success === true;
+			} else if (event.type === "compaction_end" && event.reason === "overflow" && event.aborted === false && event.willRetry === true && !event.errorMessage) {
+				const previous = ends.at(-1);
+				if (previous?.stopReason === "error" || previous?.stopReason === "length") {
+					previous.retried = true;
+					previous.compacted = true;
+				}
 			}
 		};
 		this.listeners.add(listener);
@@ -264,7 +278,7 @@ async function step(label, { base, epoch = false, before, message, oracle = ORAC
 	}
 	steps.push(record);
 	writeFileSync(join(WORK, "steps.json"), `${JSON.stringify({ model: MODEL, hop: HOP, steps }, null, 1)}\n`);
-	const failed = record.error ?? record.ends.find((e) => e.stopReason === "error")?.errorMessage;
+	const failed = record.error ?? record.ends.find((e) => e.stopReason === "error" && !e.retried)?.errorMessage;
 	console.log(`${label.padEnd(10)} requests ${record.wireEnd - record.wireStart}${failed ? `  ERROR ${String(failed).slice(0, 160)}` : ""}`);
 	return record;
 }

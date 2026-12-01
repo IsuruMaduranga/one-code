@@ -111,9 +111,12 @@ describe.skipIf(process.platform === "win32")("a stdio MCP server behind a launc
 		// takes half a second in its SIGTERM handler: the launcher's exit already
 		// stopped the group, so close() must not signal it again or return early.
 		const log = join(dir, "terms.log");
+		// The handler is installed before the pid file appears: the test closes the
+		// transport as soon as it reads the pid, and a SIGTERM that arrived between
+		// the two statements would end the server with nothing logged.
 		const server = [
-			`require("node:fs").writeFileSync(process.env.PID_FILE, String(process.pid));`,
 			`process.on("SIGTERM", () => { require("node:fs").appendFileSync(process.env.TERM_LOG, "TERM\\n"); setTimeout(() => process.exit(0), 500); });`,
+			`require("node:fs").writeFileSync(process.env.PID_FILE, String(process.pid));`,
 			`setInterval(() => {}, 1000);`,
 		].join("\n");
 		const transport = new ProcessGroupStdioTransport(

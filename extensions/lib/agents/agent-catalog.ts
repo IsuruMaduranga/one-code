@@ -15,6 +15,7 @@
  */
 
 import { activeProfile, catalogDir } from "../profile/profile.ts";
+import { processState } from "../profile/process-state.ts";
 import { type PiToolFilter, piRegisters } from "../profile/pi-tool-flags.ts";
 import { readdirSync, readFileSync, type Stats, statSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -25,6 +26,7 @@ import { isPathAtOrUnder } from "../profile/paths.ts";
 import { SUBAGENT_HANDBACK } from "./subagent-handback.ts";
 import { normalizeToolName } from "../rules/matcher.ts";
 import { subagentResultText } from "./subagent-text.ts";
+import { WEB_FETCH_AGENT, WEB_FETCH_AGENT_FILENAME } from "./web-fetch-agent.ts";
 
 export interface AgentDefinition {
 	name: string;
@@ -72,11 +74,7 @@ function walkMarkdownFiles(dir: string, visit: (path: string, stats: Stats) => v
 	}
 }
 
-function collectMarkdownFiles(dir: string): string[] {
-	const out: string[] = [];
-	walkMarkdownFiles(dir, (path) => out.push(path));
-	return out;
-}
+const fileStamp = (path: string, stats: Stats) => `${path}:${stats.mtimeMs}:${stats.ctimeMs}:${stats.size}`;
 
 /**
  * A stamp of the agent files `discoverAgents` would read from these sources:
@@ -87,9 +85,9 @@ function collectMarkdownFiles(dir: string): string[] {
 export function agentSourcesStamp(sources: Array<string | AgentSource>): string {
 	const parts: string[] = [];
 	for (const source of sources) {
-		const { dir, namespace } = typeof source === "string" ? { dir: source, namespace: undefined } : source;
-		parts.push(`${namespace ?? ""}@${dir}`);
-		walkMarkdownFiles(dir, (path, stats) => parts.push(`${path}:${stats.mtimeMs}:${stats.ctimeMs}:${stats.size}`));
+		const { dir, namespace, bundled }: AgentSource = typeof source === "string" ? { dir: source } : source;
+		parts.push(`${namespace ?? ""}@${dir}${bundled ? "\0bundled" : ""}`);
+		walkMarkdownFiles(dir, (path, stats) => parts.push(fileStamp(path, stats)));
 	}
 	return parts.join("\n");
 }
@@ -167,7 +165,11 @@ function agentModel(raw: unknown): string | undefined {
 	return raw.trim().toLowerCase() === "inherit" ? "inherit" : raw;
 }
 
-export function parseAgentFile(path: string, content: string): AgentDefinition | undefined {
+type FileRegistration = "ordinary" | typeof WEB_FETCH_AGENT;
+type ParsedAgentFile = { agent: AgentDefinition; registration: FileRegistration };
+
+/** A registration marker describes the bundled file. Only the reader loader can assign built-in identity. */
+function parseFile(path: string, content: string): ParsedAgentFile | undefined {
 	const { frontmatter, body } = parseFrontmatterLoosely(content);
 	const fm = frontmatter;
 	const name = typeof fm.name === "string" && fm.name.trim() ? fm.name.trim() : basename(path, ".md");
@@ -176,7 +178,7 @@ export function parseAgentFile(path: string, content: string): AgentDefinition |
 	// CC's key first; the One Code synonym merges in so neither spelling is lost.
 	const disallowed = [...(parseToolList(fm.disallowedTools) ?? []), ...(parseToolList(fm.excludeTools) ?? [])];
 
-	return {
+	const agent: AgentDefinition = {
 		name,
 		description: typeof fm.description === "string" ? fm.description : "",
 		tools: parseAllowlist(fm.tools),
@@ -185,6 +187,34 @@ export function parseAgentFile(path: string, content: string): AgentDefinition |
 		systemPrompt: body.trim(),
 		source: path,
 	};
+	const registration = name === WEB_FETCH_AGENT && fm.builtin === WEB_FETCH_AGENT ? WEB_FETCH_AGENT : "ordinary";
+	return { agent, registration };
+}
+
+export function parseAgentFile(path: string, content: string): AgentDefinition | undefined {
+	return parseFile(path, content)?.agent;
+}
+
+// Both catalog consumers inspect the bundled reader. Share its parse across extension instances until it changes.
+function readParsedFile(path: string, stats?: Stats): ParsedAgentFile | undefined {
+	const read = () => parseFile(path, readFileSync(path, "utf-8"));
+	if (path !== BUNDLED_WEB_FETCH_FILE) return read();
+	const cache = processState<{ entry?: { stamp: string; parsed: ParsedAgentFile } }>("agents:bundled-web-fetch", () => ({}));
+	const stamp = fileStamp(path, stats ?? statSync(path));
+	if (cache.entry?.stamp === stamp) return cache.entry.parsed;
+	const parsed = read();
+	cache.entry = parsed?.registration === WEB_FETCH_AGENT ? { stamp, parsed } : undefined;
+	return parsed;
+}
+
+/** A missing, unreadable, empty or differently registered file contributes no definition. */
+export function readAgentFile(path: string, registration?: FileRegistration, stats?: Stats): AgentDefinition | undefined {
+	try {
+		const parsed = readParsedFile(path, stats);
+		return registration && parsed?.registration !== registration ? undefined : parsed?.agent;
+	} catch {
+		return undefined;
+	}
 }
 
 /**
@@ -199,15 +229,17 @@ export function agentDirs(cwd: string, home: string, bundled?: string): string[]
 
 /** The profile's agent files (One Code's: general-purpose, explore, plan, …); `general-purpose` is the Agent tool's default. */
 export const BUNDLED_AGENTS_DIR = catalogDir("agents");
+export const BUNDLED_WEB_FETCH_FILE = join(BUNDLED_AGENTS_DIR, WEB_FETCH_AGENT_FILENAME);
 
 /**
- * Every agent-file source in rank order, as the Agent tool loads them:
- * bundled, then plugin agents, then the user and project folders. Workflows
- * resolve `agentType` from the same list (the code-defined guide is the Agent
- * tool's alone).
+ * Load bundled definitions first, followed by plugin, user and project files.
+ * Workflows resolve named definitions from the same sources. The delegation
+ * tool also offers the guide and the conditional web-fetch reader. An ordinary
+ * user or project file of the same name keeps its usual precedence.
  */
-export function agentFileSources(cwd: string, home: string, pluginAgentDirs: readonly (string | AgentSource)[]): Array<string | AgentSource> {
-	return [BUNDLED_AGENTS_DIR, ...pluginAgentDirs, ...agentDirs(cwd, home)];
+export function agentFileSources(cwd: string, home: string, pluginAgentDirs: readonly (string | AgentSource)[], bundledDir = BUNDLED_AGENTS_DIR): Array<string | AgentSource> {
+	const bundled = { dir: bundledDir, bundled: true };
+	return [bundled, ...pluginAgentDirs, ...agentDirs(cwd, home)];
 }
 
 /**
@@ -250,9 +282,11 @@ export function agentGroup(agent: AgentDefinition, cwd: string, home: string, bu
 export interface AgentSource {
 	dir: string;
 	namespace?: string;
+	/** The product catalog can contain the explicitly registered web-fetch reader. */
+	bundled?: boolean;
 }
 
-/** Agents defined in code (`one-code-guide`), taken as they are: never copied, so a lazy prompt stays lazy. */
+/** Definitions registered separately from file discovery. Keeping each object preserves the guide's lazy prompt. */
 export interface CodeAgents {
 	agents: readonly AgentDefinition[];
 }
@@ -265,17 +299,14 @@ export function discoverAgents(sources: Array<string | AgentSource | CodeAgents>
 			for (const agent of source.agents) byName.set(agent.name, agent);
 			continue;
 		}
-		const { dir, namespace } = typeof source === "string" ? { dir: source, namespace: undefined } : source;
-		for (const file of collectMarkdownFiles(dir)) {
-			try {
-				const agent = parseAgentFile(file, readFileSync(file, "utf-8"));
-				if (!agent) continue;
-				const name = namespace ? `${namespace}:${agent.name}` : agent.name;
-				byName.set(name, { ...agent, name });
-			} catch {
-				// Unreadable or malformed definition: skip it rather than failing discovery.
-			}
-		}
+		const { dir, namespace, bundled }: AgentSource = typeof source === "string" ? { dir: source } : source;
+		const readerFile = bundled ? join(dir, WEB_FETCH_AGENT_FILENAME) : undefined;
+		walkMarkdownFiles(dir, (file, stats) => {
+			const agent = readAgentFile(file, file === readerFile ? "ordinary" : undefined, stats);
+			if (!agent) return;
+			const name = namespace ? `${namespace}:${agent.name}` : agent.name;
+			byName.set(name, { ...agent, name });
+		});
 	}
 	return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }

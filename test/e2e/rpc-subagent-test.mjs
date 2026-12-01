@@ -28,10 +28,9 @@
  */
 
 import { spawn, execFileSync } from "node:child_process";
-import { execSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 const scratch = process.argv[2] ?? mkdtempSync(join(tmpdir(), "cc-subagent-e2e-"));
 const MODEL = process.env.MODEL ?? "anthropic/claude-haiku-4-5";
@@ -46,7 +45,7 @@ const git = (args) => execFileSync("git", args, { cwd: workdir, stdio: "ignore" 
 git(["init", "-q"]);
 git(["config", "user.email", "e2e@example.com"]);
 git(["config", "user.name", "e2e"]);
-execFileSync("sh", ["-c", "echo seed > seed.txt"], { cwd: workdir });
+writeFileSync(join(workdir, "seed.txt"), "seed\n");
 git(["add", "-A"]);
 git(["commit", "-q", "-m", "seed"]);
 
@@ -54,13 +53,14 @@ git(["commit", "-q", "-m", "seed"]);
 // Out-of-band process sampler: walk the main pi's descendant tree and flag any
 // nested `pi` process, and watch MCP-server descendant count for growth.
 // ---------------------------------------------------------------------------
+const supportsSampling = process.platform === "darwin" || process.platform === "linux";
 const descendants = (rootPid) => {
 	// Map every pid -> ppid once, then walk down from rootPid.
 	let out;
 	try {
-		out = execSync("ps -Ao pid=,ppid=,comm=,args=", { encoding: "utf8" });
+		out = execFileSync("ps", ["-Ao", "pid=,ppid=,comm=,args="], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 	} catch {
-		return [];
+		return undefined;
 	}
 	const rows = [];
 	for (const line of out.split("\n")) {
@@ -68,6 +68,7 @@ const descendants = (rootPid) => {
 		if (!m) continue;
 		rows.push({ pid: +m[1], ppid: +m[2], comm: m[3], args: m[4] });
 	}
+	if (!rows.some((row) => row.pid === rootPid)) return undefined;
 	const byParent = new Map();
 	for (const r of rows) {
 		if (!byParent.has(r.ppid)) byParent.set(r.ppid, []);
@@ -88,23 +89,35 @@ const descendants = (rootPid) => {
 	return acc;
 };
 
-const isPi = (r) => r.comm === "pi" || /\/(bin\/)?pi(\.m?js)?\b/.test(r.args);
+const piEntry = /(?:^|\/)(?:pi(?:\.m?js)?|pi-coding-agent\/dist\/(?:bundle\/)?(?:cli|rpc-entry)\.js)$/;
+const isPi = ({ comm, args }) => {
+	const title = basename(comm);
+	if (title === "pi" || title === "pi-rpc" || args === "pi" || args === "pi-rpc") return true;
+	// Before pi sets its process title, a Node or shell launcher names its entry point.
+	const [executable, ...argv] = args.trim().split(/\s+/);
+	if (!["node", "nodejs", "sh", "bash", "zsh"].includes(basename(executable))) return false;
+	const script = argv.find((arg) => !arg.startsWith("-"));
+	return script !== undefined && piEntry.test(script);
+};
 const isMcp = (r) => /(mcp|context7|modelcontextprotocol|deepwiki)/i.test(r.args);
 
 const sampler = {
 	mainPid: null,
 	nestedPiSeen: [], // { pid, args } for any pi-named descendant ever seen
-	mcpBaseline: 0,
+	mcpBaseline: undefined,
 	mcpMax: 0,
 	timer: null,
-	baselineTaken: false,
+	observations: 0,
 	start(mainPid) {
+		if (!supportsSampling) return;
 		this.mainPid = mainPid;
 		this.timer = setInterval(() => this.tick(), 500);
 	},
 	tick() {
 		if (!this.mainPid) return;
 		const kids = descendants(this.mainPid);
+		if (!kids) return;
+		this.observations++;
 		for (const r of kids) {
 			if (isPi(r) && !this.nestedPiSeen.some((n) => n.pid === r.pid)) {
 				this.nestedPiSeen.push({ pid: r.pid, args: r.args.slice(0, 120) });
@@ -112,13 +125,13 @@ const sampler = {
 		}
 		const mcpCount = kids.filter(isMcp).length;
 		this.mcpMax = Math.max(this.mcpMax, mcpCount);
+		return mcpCount;
 	},
 	takeBaseline() {
 		// After MCP servers have had time to connect, freeze the parent's count.
-		const kids = descendants(this.mainPid);
-		this.mcpBaseline = kids.filter(isMcp).length;
-		this.mcpMax = this.mcpBaseline;
-		this.baselineTaken = true;
+		this.mcpBaseline = this.tick();
+		this.mcpMax = this.mcpBaseline ?? 0;
+		this.observations = 0;
 	},
 	stop() {
 		if (this.timer) clearInterval(this.timer);
@@ -191,6 +204,7 @@ child.stdout.on("data", (chunk) => {
 			send({ type: "extension_ui_response", id: event.id, cancelled: true, confirmed: false });
 		} else if (event.type === "agent_start") {
 			turnRunning = true;
+			sampler.tick();
 		} else if (event.type === "agent_settled") {
 			turnRunning = false;
 			turnEnds += 1;
@@ -258,6 +272,7 @@ const promptTurn = (message, ms, label) =>
 // Scenario
 // ---------------------------------------------------------------------------
 const results = [];
+const unobserved = [];
 const check = (name, passed, detail = "") => {
 	results.push({ name, passed });
 	console.log(`${passed ? "PASS" : "FAIL"} ${name}${detail ? ` — ${detail}` : ""}`);
@@ -273,19 +288,21 @@ const overall = setTimeout(() => {
 // Run one scenario in isolation: a timeout or error fails just this check and
 // the run continues to the next scenario (they are independent top-level turns).
 const step = async (name, fn) => {
+	const before = sampler.observations;
 	try {
 		await fn();
 		check(name, true);
 	} catch (e) {
 		check(name, false, e.message);
 	}
+	if (supportsSampling && sampler.observations === before) unobserved.push(name);
 };
 
 const run = async () => {
 	// Give the session (and any MCP servers) time to boot, then freeze the MCP baseline.
 	await new Promise((r) => setTimeout(r, 8000));
 	sampler.takeBaseline();
-	console.log(`MCP baseline (parent's servers): ${sampler.mcpBaseline}`);
+	if (supportsSampling) console.log(`MCP baseline (parent's servers): ${sampler.mcpBaseline ?? "unavailable"}`);
 
 	// 1. Plain Agent run: dispatch returns immediately; the marker arrives in
 	// the completion notification (a steered message / its own turn).
@@ -363,16 +380,29 @@ run()
 		sampler.stop();
 		clearTimeout(overall);
 
-		check(
-			"architecture: no nested pi process ever spawned",
-			sampler.nestedPiSeen.length === 0,
-			sampler.nestedPiSeen.length ? sampler.nestedPiSeen.map((n) => `${n.pid}:${n.args}`).join(" | ") : "descendant tree stayed pi-free",
-		);
-		check(
-			"architecture: MCP connection reused (no extra server spawned)",
-			sampler.mcpMax <= sampler.mcpBaseline,
-			`baseline=${sampler.mcpBaseline} max=${sampler.mcpMax}`,
-		);
+		let skipped = 0;
+		if (!supportsSampling) {
+			skipped = 2;
+			console.log(`SKIP nested pi and MCP reuse checks: process sampling is unsupported on ${process.platform}`);
+		} else if (unobserved.length) {
+			check("architecture: process sampling", false, `no valid process-table observations during: ${unobserved.join(", ")}`);
+		} else {
+			check(
+				"architecture: no nested pi process ever spawned",
+				sampler.nestedPiSeen.length === 0,
+				sampler.nestedPiSeen.length ? sampler.nestedPiSeen.map((n) => `${n.pid}:${n.args}`).join(" | ") : "descendant tree stayed pi-free",
+			);
+			if (sampler.mcpBaseline === 0 && sampler.mcpMax === 0) {
+				skipped = 1;
+				console.log("SKIP MCP connection reuse: no server process was observed");
+			} else {
+				check(
+					"architecture: MCP server process count stayed within the baseline",
+					sampler.mcpBaseline !== undefined && sampler.mcpMax <= sampler.mcpBaseline,
+					`baseline=${sampler.mcpBaseline ?? "unavailable"} max=${sampler.mcpMax}`,
+				);
+			}
+		}
 
 		try { child.kill(); } catch {}
 		// Raw stream kept for diagnosis when a marker/turn assertion fails.
@@ -380,7 +410,9 @@ run()
 			writeFileSync(join(scratch, "raw-stdout.txt"), rawStdout);
 		} catch {}
 		const ok = results.every((r) => r.passed);
-		console.log(`\n${ok ? "ALL PASS" : "SOME FAILED"} (${results.filter((r) => r.passed).length}/${results.length})`);
+		const summary = ok ? (skipped ? "PASS" : "ALL PASS") : "SOME FAILED";
+		const skippedText = skipped ? `; ${skipped} architecture check${skipped === 1 ? "" : "s"} skipped` : "";
+		console.log(`\n${summary} (${results.filter((r) => r.passed).length}/${results.length})${skippedText}`);
 		console.log(`scratch: ${scratch}`);
 		process.exit(ok ? 0 : 2);
 	});

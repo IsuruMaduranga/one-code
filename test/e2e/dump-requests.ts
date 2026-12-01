@@ -1,7 +1,6 @@
 /**
  * Wire probe: dump every provider request body exactly as the provider receives
- * it. debug-capture.ts records requests before this package's mutations
- * (findings §8), and a `before_provider_request` hook in a `-e` extension runs
+ * it. A `before_provider_request` hook in a `-e` extension runs
  * BEFORE the package's own (so it would miss what tool-search does to `tools`
  * and `messages`); this one wraps `globalThis.fetch` instead, which the
  * provider SDKs pick up when they build their client for each call, so the line
@@ -19,16 +18,14 @@
  *
  * One JSON line per request (a body with a `messages` or `input` array; token
  * counting is skipped). An SDK retry re-sends and so re-dumps — cache-probe.mjs
- * warns when the line count and the assistant usages disagree. Used 2026-09-04
- * to verify the sticky-append reminder placement (working-docs/decisions/tools.md,
- * "Three reminder placements") and 2026-09-21 for the deferred-tool stability
- * check (working-docs/decisions/caching.md).
+ * warns when the line count and the assistant usages disagree.
  *
  * With WIRE_DUMP_META set, every dumped line also gets one line in that file,
  * `{"session":bool,"pid":n}`: `session` is true when the request went through
  * the session's own `before_provider_request` hooks (the main loop and pi's
  * cache warm), false for side calls made with completeSimple (compaction's
- * summarizer, recap, btw, the classifier). transition-probe uses it.
+ * summarizer, recap, btw, the classifier). After a successful overflow compaction,
+ * the first session send carries `afterOverflow: true` in its metadata.
  * With WIRE_AUTH_DUMP set, every request sent through fetch also gets one line
  * there, `{"model":…,"bearer":bool,"apiKey":bool}`: whether it carried an
  * `Authorization: Bearer` header and an `x-api-key` header. Never a header's
@@ -39,12 +36,13 @@
  * response's `x-*` and `cf-ray` headers (none on a WebSocket frame; an opaque
  * token is cut to its length), `type` the event that ended the response
  * (`response.completed`, `.failed`, `.incomplete` or `error`), with its usage and error.
+ * The provider's response ID and the SHA-256 of the request line link a session reply to its exact wire body.
  * On Codex that usage carries cache writes by TTL and an `attribution` map with
- * every input item's input and cached tokens: the evidence a cache miss needs
- * (findings §90, "Main-session misses, 2026-11-25").
+ * each input item's token and cache-read counts.
  * A `/reload` re-runs this factory in the same process: the wrappers are
  * installed once per process, so a request is never dumped twice.
  */
+import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { zstdDecompressSync } from "node:zlib";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -62,9 +60,26 @@ function jsonRequestBody(raw: unknown, headers: RequestInit["headers"] | undefin
 /** A Responses API event that ends a response. */
 const TERMINAL = /"type"\s*:\s*"(response\.(completed|failed|incomplete)|error)"/;
 
+/** The reply ID pi stores in its session, from a Responses, Anthropic or Chat Completions event. */
+function responseId(text: string): string | undefined {
+	for (const line of text.split("\n")) {
+		if (!line.startsWith("data:") && !line.startsWith("{")) continue;
+		try {
+			const event = JSON.parse(line.replace(/^data:\s*/, ""));
+			const id = event.response?.id ?? (event.type === "message_start" ? event.message?.id : undefined) ?? (Array.isArray(event.choices) ? event.id : undefined);
+			if (typeof id === "string" && id) return id;
+		} catch {
+			// Comments, end markers and incomplete events contain no ID.
+		}
+	}
+	return undefined;
+}
+
+type WireLine = { line: number; bodySha256?: string };
+
 /** Marks an installed wrapper, so a `/reload` (a second factory run) does not wrap it again. */
 const WRAPPED = Symbol.for("one-code.dump-requests");
-type Marked = { [WRAPPED]?: { sessionRequest: boolean } };
+type Marked = { [WRAPPED]?: { sessionRequest: boolean; overflowPending: boolean } };
 
 export default function dump(pi: ExtensionAPI) {
 	const out = process.env.WIRE_DUMP ?? "/tmp/wire-dump.jsonl";
@@ -72,9 +87,12 @@ export default function dump(pi: ExtensionAPI) {
 	const auth = process.env.WIRE_AUTH_DUMP;
 	const responses = process.env.WIRE_RESPONSE_DUMP;
 	const installed = (globalThis.fetch as Marked)[WRAPPED];
-	const state = installed ?? { sessionRequest: false };
+	const state = installed ?? { sessionRequest: false, overflowPending: false };
 	pi.on("before_provider_request", () => {
 		state.sessionRequest = true;
+	});
+	if (meta) pi.on("session_compact", (event) => {
+		if (event.reason === "overflow" && event.willRetry) state.overflowPending = true;
 	});
 	if (installed) return;
 	// Line numbers continue an existing dump file; `pid` tells processes sharing it apart.
@@ -82,15 +100,19 @@ export default function dump(pi: ExtensionAPI) {
 	/** Appends the request body; returns its line number in the dump. */
 	const write = (body: string) => {
 		appendFileSync(out, `${body}\n`);
-		if (meta) appendFileSync(meta, `${JSON.stringify({ session: state.sessionRequest, pid: process.pid })}\n`);
+		if (meta) {
+			const afterOverflow = state.sessionRequest && state.overflowPending;
+			appendFileSync(meta, `${JSON.stringify({ session: state.sessionRequest, pid: process.pid, afterOverflow: afterOverflow || undefined })}\n`);
+			if (afterOverflow) state.overflowPending = false;
+		}
 		state.sessionRequest = false;
-		return ++lines;
+		return { line: ++lines, bodySha256: responses ? createHash("sha256").update(body).digest("hex") : undefined };
 	};
 	/**
 	 * `text` is a whole SSE stream or one WebSocket frame; `res` is absent on a
 	 * socket. Records the terminal event: its type, usage and any error.
 	 */
-	const writeResponse = (line: number, text: string, res?: Response) => {
+	const writeResponse = (line: WireLine, text: string, res?: Response) => {
 		if (!responses) return;
 		const last = text.split("\n").find((l) => TERMINAL.test(l));
 		let event: { type?: string; response?: { usage?: unknown; error?: unknown }; error?: unknown } | undefined;
@@ -99,7 +121,7 @@ export default function dump(pi: ExtensionAPI) {
 		} catch {
 			// a cut-off stream: keep the headers
 		}
-		const record = { dump: out, line, pid: process.pid, status: res?.status, headers: res && responseHeaders(res), type: event?.type, usage: event?.response?.usage, error: event?.response?.error ?? event?.error };
+		const record = { dump: out, ...line, responseId: responseId(text), pid: process.pid, status: res?.status, headers: res && responseHeaders(res), type: event?.type, usage: event?.response?.usage, error: event?.response?.error ?? event?.error };
 		try {
 			appendFileSync(responses, `${JSON.stringify(record)}\n`);
 		} catch {
@@ -110,7 +132,7 @@ export default function dump(pi: ExtensionAPI) {
 	 * `res` with its body passed through a recorder, so a provider's cancel still
 	 * reaches the connection. `url`, `redirected` and `type` are not carried over.
 	 */
-	const recordResponse = (line: number, res: Response) => {
+	const recordResponse = (line: WireLine, res: Response) => {
 		if (!res.body) {
 			writeResponse(line, "", res);
 			return res;
@@ -140,7 +162,7 @@ export default function dump(pi: ExtensionAPI) {
 	const original = globalThis.fetch.bind(globalThis);
 	const wrapped: typeof fetch & Marked = (input, init) => {
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-		let line: number | undefined;
+		let line: WireLine | undefined;
 		if (!url.includes("count_tokens")) {
 			try {
 				const body = jsonRequestBody(init?.body, init?.headers);
@@ -168,7 +190,7 @@ export default function dump(pi: ExtensionAPI) {
 	// A socket carries one response at a time, so a terminal frame answers its last dumped request.
 	type Socket = { send(data: unknown): void; addEventListener(type: string, fn: (event: { data: unknown }) => void): void };
 	const socket = (globalThis as { WebSocket?: { prototype: Socket } }).WebSocket;
-	const lastLine = new WeakMap<Socket, number>();
+	const lastLine = new WeakMap<Socket, WireLine>();
 	if (socket) {
 		const send = socket.prototype.send;
 		socket.prototype.send = function (this: Socket, data: unknown) {

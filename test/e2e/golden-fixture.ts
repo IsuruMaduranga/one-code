@@ -36,11 +36,21 @@ import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { projectMemoryDir } from "../../extensions/lib/context/memory.ts";
+import { resultText } from "../../extensions/lib/request/deferred.ts";
 
 const WRAPPED = Symbol.for("one-code.golden-fixture");
 
 const REPLY_TEXT = "<analysis>Golden.</analysis>\n<summary>Golden summary.</summary>";
-export type Messages = Array<{ role?: string; content?: unknown }>;
+export type Messages = Array<{ role?: string; content?: unknown; tool_call_id?: string }>;
+export const GOLDEN_SIDE_QUESTION = "What is the golden project?";
+
+/** Side calls that replay the parent's tools still end with the fixture's own prompt. */
+export function goldenSideCallKind(userMessage: Messages[number] | undefined): string | undefined {
+	const text = resultText(userMessage);
+	if (text === GOLDEN_SIDE_QUESTION || text.endsWith(`\n\n${GOLDEN_SIDE_QUESTION}`)) return "side question";
+	if (text.startsWith("<system-reminder>\n## Compact Instructions\nGolden compaction instructions.\n")) return "compaction";
+	return undefined;
+}
 /** A scripted call; an input computed from the conversation so far reads what an earlier result said. */
 export type ToolCall = { id: string; name: string; input: Record<string, unknown> | ((messages: Messages) => Record<string, unknown>) };
 
@@ -699,14 +709,25 @@ const BIGFILE_ROUNDS: ToolCall[][] = [
  * enter_plan_mode named, and exit for approval (golden-requests.mjs approves the plan dialog).
  */
 const pc = (id: string, name: string, input: ToolCall["input"] = {}): ToolCall => ({ id: `toolu_golden_plan_${id}`, name, input });
-const planFile = (messages: Messages) => /Your plan file is (\S+), the one file/.exec(JSON.stringify(messages))?.[1] ?? "plan.md";
+const enterPlan = pc("enter", "enter_plan_mode");
+export function goldenPlanFile(messages: Messages): string {
+	for (const message of messages) {
+		const result = message.role === "tool" && message.tool_call_id === enterPlan.id ? message
+			: Array.isArray(message.content) && message.content.find((block) => block?.type === "tool_result" && block.tool_use_id === enterPlan.id);
+		if (result) {
+			const path = /Your plan file is ([^\r\n]+), the one file you may write/.exec(resultText(result))?.[1];
+			if (path) return path;
+		}
+	}
+	throw new Error("The golden plan fixture could not read the plan path from enter_plan_mode.");
+}
 const PLAN_ROUNDS: ToolCall[][] = [
 	[pc("load", "tool_search", { query: "select:enter_plan_mode,exit_plan_mode" })],
 	[pc("exit_early", "exit_plan_mode")],
-	[pc("enter", "enter_plan_mode")],
+	[enterPlan],
 	[pc("blocked", "bash", { command: "touch golden-plan-blocked.txt" })],
 	[pc("exit_empty", "exit_plan_mode")],
-	[pc("write", "write", (messages) => ({ path: planFile(messages), content: "# Golden plan\n\nRead the README, then reply OK.\n" }))],
+	[pc("write", "write", (messages) => ({ path: goldenPlanFile(messages), content: "# Golden plan\n\nRead the README, then reply OK.\n" }))],
 	[pc("exit", "exit_plan_mode")],
 ];
 

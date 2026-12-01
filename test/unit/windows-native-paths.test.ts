@@ -12,7 +12,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { resolveForContainment } from "../../extensions/lib/shell/paths.ts";
 import { brand } from "../../extensions/lib/profile/brand.mjs";
 import { forwardSlashes, productStateDir, tildify, toPosixPath } from "../../extensions/lib/profile/paths.ts";
@@ -129,10 +129,14 @@ describe.skipIf(!win32)("Windows: the scratchpad under %TEMP%", () => {
 });
 
 describe.skipIf(!win32)("Windows: a .cmd shim on PATH (npm's shape for an LSP server)", () => {
-	const dir = mkdtempSync(join(tmpdir(), "cmd-shim-"));
+	let dir: string;
+	let env: NodeJS.ProcessEnv;
+	beforeAll(() => {
+		dir = mkdtempSync(join(tmpdir(), "cmd-shim-"));
+		writeFileSync(join(dir, "probe-tool.cmd"), "@echo off\r\necho probe-ok %*\r\n");
+		env = { ...process.env, PATH: `${dir};${process.env.PATH ?? ""}` };
+	});
 	afterAll(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
-	writeFileSync(join(dir, "probe-tool.cmd"), "@echo off\r\necho probe-ok %*\r\n");
-	const env = { ...process.env, PATH: `${dir};${process.env.PATH ?? ""}` };
 
 	/** Spawn and collect stdout with the spawn outcome, the way tools/lsp/client.ts starts a server. */
 	const run = (command: string, args: string[], extra: { windowsVerbatimArguments?: boolean } = {}) =>

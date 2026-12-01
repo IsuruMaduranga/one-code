@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Prompt-cache prefix check over one pi run (CACHE-REVIEW-2026-09-04 L3).
+ * Prompt-cache prefix check over one pi run.
  *
  * Reads the requests `dump-requests.ts` wrote (one JSON payload per line) and
  * the `--mode json` event stream of the same run, and asserts what a healthy
@@ -13,7 +13,7 @@
  *   1. `system`/`instructions` is byte-identical across every request.
  *   2. The head of the conversation, every item up to and including the first
  *      user message (its reminder stack), is byte-identical across every
- *      request — the H2 regression rewrote it. A request whose response
+ *      request. A request whose response
  *      errored (stopReason "error", e.g. "servers overloaded") cached nothing,
  *      so the head compares from the first request that did not error: a
  *      one-shot that arrived meanwhile legitimately rides message 1.
@@ -23,10 +23,10 @@
  *   3. The eager tools (every entry without `defer_loading: true`) are identical
  *      in order and schema — `--eager-load-ok` downgrades this to a warning for
  *      models without tool references, where a tool_search load legitimately
- *      grows the array (findings §7).
+ *      grows the array.
  *   4. Request N+1 reads at least what request N had cached:
- *      cacheRead[N+1] >= cacheRead[N] + cacheWrite[N] - slack (default 0; the
- *      probe numbers in the review were exact). A provider that caches
+ *      cacheRead[N+1] >= cacheRead[N] + cacheWrite[N] - slack (default 0).
+ *      A provider that caches
  *      implicitly reports no writes (DeepSeek through OpenRouter); when no
  *      request of the run reports one, the floor is everything request N sent,
  *      input + cacheRead, less one cache block (cache-hosts.mjs DEFAULT_BLOCK, 256) for the
@@ -55,16 +55,17 @@
  *      exactly `NAME: TEXT` (the tool_addition form has no listing line).
  *
  * Usage: node test/e2e/cache-probe.mjs <wire.jsonl> <events.jsonl> [--slack N] [--eager-load-ok]
- *          [--late-tool NAME [--late-tool-form tool_addition|addendum] [--late-tool-hint TEXT]]
+ *          [--expect-load NAME] [--late-tool NAME [--late-tool-form tool_addition|addendum] [--late-tool-hint TEXT]]
  * Exit 1 on any failed check. `cache-probe.sh` produces both inputs.
  */
 import { readFileSync } from "node:fs";
+import { selectedNames } from "../../extensions/lib/request/deferred.ts";
 import { addendumLines, addendumToolName, textOf } from "./deferred-addendum.mjs";
 import { allowance, hostNote, hostsNote, lookupHosts, parseSlack } from "./cache-hosts.mjs";
 
 const USAGE =
-	"usage: cache-probe.mjs <wire.jsonl> <events.jsonl> [--slack N] [--eager-load-ok] [--late-tool NAME [--late-tool-form tool_addition|addendum] [--late-tool-hint TEXT]]";
-const VALUE_FLAGS = new Set(["--slack", "--late-tool", "--late-tool-form", "--late-tool-hint"]);
+	"usage: cache-probe.mjs <wire.jsonl> <events.jsonl> [--slack N] [--eager-load-ok] [--expect-load NAME] [--late-tool NAME [--late-tool-form tool_addition|addendum] [--late-tool-hint TEXT]]";
+const VALUE_FLAGS = new Set(["--slack", "--expect-load", "--late-tool", "--late-tool-form", "--late-tool-hint"]);
 const args = process.argv.slice(2);
 const positional = [];
 const flags = new Map();
@@ -80,6 +81,7 @@ if (positional.length !== 2 || [...flags.values()].includes(undefined) || (lateT
 }
 const slack = parseSlack(flags.get("--slack") ?? "0");
 const eagerLoadOk = flags.has("--eager-load-ok");
+const expectedLoad = flags.get("--expect-load");
 const lateTool = flags.get("--late-tool");
 const lateToolHint = flags.get("--late-tool-hint");
 
@@ -228,24 +230,51 @@ requests.forEach((p, i) => {
 });
 /** A wire call id: pi sends Responses ids as `<call_id>|<item_id>`. */
 const wireCallId = (id) => String(id).split("|")[0];
-/** Whether request p carries the result of tool call `callId` (Responses output, Anthropic tool_result, Completions tool message). */
-const carriesResult = (p, callId) =>
-	listOf(p).some(
-		(item) =>
-			item?.call_id === callId ||
-			item?.tool_call_id === callId ||
-			(Array.isArray(item?.content) && item.content.some((block) => block?.type === "tool_result" && block.tool_use_id === callId)),
-	);
-const toolLoads = events
-	.filter((e) => e.type === "tool_execution_end" && e.toolName === "tool_search" && Array.isArray(e.result?.details?.added))
-	.map((e) => ({ callId: wireCallId(e.toolCallId), added: e.result.details.added }));
-for (const load of toolLoads) {
-	const from = requests.findIndex((p) => carriesResult(p, load.callId));
+/** The provider's result for this call, which can sit inside an Anthropic user message. */
+function wireResult(p, callId) {
+	for (const item of listOf(p)) {
+		if ((item?.type === "function_call_output" || item?.type === "tool_search_output") && item.call_id === callId) return item;
+		if (item?.role === "tool" && item.tool_call_id === callId) return item;
+		const block = Array.isArray(item?.content) && item.content.find((b) => b?.type === "tool_result" && b.tool_use_id === callId);
+		if (block) return block;
+	}
+}
+
+/** Anthropic predeclares deferred names. Only the reference in this result exposes the requested tool. */
+function showsExpectedLoad(p, result, name) {
+	if (result.is_error || (result.status !== undefined && result.status !== "completed")) return false;
+	if (result.type === "tool_search_output") return Array.isArray(result.tools) && result.tools.some((tool) => toolNameOf(tool) === name);
+	if (result.type === "tool_result" && p.tools?.some((tool) => toolNameOf(tool) === name && tool.defer_loading === true)) {
+		return Array.isArray(result.content) && result.content.some((block) => block?.type === "tool_reference" && block.tool_name === name);
+	}
+	return true; // Eager and additional_tools declarations are checked below.
+}
+let sawExpectedLoad = false;
+const searches = new Map();
+for (const event of events) {
+	if (event.toolName !== "tool_search" || typeof event.toolCallId !== "string" || !event.toolCallId) continue;
+	if (event.type === "tool_execution_start") searches.set(event.toolCallId, event.args?.query);
+	if (event.type !== "tool_execution_end") continue;
+	const query = searches.get(event.toolCallId);
+	searches.delete(event.toolCallId);
+	const added = event.result?.details?.added;
+	if (!Array.isArray(added) || event.isError || event.result?.isError) continue;
+	const results = requests.map((p) => wireResult(p, wireCallId(event.toolCallId)));
+	const from = results.findIndex(Boolean);
 	if (from === -1) continue;
+	const selected = new Set(typeof query === "string" ? selectedNames(query) : undefined);
+	const expected = expectedLoad !== undefined && selected.size === 1 && selected.has(expectedLoad.toLowerCase()) && added.includes(expectedLoad);
+	if (expected) sawExpectedLoad = true;
 	for (let i = from; i < requests.length; i++) {
-		const missing = load.added.filter((name) => !declaredSets[i].has(name));
+		if (expected && results[i] && !showsExpectedLoad(requests[i], results[i], expectedLoad)) {
+			failures.push(`request ${i + 1}'s tool_search result does not expose ${expectedLoad}`);
+		}
+		const missing = added.filter((name) => !declaredSets[i].has(name));
 		if (missing.length > 0) failures.push(`request ${i + 1} carries the tool_search load of ${missing.join(", ")} but does not declare it`);
 	}
+}
+if (expectedLoad !== undefined && !sawExpectedLoad) {
+	failures.push(`no successful tool_search for select:${expectedLoad} added the tool and sent its matching result in a session request`);
 }
 
 // 6. The system prompt once per request.

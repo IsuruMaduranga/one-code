@@ -13,6 +13,7 @@ const child = spawn("perl", ["-e", "alarm 45; exec @ARGV", "pi", "--mode", "rpc"
 	"-e", resolve("extensions/agents/subagents/index.ts"), "-e", resolve("extensions/agents/workflow/index.ts"),
 	"-e", resolve("test/e2e/fixtures/rpc-agent-widgets.ts")], {
 	stdio: ["pipe", "pipe", "inherit"],
+	env: { ...process.env, ONECODE_ENABLE_TODO_TOOLS: "1" },
 });
 const pending = new Map();
 const notices = [];

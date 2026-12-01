@@ -1,5 +1,5 @@
 {
-	"fetchedAt": "2026-11-28T22:19:55.766Z",
+	"fetchedAt": "2026-12-01T08:23:55.965Z",
 	"source": "https://openrouter.ai/api/v1/models",
 	"payload": {
 		"data": [
@@ -407,17 +407,6 @@
 				}
 			},
 			{
-				"id": "anthropic/claude-sonnet-4.5:batch",
-				"created": 1759161676,
-				"supported_parameters": [
-					"tools"
-				],
-				"pricing": {
-					"prompt": "0.0000015",
-					"completion": "0.0000075"
-				}
-			},
-			{
 				"id": "anthropic/claude-sonnet-4.6",
 				"created": 1771342990,
 				"supported_parameters": [
@@ -757,8 +746,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.00000089",
-					"completion": "0.0000015069"
+					"prompt": "0.000000888188",
+					"completion": "0.0000015082"
 				}
 			},
 			{
@@ -769,8 +758,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.0000000999",
-					"completion": "0.000005"
+					"prompt": "0.000000111",
+					"completion": "0.0000043"
 				}
 			},
 			{
@@ -793,8 +782,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.00000015",
-					"completion": "0.0000006"
+					"prompt": "0.00000002",
+					"completion": "0.0000002"
 				}
 			},
 			{
@@ -1335,7 +1324,7 @@
 				],
 				"pricing": {
 					"prompt": "0.00000008",
-					"completion": "0.00000016"
+					"completion": "0.00000045"
 				}
 			},
 			{
@@ -1343,8 +1332,8 @@
 				"created": 1741905510,
 				"hugging_face_id": "google/gemma-3-4b-it",
 				"pricing": {
-					"prompt": "0.00000004",
-					"completion": "0.00000005"
+					"prompt": "0.00000005",
+					"completion": "0.0000001"
 				}
 			},
 			{
@@ -1355,8 +1344,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.0000000675",
-					"completion": "0.000000225"
+					"prompt": "0.00000009",
+					"completion": "0.0000003"
 				}
 			},
 			{
@@ -1469,18 +1458,6 @@
 				}
 			},
 			{
-				"id": "inclusionai/ling-3.0-tiny",
-				"created": 1786034890,
-				"hugging_face_id": "inclusionAI/Ling-3.0-tiny",
-				"supported_parameters": [
-					"tools"
-				],
-				"pricing": {
-					"prompt": "0.000000015",
-					"completion": "0.000000045"
-				}
-			},
-			{
 				"id": "inclusionai/ling-3.1-flash",
 				"created": 1790950024,
 				"hugging_face_id": "inclusionAI/Ling-3.1-flash",
@@ -1490,6 +1467,18 @@
 				"pricing": {
 					"prompt": "0.000000075",
 					"completion": "0.000000225"
+				}
+			},
+			{
+				"id": "inclusionai/ling-3.2-air",
+				"created": 1795589560,
+				"hugging_face_id": "inclusionAI/Ling-3.2-air",
+				"supported_parameters": [
+					"tools"
+				],
+				"pricing": {
+					"prompt": "0.0000005",
+					"completion": "0.000001"
 				}
 			},
 			{
@@ -1833,8 +1822,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.000000075",
-					"completion": "0.0000003"
+					"prompt": "0.00000015",
+					"completion": "0.0000006"
 				}
 			},
 			{
@@ -2127,36 +2116,6 @@
 				}
 			},
 			{
-				"id": "moondream/moondream3-preview",
-				"created": 1792102385,
-				"hugging_face_id": "moondream/moondream3-preview",
-				"pricing": {
-					"prompt": "0.0000003",
-					"completion": "0.0000025"
-				}
-			},
-			{
-				"id": "moondream/moondream3.1-9b-a2b",
-				"created": 1792102373,
-				"hugging_face_id": "moondream/moondream3.1-9B-A2B",
-				"pricing": {
-					"prompt": "0.0000003",
-					"completion": "0.0000025"
-				}
-			},
-			{
-				"id": "moonshotai/kimi-k2",
-				"created": 1752263252,
-				"hugging_face_id": "moonshotai/Kimi-K2-Instruct",
-				"supported_parameters": [
-					"tools"
-				],
-				"pricing": {
-					"prompt": "0.00000057",
-					"completion": "0.0000023"
-				}
-			},
-			{
 				"id": "moonshotai/kimi-k2-0905",
 				"created": 1757021147,
 				"hugging_face_id": "moonshotai/Kimi-K2-Instruct-0905",
@@ -2200,8 +2159,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.0000006",
-					"completion": "0.000003"
+					"prompt": "0.00000063",
+					"completion": "0.0000035"
 				}
 			},
 			{
@@ -2224,8 +2183,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.0000002403",
-					"completion": "0.0000081523"
+					"prompt": "0.000000253",
+					"completion": "0.0000088"
 				}
 			},
 			{
@@ -2294,39 +2253,6 @@
 				"pricing": {
 					"prompt": "0.0000003",
 					"completion": "0.0000012"
-				}
-			},
-			{
-				"id": "nex-agi/nex-n2.5-mini",
-				"created": 1788890061,
-				"hugging_face_id": "nex-agi/Nex-N2.5-mini",
-				"pricing": {
-					"prompt": "0.000000025",
-					"completion": "0.0000001"
-				}
-			},
-			{
-				"id": "nex-agi/nex-n2.5-pro",
-				"created": 1788890050,
-				"hugging_face_id": "nex-agi/Nex-N2.5-Pro",
-				"supported_parameters": [
-					"tools"
-				],
-				"pricing": {
-					"prompt": "0.000000075",
-					"completion": "0.00000025"
-				}
-			},
-			{
-				"id": "nex-agi/nex-n2.6",
-				"created": 1794282379,
-				"hugging_face_id": "nex-agi/Nex-N2.6",
-				"supported_parameters": [
-					"tools"
-				],
-				"pricing": {
-					"prompt": "0.00000012",
-					"completion": "0.0000004"
 				}
 			},
 			{
@@ -2399,15 +2325,6 @@
 				}
 			},
 			{
-				"id": "nvidia/nemotron-3.5-content-safety",
-				"created": 1780581864,
-				"hugging_face_id": "nvidia/Nemotron-3.5-Content-Safety",
-				"pricing": {
-					"prompt": "0.0000002",
-					"completion": "0.0000002"
-				}
-			},
-			{
 				"id": "nvidia/nemotron-3.5-lightning",
 				"created": 1786452751,
 				"hugging_face_id": "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16",
@@ -2415,7 +2332,7 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.00000005",
+					"prompt": "0.00000007",
 					"completion": "0.0000002"
 				}
 			},
@@ -2440,7 +2357,7 @@
 				],
 				"pricing": {
 					"prompt": "0.00000015",
-					"completion": "0.00000045"
+					"completion": "0.00000047"
 				}
 			},
 			{
@@ -3572,8 +3489,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.00000003",
-					"completion": "0.00000013"
+					"prompt": "0.00000017",
+					"completion": "0.00000036"
 				}
 			},
 			{
@@ -3596,8 +3513,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.000000075",
-					"completion": "0.0000003"
+					"prompt": "0.00000017",
+					"completion": "0.00000036"
 				}
 			},
 			{
@@ -4101,8 +4018,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.000000085",
-					"completion": "0.000000125"
+					"prompt": "0.000000082",
+					"completion": "0.00000012"
 				}
 			},
 			{
@@ -4363,7 +4280,7 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.0000003",
+					"prompt": "0.00000025",
 					"completion": "0.000001"
 				}
 			},
@@ -4510,6 +4427,17 @@
 				}
 			},
 			{
+				"id": "stepfun/step-5",
+				"created": 1796019325,
+				"supported_parameters": [
+					"tools"
+				],
+				"pricing": {
+					"prompt": "0.000001",
+					"completion": "0.0000027"
+				}
+			},
+			{
 				"id": "stepfun/step-5-preview",
 				"created": 1791462849,
 				"hugging_face_id": "stepfun-ai/Step-5-Preview",
@@ -4556,8 +4484,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.0000000825",
-					"completion": "0.00000033"
+					"prompt": "0.000000132",
+					"completion": "0.000000528"
 				}
 			},
 			{
@@ -4580,8 +4508,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.000000035",
-					"completion": "0.0000001405"
+					"prompt": "0.00000007",
+					"completion": "0.000000281"
 				}
 			},
 			{
@@ -4592,8 +4520,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.0000007506",
-					"completion": "0.0000022509"
+					"prompt": "0.000000834",
+					"completion": "0.000002501"
 				}
 			},
 			{
@@ -4975,8 +4903,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.0000006",
-					"completion": "0.0000022"
+					"prompt": "0.0000004",
+					"completion": "0.00000175"
 				}
 			},
 			{
@@ -5035,19 +4963,7 @@
 				],
 				"pricing": {
 					"prompt": "0.000000007",
-					"completion": "0.0000068"
-				}
-			},
-			{
-				"id": "z-ai/glm-5.2:batch",
-				"created": 1781631930,
-				"hugging_face_id": "zai-org/GLM-5.2",
-				"supported_parameters": [
-					"tools"
-				],
-				"pricing": {
-					"prompt": "0.000000322",
-					"completion": "0.000000989"
+					"completion": "0.0000058"
 				}
 			},
 			{
@@ -5070,8 +4986,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.00000015",
-					"completion": "0.0000005"
+					"prompt": "0.0000000356",
+					"completion": "0.0000000815"
 				}
 			},
 			{
@@ -5193,8 +5109,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.000000036",
-					"completion": "0.0000005"
+					"prompt": "0.00000002",
+					"completion": "0.0000002"
 				}
 			},
 			{
@@ -5215,8 +5131,19 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.00000004532",
-					"completion": "0.00000013596"
+					"prompt": "0.0000000456",
+					"completion": "0.00000027"
+				}
+			},
+			{
+				"id": "~google/gemini-carbon-latest",
+				"created": 1796076156,
+				"supported_parameters": [
+					"tools"
+				],
+				"pricing": {
+					"prompt": "0.000002",
+					"completion": "0.00001"
 				}
 			},
 			{
@@ -5228,6 +5155,28 @@
 				"pricing": {
 					"prompt": "0.0000015",
 					"completion": "0.0000075"
+				}
+			},
+			{
+				"id": "~google/gemini-hydrogen-latest",
+				"created": 1796076157,
+				"supported_parameters": [
+					"tools"
+				],
+				"pricing": {
+					"prompt": "0.0000015",
+					"completion": "0.0000075"
+				}
+			},
+			{
+				"id": "~google/gemini-neon-latest",
+				"created": 1796075579,
+				"supported_parameters": [
+					"tools"
+				],
+				"pricing": {
+					"prompt": "0.000003",
+					"completion": "0.000015"
 				}
 			},
 			{
@@ -5250,6 +5199,17 @@
 				"pricing": {
 					"prompt": "0.0000001453",
 					"completion": "0.0000122894"
+				}
+			},
+			{
+				"id": "~moonshotai/kimi-pro-latest",
+				"created": 1796047803,
+				"supported_parameters": [
+					"tools"
+				],
+				"pricing": {
+					"prompt": "0.0000002403",
+					"completion": "0.0000081523"
 				}
 			},
 			{
@@ -5344,8 +5304,8 @@
 					"tools"
 				],
 				"pricing": {
-					"prompt": "0.0000000699",
-					"completion": "0.0000014"
+					"prompt": "0.0000000698",
+					"completion": "0.00000132"
 				}
 			}
 		]

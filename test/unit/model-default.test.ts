@@ -1,12 +1,19 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { foldBranch } from "../../extensions/lib/request/ledger/fold.ts";
 import modelDefaultExtension, { applyDefaultModel, PERSIST_DEBOUNCE_MS } from "../../extensions/ui/model-default/index.ts";
 import systemReminderExtension from "../../extensions/request/system-reminder/index.ts";
 import { RECORD } from "../../extensions/lib/request/ledger/records.ts";
 import { createFakeCtx, createFakePi, type FakePi } from "./helpers/fake-pi.ts";
+
+function freshAgentDir() {
+	const dir = mkdtempSync(join(tmpdir(), "onecode-model-default-"));
+	onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+	vi.stubEnv("PI_CODING_AGENT_DIR", dir);
+	return dir;
+}
 
 describe("applyDefaultModel", () => {
 	it("sets the default model while preserving every other key", () => {
@@ -36,8 +43,7 @@ describe("modelDefaultExtension", () => {
 	});
 
 	function mount() {
-		const dir = mkdtempSync(join(tmpdir(), "onecode-model-default-"));
-		vi.stubEnv("PI_CODING_AGENT_DIR", dir);
+		const dir = freshAgentDir();
 		const handlers = new Map<string, (event: unknown, ctx: unknown) => void>();
 		const emitted: Array<{ text?: string; placement?: string }> = [];
 		const appended: unknown[] = [];
@@ -107,8 +113,7 @@ describe("modelDefaultExtension with system-reminder (the breadcrumb reaches the
 
 	/** Both extensions in package.json's order (system-reminder loads first), on one branch: `entries` is the session so far (a /reload or resume). */
 	async function mountWired(entries: FakePi["branch"] = [], model?: { provider: string; id: string }) {
-		const dir = mkdtempSync(join(tmpdir(), "onecode-model-default-wired-"));
-		vi.stubEnv("PI_CODING_AGENT_DIR", dir);
+		const dir = freshAgentDir();
 		const fake = createFakePi();
 		fake.branch.push(...entries);
 		systemReminderExtension(fake.pi as never);

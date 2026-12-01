@@ -21,8 +21,8 @@ import { stringLiterals } from "./helpers/sentence-literals.ts";
 const ROOT = join(import.meta.dirname, "..", "..");
 const BASE = join(ROOT, "extensions");
 
-/** Catalog entries the base reads by name (profile-catalog-names.test.ts): every product ships them. */
-const RELIED_ON = new Set(["general-purpose", "loop", "code-review"]);
+/** Catalog entries the base reads by name. A profile can omit the web-fetch reader. */
+const RELIED_ON = new Set(["general-purpose", "loop", "code-review", "web-fetch"]);
 
 /** One Code's catalog names that only its profile ships, read from the repo's profile when it is One Code's. */
 const ONE_CODE_ONLY = ["explore", "plan", "artifact-design", "fewer-permission-prompts", "security-review", "simplify", "workflow-authoring"];
