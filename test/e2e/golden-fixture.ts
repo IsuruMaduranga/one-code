@@ -42,6 +42,15 @@ const WRAPPED = Symbol.for("one-code.golden-fixture");
 
 const REPLY_TEXT = "<analysis>Golden.</analysis>\n<summary>Golden summary.</summary>";
 export type Messages = Array<{ role?: string; content?: unknown; tool_call_id?: string }>;
+export const GOLDEN_SIDE_QUESTION = "What is the golden project?";
+
+/** Side calls that replay the parent's tools still end with the fixture's own prompt. */
+export function goldenSideCallKind(userMessage: Messages[number] | undefined): string | undefined {
+	const text = resultText(userMessage);
+	if (text === GOLDEN_SIDE_QUESTION || text.endsWith(`\n\n${GOLDEN_SIDE_QUESTION}`)) return "side question";
+	if (text.startsWith("<system-reminder>\n## Compact Instructions\nGolden compaction instructions.\n")) return "compaction";
+	return undefined;
+}
 /** A scripted call; an input computed from the conversation so far reads what an earlier result said. */
 export type ToolCall = { id: string; name: string; input: Record<string, unknown> | ((messages: Messages) => Record<string, unknown>) };
 

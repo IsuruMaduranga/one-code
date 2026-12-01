@@ -53,6 +53,7 @@ import { FEATURE_IDS, FEATURES, isGuardFeature, TOOL_FEATURES } from "../../exte
 import { projectSlug } from "../../extensions/lib/context/memory.ts";
 import { STAGE2_MAX_TOKENS } from "../../extensions/safety/permissions/auto-mode/prompt.ts";
 import { cleanEnv, firstJsonDifference, piSessionDirectoryName, repo, rpcClient, selectCases, writeFreshHome } from "./lib/harness.mjs";
+import { GOLDEN_SIDE_QUESTION, goldenSideCallKind } from "./golden-fixture.ts";
 
 const { values: opts } = parseArgs({
 	options: {
@@ -332,7 +333,7 @@ function runSession(config, { cwd, env }) {
 			{ type: "prompt", message: SESSION_PROMPTS[0] },
 			{ type: "compact" },
 			{ type: "prompt", message: SESSION_PROMPTS[1] },
-			{ type: "prompt", message: "/btw What is the golden project?", until: "notify" },
+			{ type: "prompt", message: `/btw ${GOLDEN_SIDE_QUESTION}`, until: "notify" },
 			{ type: "prompt", message: "/init" },
 			// Plan mode end to end, then a compaction, after which the plan file is re-attached.
 			{ type: "prompt", message: "GOLDEN_TOOLS GOLDEN_PLAN: make the scripted calls." },
@@ -475,7 +476,8 @@ function makeNormalizer({ home, project, root }) {
 
 /**
  * What one recorded request is, read from the base's own bytes, never a
- * profile's words: a request with tools is the agent's own turn; one whose
+ * profile's words: the fixture identifies its side question and compactions
+ * before the remaining tool-bearing requests are labeled main. One whose
  * last user message holds a `<transcript>` is the auto-mode classifier (a
  * `<subagent_hand_back>` there makes it a subagent review; below
  * 4,096 output tokens it is stage 1, which asks for 64 plus any forced
@@ -483,11 +485,14 @@ function makeNormalizer({ home, project, root }) {
  */
 function requestKind(request) {
 	const body = request?.body ?? {};
-	if (Array.isArray(body.tools) && body.tools.length > 0) return "main";
 	// The last user message only: on Chat Completions the system prompt is a
 	// message too, and the ruleset in it names both tags.
 	// The Responses API carries the messages as `input`.
-	const last = JSON.stringify((body.messages ?? body.input ?? []).findLast?.((message) => message?.role === "user") ?? "");
+	const user = (body.messages ?? body.input ?? []).findLast?.((message) => message?.role === "user");
+	const sideCall = goldenSideCallKind(user);
+	if (sideCall) return sideCall;
+	if (Array.isArray(body.tools) && body.tools.length > 0) return "main";
+	const last = JSON.stringify(user ?? "");
 	if (!last.includes("<transcript>")) return "side call";
 	if (last.includes("<subagent_hand_back>")) return "subagent review";
 	// Stage 1's budget, even on its retry, stays below stage 2's; any
