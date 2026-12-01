@@ -122,6 +122,10 @@ describe("cache-probe expected tool load", () => {
 		expect(run([start, end]).status).toBe(0);
 	});
 
+	it.each(["select: cron_list", " SELECT:CronList "])("accepts %j when it selects the requested tool", (query) => {
+		expect(run([{ ...start, args: { query } }, end]).status).toBe(0);
+	});
+
 	it("requires the Anthropic tool reference in each copy of the matched result", () => {
 		const head = { model: "probe", tools: [{ name: "tool_search" }, { name: "cron_list", defer_loading: true }], messages: [{ role: "user", content: "start" }] };
 		const reference = { type: "tool_reference", tool_name: "cron_list" };
@@ -147,6 +151,7 @@ describe("cache-probe expected tool load", () => {
 	it.each([
 		{ reason: "no search", events: [] },
 		{ reason: "an unrelated query", events: [{ ...start, args: { query: "select:read" } }, end] },
+		{ reason: "a search for extra tools", events: [{ ...start, args: { query: "select:cron_list,read" } }, end] },
 		{ reason: "another call's result", events: [start, { ...end, toolCallId: "other" }] },
 		{ reason: "a failed result", events: [start, { ...end, isError: true }] },
 		{ reason: "a result that added nothing", events: [start, { ...end, result: { details: { added: [] } } }] },

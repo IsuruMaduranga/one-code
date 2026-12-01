@@ -59,6 +59,7 @@
  * Exit 1 on any failed check. `cache-probe.sh` produces both inputs.
  */
 import { readFileSync } from "node:fs";
+import { selectedNames } from "../../extensions/lib/request/deferred.ts";
 import { addendumLines, addendumToolName, textOf } from "./deferred-addendum.mjs";
 import { allowance, hostNote, hostsNote, lookupHosts, parseSlack } from "./cache-hosts.mjs";
 
@@ -261,7 +262,8 @@ for (const event of events) {
 	const results = requests.map((p) => wireResult(p, wireCallId(event.toolCallId)));
 	const from = results.findIndex(Boolean);
 	if (from === -1) continue;
-	const expected = expectedLoad !== undefined && query === `select:${expectedLoad}` && added.includes(expectedLoad);
+	const selected = new Set(typeof query === "string" ? selectedNames(query) : undefined);
+	const expected = expectedLoad !== undefined && selected.size === 1 && selected.has(expectedLoad.toLowerCase()) && added.includes(expectedLoad);
 	if (expected) sawExpectedLoad = true;
 	for (let i = from; i < requests.length; i++) {
 		if (expected && results[i] && !showsExpectedLoad(requests[i], results[i], expectedLoad)) {
