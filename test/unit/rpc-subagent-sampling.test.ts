@@ -40,6 +40,9 @@ cp.execFileSync = (cmd, args, opts) => {
   if (process.env.SAMPLE_CASE === "failed") throw new Error("ps failed");
   if (process.env.SAMPLE_CASE === "empty" || unavailable) return "";
   const parent = rootPid + " 1 node rpc-fixture\\n";
+  if (process.env.SAMPLE_CASE === "ordinary project") return parent + "999999 " + rootPid + " node node /home/pi/projects/helper.mjs\\n";
+  if (process.env.SAMPLE_CASE === "ordinary argument") return parent + "999999 " + rootPid + " node node helper.mjs /usr/local/bin/pi\\n";
+  if (process.env.SAMPLE_CASE === "packaged CLI") return parent + "999999 " + rootPid + " node node /lib/pi-coding-agent/dist/bundle/cli.js\\n";
   return process.env.SAMPLE_CASE === "nested" ? parent + "999999 " + rootPid + " pi /bin/pi\\n" : parent;
 };
 syncBuiltinESMExports();
@@ -76,6 +79,9 @@ it.runIf(process.platform === "darwin" || process.platform === "linux").each([
 	["after scenarios only", 2, "no valid process-table observations"],
 	["one unobserved scenario", 2, "no valid process-table observations"],
 	["nested", 2, "FAIL architecture: no nested pi"],
+	["packaged CLI", 2, "FAIL architecture: no nested pi"],
+	["ordinary project", 0, "PASS architecture: no nested pi"],
+	["ordinary argument", 0, "PASS architecture: no nested pi"],
 	["healthy", 0, "ALL PASS (8/8)"],
 ] as const)("reports %s process observations", (scenario, status, verdict) => {
 	const result = run(scenario);

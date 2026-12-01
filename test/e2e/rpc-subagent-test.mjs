@@ -30,7 +30,7 @@
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 const scratch = process.argv[2] ?? mkdtempSync(join(tmpdir(), "cc-subagent-e2e-"));
 const MODEL = process.env.MODEL ?? "anthropic/claude-haiku-4-5";
@@ -89,7 +89,15 @@ const descendants = (rootPid) => {
 	return acc;
 };
 
-const isPi = (r) => r.comm === "pi" || /\/(bin\/)?pi(\.m?js)?\b/.test(r.args);
+const piEntry = /(?:^|\/)(?:pi(?:\.m?js)?|pi-coding-agent\/dist\/(?:bundle\/)?cli\.js)$/;
+const isPi = ({ comm, args }) => {
+	if (basename(comm) === "pi") return true;
+	// Before pi sets its process title, a Node or shell launcher names its entry point.
+	const [executable, ...argv] = args.trim().split(/\s+/);
+	if (!["node", "nodejs", "sh", "bash", "zsh"].includes(basename(executable))) return false;
+	const script = argv.find((arg) => !arg.startsWith("-"));
+	return script !== undefined && piEntry.test(script);
+};
 const isMcp = (r) => /(mcp|context7|modelcontextprotocol|deepwiki)/i.test(r.args);
 
 const sampler = {
