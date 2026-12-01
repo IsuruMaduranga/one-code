@@ -81,6 +81,30 @@ it.each([[0, 1], [4000, 0]])("checks a cache read of %i after a transport retry"
 	if (status === 1) expect(result.output).toContain("read 0, expected at least 3968");
 });
 
+it.each([
+	{ usage: { cacheRead: 4000, cacheWrite: 0 }, status: 0, diagnostic: "PASS" },
+	{ usage: { cacheRead: 0, cacheWrite: 5000 }, status: 1, diagnostic: "read 0, expected at least 3968" },
+	{ usage: undefined, status: 1, diagnostic: "lacks valid cache read and write counts" },
+])("checks the fork's next answer against its zero-write parent when it has usage $usage", ({ usage, status, diagnostic }) => {
+	const result = check([
+		{ requests: 1, ends: [{ ...stop, usage: { cacheRead: 0, cacheWrite: 4000 } }] },
+		{ requests: 1, base: "step-0", ends: [{ ...stop, usage: { cacheRead: 4000, cacheWrite: 0 } }] },
+		{ requests: 1, ends: [{ ...stop, usage: { cacheRead: 0, cacheWrite: 100 } }] },
+		{ requests: 1, base: "step-1", ends: [{ ...stop, usage }] },
+	]);
+	expect(result.status, result.output).toBe(status);
+	expect(result.output).toContain(diagnostic);
+});
+
+it("allows an implicit cache to read zero in a new epoch with no measured write", () => {
+	const result = check([
+		{ requests: 1, ends: [{ ...stop, usage: { cacheRead: 0, cacheWrite: 4000 } }] },
+		{ requests: 1, ends: [{ ...stop, usage: { cacheRead: 4000, cacheWrite: 0 } }] },
+		{ requests: 1, base: "step-1", ends: [{ ...stop, usage: { cacheRead: 0, cacheWrite: 0 } }] },
+	]);
+	expect(result.status, result.output).toBe(0);
+});
+
 it("rejects a run with no recorded steps", () => {
 	const result = check([]);
 	expect(result.status).toBe(1);

@@ -125,7 +125,8 @@ let checked = 0;
 
 if (steps.length === 0) fail("run", "ok", "no prompted steps were recorded");
 for (const step of steps) {
-	const { requests, ends } = perStep.get(step.label);
+	const observations = perStep.get(step.label);
+	const { requests, ends } = observations;
 	if (step.error) fail(step.label, "ok", `the step did not run: ${step.error}`);
 	if (requests.length === 0 && !step.error) fail(step.label, "ok", "no session request was dumped");
 	// A transport retry can send the request again before pi reports one answer.
@@ -136,21 +137,27 @@ for (const step of steps) {
 	for (const end of ends) if (end.stopReason === "error" && end.retried !== true) fail(step.label, "ok", String(end.errorMessage).slice(0, 300));
 
 	const baseStep = step.epoch ? undefined : perStep.get(step.base);
-	// Usage belongs to answered requests. Unanswered resend attempts have no
-	// usage, so they cannot replace the previous answer's cache floor.
-	let previousUsage = baseStep?.ends.at(-1)?.usage;
+	// A measured write establishes explicit caching on this branch. A later
+	// reply can read the whole cache without writing a single new token.
+	let cachedTokens = baseStep?.cachedTokens;
 	for (const [n, end] of ends.entries()) {
 		if (end.compacted) {
-			previousUsage = undefined;
+			cachedTokens = undefined;
 			continue;
 		}
 		if (end.stopReason === "error" || end.stopReason === "aborted") continue;
-		if (end.usage && (previousUsage?.cacheWrite ?? 0) > 0) {
-			const floor = (previousUsage.cacheRead ?? 0) + previousUsage.cacheWrite - END_TOKENS;
-			if ((end.usage.cacheRead ?? 0) < floor) fail(step.label, "cache", `answer ${n + 1} read ${end.usage.cacheRead ?? 0}, expected at least ${floor}`);
+		const { cacheRead, cacheWrite } = end.usage ?? {};
+		if (cachedTokens === undefined && !(cacheWrite > 0)) continue;
+		if (![cacheRead, cacheWrite].every((count) => Number.isSafeInteger(count) && count >= 0)) {
+			fail(step.label, "cache", `answer ${n + 1} lacks valid cache read and write counts`);
+			continue;
 		}
-		previousUsage = end.usage;
+		if (cachedTokens !== undefined && cacheRead < cachedTokens - END_TOKENS) {
+			fail(step.label, "cache", `answer ${n + 1} read ${cacheRead}, expected at least ${cachedTokens - END_TOKENS}`);
+		}
+		cachedTokens = cacheRead + cacheWrite;
 	}
+	observations.cachedTokens = cachedTokens;
 	let base = baseStep?.requests.at(-1) ?? null;
 	if (!step.epoch && !base) fail(step.label, "prefix", `base step ${step.base} has no request to compare with`);
 	for (const request of requests) {
