@@ -15,6 +15,7 @@
  *       change can be told from a stray one in one run
  *   node test/e2e/golden-requests.mjs --update  rewrite the snapshot files
  *   node test/e2e/golden-requests.mjs --only anthropic-tiny
+ *   node test/e2e/golden-requests.mjs --keep     keep each temporary home, project and session scratch tree
  *   node test/e2e/golden-requests.mjs --dir /tmp/golden
  *   node test/e2e/golden-requests.mjs --jobs 2  runs at once (default: half the CPUs)
  *   node test/e2e/golden-requests.mjs --env ONECODE_FEATURES_OFF=peers
@@ -52,13 +53,14 @@ import { parseArgs } from "node:util";
 import { FEATURE_IDS, FEATURES, isGuardFeature, TOOL_FEATURES } from "../../extensions/lib/profile/features.ts";
 import { projectSlug } from "../../extensions/lib/context/memory.ts";
 import { STAGE2_MAX_TOKENS } from "../../extensions/safety/permissions/auto-mode/prompt.ts";
-import { cleanEnv, firstJsonDifference, piSessionDirectoryName, repo, rpcClient, selectCases, writeFreshHome } from "./lib/harness.mjs";
+import { claimGateScratch, cleanEnv, firstJsonDifference, piSessionDirectoryName, repo, rpcClient, selectCases, writeFreshHome } from "./lib/harness.mjs";
 import { GOLDEN_SIDE_QUESTION, goldenSideCallKind } from "./golden-fixture.ts";
 
 const { values: opts } = parseArgs({
 	options: {
 		update: { type: "boolean", default: false },
 		summary: { type: "boolean", default: false },
+		keep: { type: "boolean", default: false },
 		sweep: { type: "boolean", default: false },
 		only: { type: "string" },
 		dir: { type: "string" },
@@ -244,6 +246,7 @@ const SESSION_PROMPTS = ["GOLDEN_TOOLS GOLDEN_BIGFILE GOLDEN_DENY: read README.m
 /** Run one config in a fresh temp root; resolves with its normalized `{ dialogs, requests }` or throws. */
 async function runConfig(config) {
 	const root = realpathSync(mkdtempSync(join(os.tmpdir(), "golden-")));
+	let removeScratch;
 	try {
 		const { home, agentDir, project, dump, env: baseEnv } = writeFreshHome(root, { model: config.model, tier: config.tier });
 		const bin = join(root, "bin");
@@ -273,6 +276,7 @@ async function runConfig(config) {
 			...config.env,
 			...extraEnv,
 		};
+		if (!opts.keep) removeScratch = claimGateScratch(project);
 		const outcome = config.mode === "session" ? await runSession(config, { cwd: project, env }) : await runPrint(config, { cwd: project, env });
 		if (outcome.problem) throw new Error(outcome.problem);
 		if (!existsSync(dump)) throw new Error("no request was recorded");
@@ -288,7 +292,11 @@ async function runConfig(config) {
 	} catch (error) {
 		throw new Error(`${config.name}: ${error.message ?? error}`);
 	} finally {
-		rmSync(root, { recursive: true, force: true });
+		if (opts.keep) console.log(`${config.name}: kept ${root}`);
+		else {
+			try { removeScratch?.(); }
+			finally { rmSync(root, { recursive: true, force: true }); }
+		}
 	}
 }
 

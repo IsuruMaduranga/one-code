@@ -49,7 +49,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { alive } from "../unit/helpers/process-alive.ts";
 import { cellOutcome, endingsFor, expectation, keptOutcome, parsePs, SPAWNERS, spawnerOf } from "./exit-probe-policy.mjs";
-import { killHard, repo, rpcClient, selectCases, writeFreshHome } from "./lib/harness.mjs";
+import { claimGateScratch, killHard, repo, rpcClient, selectCases, writeFreshHome } from "./lib/harness.mjs";
 
 const { values: opts } = parseArgs({
 	options: {
@@ -423,6 +423,7 @@ async function runEnding(ending) {
 	const world = makeWorld(tag);
 	const result = { ending: ending.id, cells: [], problems: [], survivorsKilled: 0 };
 	let pi;
+	let removeScratch;
 	const cleanup = () => {
 		// The TUI launcher can already be alive before its child publishes pi.pid.
 		if (pi && (pi.running() || (pi.child.exitCode === null && pi.child.signalCode === null))) pi.kill();
@@ -434,11 +435,15 @@ async function runEnding(ending) {
 			}
 		} finally {
 			if (opts.keep) result.root = world.root;
-			else rmSync(world.root, { recursive: true, force: true });
+			else {
+				try { removeScratch?.(); }
+				finally { rmSync(world.root, { recursive: true, force: true }); }
+			}
 		}
 	};
 	activeCleanups.add(cleanup);
 	try {
+		if (!opts.keep) removeScratch = claimGateScratch(world.project);
 		if (ending.id.startsWith("print-")) {
 			const block = ending.id === "print-sigterm" ? " PROBE_BLOCK" : "";
 			pi = startPi(world, ["--mode", "json", "-p", `PROBE_TOOLS PROBE_PRINT${block}: make the scripted calls.`]);
