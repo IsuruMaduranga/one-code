@@ -11,6 +11,7 @@ const fakePi = `
 import { createInterface } from "node:readline";
 createInterface({ input: process.stdin }).on("line", (line) => {
   const marker = JSON.parse(line).message.match(/(?:FG|FORK|WT|BG|MSG|STEER)-MARK-\\d+/)[0];
+  console.log(JSON.stringify({ type: "agent_start" }));
   console.log(JSON.stringify({ type: "message_end", message: { role: "custom", customType: "subagent-result", content: "<result>" + marker + "</result>" } }));
   console.log(JSON.stringify({ type: "agent_settled" }));
 });
@@ -20,24 +21,34 @@ import cp from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 const { spawn, execFileSync } = cp;
 let rootPid;
+let unavailable = false;
 cp.spawn = (cmd, args, opts) => {
   if (cmd !== "pi") return spawn(cmd, args, opts);
   const child = spawn(process.execPath, [process.env.FIXTURE_PI], opts);
   rootPid = child.pid;
+  const write = child.stdin.write.bind(child.stdin);
+  child.stdin.write = (line, ...rest) => {
+    unavailable = process.env.SAMPLE_CASE === "after scenarios only" ||
+      (process.env.SAMPLE_CASE === "one unobserved scenario" && line.includes("WT-MARK-3"));
+    return write(line, ...rest);
+  };
   return child;
 };
 cp.execFileSync = (cmd, args, opts) => {
   if (cmd !== "ps") return execFileSync(cmd, args, opts);
   if (process.env.SAMPLE_CASE === "unsupported") throw new Error("unexpected ps invocation");
   if (process.env.SAMPLE_CASE === "failed") throw new Error("ps failed");
-  if (process.env.SAMPLE_CASE === "empty") return "";
+  if (process.env.SAMPLE_CASE === "empty" || unavailable) return "";
   const parent = rootPid + " 1 node rpc-fixture\\n";
   return process.env.SAMPLE_CASE === "nested" ? parent + "999999 " + rootPid + " pi /bin/pi\\n" : parent;
 };
 syncBuiltinESMExports();
 // The fixture has no servers to boot. Retain a sample on each side of the baseline.
 const { setTimeout: timeout, setInterval: interval } = globalThis;
-globalThis.setTimeout = (fn, ms, ...args) => timeout(fn, ms === 8000 || ms === 1000 ? 100 : ms, ...args);
+globalThis.setTimeout = (fn, ms, ...args) => {
+  if (ms === 1000) unavailable = false;
+  return timeout(fn, ms === 8000 || ms === 1000 ? 100 : ms, ...args);
+};
 globalThis.setInterval = (fn, ms, ...args) => interval(fn, ms === 500 ? 10 : ms, ...args);
 if (process.env.SAMPLE_CASE === "unsupported") Object.defineProperty(process, "platform", { value: "aix" });
 `;
@@ -62,6 +73,8 @@ function run(scenario: string) {
 it.runIf(process.platform === "darwin" || process.platform === "linux").each([
 	["failed", 2, "no valid process-table observations"],
 	["empty", 2, "no valid process-table observations"],
+	["after scenarios only", 2, "no valid process-table observations"],
+	["one unobserved scenario", 2, "no valid process-table observations"],
 	["nested", 2, "FAIL architecture: no nested pi"],
 	["healthy", 0, "ALL PASS (8/8)"],
 ] as const)("reports %s process observations", (scenario, status, verdict) => {

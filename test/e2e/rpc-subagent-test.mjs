@@ -195,6 +195,7 @@ child.stdout.on("data", (chunk) => {
 			send({ type: "extension_ui_response", id: event.id, cancelled: true, confirmed: false });
 		} else if (event.type === "agent_start") {
 			turnRunning = true;
+			sampler.tick();
 		} else if (event.type === "agent_settled") {
 			turnRunning = false;
 			turnEnds += 1;
@@ -262,6 +263,7 @@ const promptTurn = (message, ms, label) =>
 // Scenario
 // ---------------------------------------------------------------------------
 const results = [];
+const unobserved = [];
 const check = (name, passed, detail = "") => {
 	results.push({ name, passed });
 	console.log(`${passed ? "PASS" : "FAIL"} ${name}${detail ? ` — ${detail}` : ""}`);
@@ -277,12 +279,14 @@ const overall = setTimeout(() => {
 // Run one scenario in isolation: a timeout or error fails just this check and
 // the run continues to the next scenario (they are independent top-level turns).
 const step = async (name, fn) => {
+	const before = sampler.observations;
 	try {
 		await fn();
 		check(name, true);
 	} catch (e) {
 		check(name, false, e.message);
 	}
+	if (supportsSampling && sampler.observations === before) unobserved.push(name);
 };
 
 const run = async () => {
@@ -369,8 +373,8 @@ run()
 
 		if (!supportsSampling) {
 			console.log(`SKIP nested pi and MCP reuse checks: process sampling is unsupported on ${process.platform}`);
-		} else if (sampler.observations === 0) {
-			check("architecture: process sampling", false, "no valid process-table observations during the scenarios");
+		} else if (unobserved.length) {
+			check("architecture: process sampling", false, `no valid process-table observations during: ${unobserved.join(", ")}`);
 		} else {
 			check(
 				"architecture: no nested pi process ever spawned",
