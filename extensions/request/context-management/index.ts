@@ -31,10 +31,11 @@
  *   adaptive". The payload hook checks before attaching the edit.
  *
  * ON BY DEFAULT for first-party Anthropic (provider `anthropic`,
- * api.anthropic.com) — verified there, and Claude Code sends it on every
- * request. OFF everywhere else: Bedrock takes `anthropic_beta` in the body,
- * not the header, and proxies may strip unknown params — a rejected parameter
- * fails every request. `*_CLEAR_THINKING=0` forces it off; `=1` forces it on
+ * api.anthropic.com), verified there, and Claude Code sends it on every
+ * request; also on for a provider whose profile entry declares the
+ * `context-management` wire feature (`clearThinkingEnabled`). Off everywhere
+ * else: Bedrock takes `anthropic_beta` in the body, not the header, and
+ * proxies may strip unknown params; a rejected parameter fails every request. `*_CLEAR_THINKING=0` forces it off; `=1` forces it on
  * for an anthropic-messages endpoint you have confirmed accepts it.
  */
 

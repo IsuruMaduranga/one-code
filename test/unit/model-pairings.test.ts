@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Api, Model } from "@earendil-works/pi-ai";
@@ -233,8 +233,10 @@ describe("PAIRING_TABLE against its scores", () => {
 		expect(PAIRINGS_AS_OF).toBe(SCORES.asOf);
 	});
 
-	it("publishes the pairing data date in the provider guide", () => {
-		const guide = readFileSync(new URL("../../docs/guide/providers-and-models.md", import.meta.url), "utf8");
+	// A product repository that syncs the base carries no copy of One Code's user guide.
+	const providerGuide = new URL("../../docs/guide/providers-and-models.md", import.meta.url);
+	it.skipIf(!existsSync(providerGuide))("publishes the pairing data date in the provider guide", () => {
+		const guide = readFileSync(providerGuide, "utf8");
 		expect(guide).toContain(PAIRINGS_AS_OF);
 	});
 

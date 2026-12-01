@@ -45,17 +45,19 @@ export interface ConfigView {
 	offBy: ReadonlyMap<FeatureId, FeatureOffSource>;
 	/** Whether the workflow tool exists in this run, so its size row means something. */
 	workflows: boolean;
+	/** Whether the profile defines a web-fetch agent, so its feature row switches something. */
+	webFetchAgent: boolean;
 }
 
 const onOff = (on: boolean) => (on ? "true" : "false");
 
-/** The panel's rows. A feature the product turns off is not listed: nothing a user sets brings it back. */
+/** The panel's rows. A feature the product turns off, or the web-fetch agent's when the profile defines no such agent, is not listed: nothing a user sets brings it back. */
 export function configRows(view: ConfigView): ConfigRow[] {
 	const off = new Set(featuresOffOf(view.file));
 	const rows: ConfigRow[] = [];
 	for (const row of FEATURE_ROWS) {
 		const source = view.offBy.get(row.id);
-		if (source === "product") continue;
+		if (source === "product" || (row.id === "web-fetch-agent" && !view.webFetchAgent)) continue;
 		const elsewhere = source === "environment" ? ` It is off for this run: ${envName("FEATURES_OFF")} turns it off.` : source === "user profile" ? " It is off for this run: your launch profile turns it off." : "";
 		rows.push({ id: `${FEATURE_PREFIX}${row.id}`, label: row.label, description: `${row.description} ${RESTART}${elsewhere}`, currentValue: onOff(!off.has(row.id)), values: ["true", "false"] });
 	}

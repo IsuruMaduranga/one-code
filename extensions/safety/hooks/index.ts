@@ -39,7 +39,7 @@
  * R3-M14).
  *
  * Subagents: the tool hooks also run for a child's tool calls, through the
- * bridge published on `SUBAGENT_HOOK_CHANNEL` (subagent-bridge.ts): the child
+ * bridge published on `SUBAGENT_HOOK_CHANNEL` (lib/agents/hook-bridge.ts): the child
  * calls back into this extension, which dispatches with the parent's context
  * (settings, consent, logging) and a payload naming the child.
  */
