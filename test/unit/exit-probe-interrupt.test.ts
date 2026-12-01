@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -37,6 +37,9 @@ it.skipIf(process.platform === "win32").each([
 	["SIGINT", false, 130], ["SIGTERM", true, 143],
 ] as const)("cleans the interrupted exit probe on %s, keep=%s", async (signal, keep, code) => {
 	const root = mkdtempSync(join(tmpdir(), "exit-interrupt-"));
+	// This fixture stops before it opens a session. An enclosing project keeps
+	// the probe from reserving scratch outside the directory this test owns.
+	mkdirSync(join(root, ".git"));
 	const marker = join(root, "ready");
 	const preload = join(root, "pi.mjs");
 	// Hold pi's startup after it spawns a detached, tagged worker that a group kill cannot reach.
@@ -55,6 +58,9 @@ it.skipIf(process.platform === "win32").each([
 	const probe = spawn(process.execPath, [resolve("test/e2e/exit-probe.mjs"), "--only", "rpc-stdin", ...(keep ? ["--keep"] : [])], {
 		env: { PATH: process.env.PATH, TMPDIR: root, HOME: root, NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` },
 		stdio: "ignore",
+		// Leave time for fixture cleanup before the test's 20-second timeout.
+		timeout: 15_000,
+		killSignal: "SIGKILL",
 	});
 	const done = once(probe, "exit");
 	try {
@@ -66,13 +72,14 @@ it.skipIf(process.platform === "win32").each([
 		expect(existsSync(home)).toBe(keep);
 	} finally {
 		probe.kill("SIGTERM");
-		const forceExit = setTimeout(() => probe.kill("SIGKILL"), 5_000);
-		try { await done; }
-		finally { clearTimeout(forceExit); }
-		if (existsSync(marker)) {
-			const [pi, worker] = JSON.parse(readFileSync(marker, "utf8")) as [number, number, string];
-			for (const pid of [pi, worker]) if (!exited(pid)) process.kill(pid, "SIGKILL");
+		try {
+			await done;
+		} finally {
+			if (existsSync(marker)) {
+				const [pi, worker] = JSON.parse(readFileSync(marker, "utf8")) as [number, number, string];
+				for (const pid of [pi, worker]) if (!exited(pid)) process.kill(pid, "SIGKILL");
+			}
+			rmSync(root, { recursive: true, force: true });
 		}
-		rmSync(root, { recursive: true, force: true });
 	}
 }, 20_000);
