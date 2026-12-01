@@ -404,11 +404,40 @@ async function settleAndJudge(args, capMs, ready = () => true) {
 // ---------------------------------------------------------------------------
 // Endings
 
+const activeCleanups = new Set();
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) {
+	process.on(signal, () => {
+		for (const cleanup of activeCleanups) {
+			try {
+				cleanup();
+			} catch (error) {
+				console.error(`Exit probe cleanup failed: ${error.message ?? error}`);
+			}
+		}
+		process.exit(code);
+	});
+}
+
 async function runEnding(ending) {
 	const tag = `xp${randomUUID().replace(/-/g, "").slice(0, 16)}`;
 	const world = makeWorld(tag);
 	const result = { ending: ending.id, cells: [], problems: [], survivorsKilled: 0 };
 	let pi;
+	const cleanup = () => {
+		// The TUI launcher can already be alive before its child publishes pi.pid.
+		if (pi && (pi.running() || (pi.child.exitCode === null && pi.child.signalCode === null))) pi.kill();
+		pi?.child.stdin.end();
+		try {
+			for (const p of scan(tag)) {
+				killHard(p.pid);
+				result.survivorsKilled += 1;
+			}
+		} finally {
+			if (opts.keep) result.root = world.root;
+			else rmSync(world.root, { recursive: true, force: true });
+		}
+	};
+	activeCleanups.add(cleanup);
 	try {
 		if (ending.id.startsWith("print-")) {
 			const block = ending.id === "print-sigterm" ? " PROBE_BLOCK" : "";
@@ -522,15 +551,8 @@ async function runEnding(ending) {
 		result.problems.push(`${ending.id}: ${error.message ?? error}`);
 		if (pi) result.tail = pi.output().slice(-3000);
 	} finally {
-		if (pi?.running()) pi.kill();
-		pi?.child.stdin.end();
-		// Whatever is still tagged now is reported already or a leftover of a failed run: end it.
-		for (const p of scan(tag)) {
-			killHard(p.pid);
-			result.survivorsKilled += 1;
-		}
-		if (!opts.keep) rmSync(world.root, { recursive: true, force: true });
-		else result.root = world.root;
+		activeCleanups.delete(cleanup);
+		cleanup();
 	}
 	return result;
 }
