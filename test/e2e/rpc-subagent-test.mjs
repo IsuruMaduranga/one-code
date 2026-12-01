@@ -89,9 +89,10 @@ const descendants = (rootPid) => {
 	return acc;
 };
 
-const piEntry = /(?:^|\/)(?:pi(?:\.m?js)?|pi-coding-agent\/dist\/(?:bundle\/)?cli\.js)$/;
+const piEntry = /(?:^|\/)(?:pi(?:\.m?js)?|pi-coding-agent\/dist\/(?:bundle\/)?(?:cli|rpc-entry)\.js)$/;
 const isPi = ({ comm, args }) => {
-	if (basename(comm) === "pi") return true;
+	const title = basename(comm);
+	if (title === "pi" || title === "pi-rpc" || args === "pi" || args === "pi-rpc") return true;
 	// Before pi sets its process title, a Node or shell launcher names its entry point.
 	const [executable, ...argv] = args.trim().split(/\s+/);
 	if (!["node", "nodejs", "sh", "bash", "zsh"].includes(basename(executable))) return false;

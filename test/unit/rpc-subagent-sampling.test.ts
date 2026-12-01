@@ -49,6 +49,9 @@ cp.execFileSync = (cmd, args, opts) => {
   if (process.env.SAMPLE_CASE === "ordinary project") return parent + "999999 " + rootPid + " node node /home/pi/projects/helper.mjs\\n";
   if (process.env.SAMPLE_CASE === "ordinary argument") return parent + "999999 " + rootPid + " node node helper.mjs /usr/local/bin/pi\\n";
   if (process.env.SAMPLE_CASE === "packaged CLI") return parent + "999999 " + rootPid + " node node /lib/pi-coding-agent/dist/bundle/cli.js\\n";
+  if (process.env.SAMPLE_CASE === "RPC title") return parent + "999999 " + rootPid + " pi-rpc pi-rpc\\n";
+  if (process.env.SAMPLE_CASE === "bundled RPC entry") return parent + "999999 " + rootPid + " node node /lib/pi-coding-agent/dist/bundle/rpc-entry.js\\n";
+  if (process.env.SAMPLE_CASE === "RPC entry") return parent + "999999 " + rootPid + " node node /lib/pi-coding-agent/dist/rpc-entry.js\\n";
   return process.env.SAMPLE_CASE === "nested" ? parent + "999999 " + rootPid + " pi /bin/pi\\n" : parent;
 };
 syncBuiltinESMExports();
@@ -86,6 +89,9 @@ it.runIf(process.platform === "darwin" || process.platform === "linux").each([
 	["one unobserved scenario", 2, "no valid process-table observations"],
 	["nested", 2, "FAIL architecture: no nested pi"],
 	["packaged CLI", 2, "FAIL architecture: no nested pi"],
+	["RPC title", 2, "FAIL architecture: no nested pi"],
+	["bundled RPC entry", 2, "FAIL architecture: no nested pi"],
+	["RPC entry", 2, "FAIL architecture: no nested pi"],
 	["ordinary project", 0, "PASS architecture: no nested pi"],
 	["ordinary argument", 0, "PASS architecture: no nested pi"],
 	["healthy", 0, "ALL PASS (8/8)"],
