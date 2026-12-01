@@ -65,6 +65,7 @@ PI_BIN="${PI_BIN:-$REPO/node_modules/@earendil-works/pi-coding-agent/dist/bundle
 
 PROMPT='First call tool_search with query select:cron_list. Then call cron_list once. Then reply with exactly the word done.'
 CHECK_ARGS=()
+LOAD_ARGS=(--expect-load cron_list)
 CLASSIFIER=1
 REVIEW=1
 READER=1
@@ -105,6 +106,7 @@ for arg in "$@"; do
 	elif [ "$arg" = "--no-late-tool" ]; then
 		LATE_TOOL=0
 	elif [ "$arg" = "--no-load" ]; then
+		LOAD_ARGS=()
 		PROMPT='Run echo probe-one with the bash tool. Then run echo probe-two with the bash tool. Then reply with exactly the word done.'
 	else
 		CHECK_ARGS+=("$arg")
@@ -190,7 +192,7 @@ phase_failed() {
 	WIRE_DUMP="$WORK/wire.jsonl" WIRE_AUTH_DUMP="$AUTH_DUMP" node "$PI_BIN" ${REPO_ARGS[@]+"${REPO_ARGS[@]}"} -e "$REPO/test/e2e/dump-requests.ts" ${APPROVE[@]+"${APPROVE[@]}"} --model "$MODEL" --mode json -p "$PROMPT" > "$WORK/events.jsonl" 2> "$WORK/stderr.log"
 ) || phase_failed "$?" session "$WORK/stderr.log"
 
-node "$REPO/test/e2e/cache-probe.mjs" "$WORK/wire.jsonl" "$WORK/events.jsonl" ${CHECK_ARGS[@]+"${CHECK_ARGS[@]}"} || status=1
+node "$REPO/test/e2e/cache-probe.mjs" "$WORK/wire.jsonl" "$WORK/events.jsonl" ${CHECK_ARGS[@]+"${CHECK_ARGS[@]}"} ${LOAD_ARGS[@]+"${LOAD_ARGS[@]}"} || status=1
 
 # One auto-mode run in its own project, then the classifier cache check over
 # its ONECODE_AUTO_MODE_LOG: auto_phase <name> <prompt> [check flags…].

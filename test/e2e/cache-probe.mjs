@@ -55,7 +55,7 @@
  *      exactly `NAME: TEXT` (the tool_addition form has no listing line).
  *
  * Usage: node test/e2e/cache-probe.mjs <wire.jsonl> <events.jsonl> [--slack N] [--eager-load-ok]
- *          [--late-tool NAME [--late-tool-form tool_addition|addendum] [--late-tool-hint TEXT]]
+ *          [--expect-load NAME] [--late-tool NAME [--late-tool-form tool_addition|addendum] [--late-tool-hint TEXT]]
  * Exit 1 on any failed check. `cache-probe.sh` produces both inputs.
  */
 import { readFileSync } from "node:fs";
@@ -63,8 +63,8 @@ import { addendumLines, addendumToolName, textOf } from "./deferred-addendum.mjs
 import { allowance, hostNote, hostsNote, lookupHosts, parseSlack } from "./cache-hosts.mjs";
 
 const USAGE =
-	"usage: cache-probe.mjs <wire.jsonl> <events.jsonl> [--slack N] [--eager-load-ok] [--late-tool NAME [--late-tool-form tool_addition|addendum] [--late-tool-hint TEXT]]";
-const VALUE_FLAGS = new Set(["--slack", "--late-tool", "--late-tool-form", "--late-tool-hint"]);
+	"usage: cache-probe.mjs <wire.jsonl> <events.jsonl> [--slack N] [--eager-load-ok] [--expect-load NAME] [--late-tool NAME [--late-tool-form tool_addition|addendum] [--late-tool-hint TEXT]]";
+const VALUE_FLAGS = new Set(["--slack", "--expect-load", "--late-tool", "--late-tool-form", "--late-tool-hint"]);
 const args = process.argv.slice(2);
 const positional = [];
 const flags = new Map();
@@ -80,6 +80,7 @@ if (positional.length !== 2 || [...flags.values()].includes(undefined) || (lateT
 }
 const slack = parseSlack(flags.get("--slack") ?? "0");
 const eagerLoadOk = flags.has("--eager-load-ok");
+const expectedLoad = flags.get("--expect-load");
 const lateTool = flags.get("--late-tool");
 const lateToolHint = flags.get("--late-tool-hint");
 
@@ -232,20 +233,30 @@ const wireCallId = (id) => String(id).split("|")[0];
 const carriesResult = (p, callId) =>
 	listOf(p).some(
 		(item) =>
-			item?.call_id === callId ||
-			item?.tool_call_id === callId ||
+			((item?.type === "function_call_output" || item?.type === "tool_search_output") && item.call_id === callId) ||
+			(item?.role === "tool" && item.tool_call_id === callId) ||
 			(Array.isArray(item?.content) && item.content.some((block) => block?.type === "tool_result" && block.tool_use_id === callId)),
 	);
-const toolLoads = events
-	.filter((e) => e.type === "tool_execution_end" && e.toolName === "tool_search" && Array.isArray(e.result?.details?.added))
-	.map((e) => ({ callId: wireCallId(e.toolCallId), added: e.result.details.added }));
-for (const load of toolLoads) {
-	const from = requests.findIndex((p) => carriesResult(p, load.callId));
+let sawExpectedLoad = false;
+const searches = new Map();
+for (const event of events) {
+	if (event.toolName !== "tool_search" || typeof event.toolCallId !== "string" || !event.toolCallId) continue;
+	if (event.type === "tool_execution_start") searches.set(event.toolCallId, event.args?.query);
+	if (event.type !== "tool_execution_end") continue;
+	const query = searches.get(event.toolCallId);
+	searches.delete(event.toolCallId);
+	const added = event.result?.details?.added;
+	if (!Array.isArray(added) || event.isError || event.result?.isError) continue;
+	const from = requests.findIndex((p) => carriesResult(p, wireCallId(event.toolCallId)));
 	if (from === -1) continue;
+	if (query === `select:${expectedLoad}` && added.includes(expectedLoad)) sawExpectedLoad = true;
 	for (let i = from; i < requests.length; i++) {
-		const missing = load.added.filter((name) => !declaredSets[i].has(name));
+		const missing = added.filter((name) => !declaredSets[i].has(name));
 		if (missing.length > 0) failures.push(`request ${i + 1} carries the tool_search load of ${missing.join(", ")} but does not declare it`);
 	}
+}
+if (expectedLoad !== undefined && !sawExpectedLoad) {
+	failures.push(`no successful tool_search for select:${expectedLoad} added the tool and sent its matching result in a session request`);
 }
 
 // 6. The system prompt once per request.

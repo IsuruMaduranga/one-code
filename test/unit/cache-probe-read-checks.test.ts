@@ -100,6 +100,38 @@ describe("cache-probe session read check with errored requests", () => {
 	});
 });
 
+describe("cache-probe expected tool load", () => {
+	const start = { type: "tool_execution_start", toolName: "tool_search", toolCallId: "call|item", args: { query: "select:cron_list" } };
+	const end = { type: "tool_execution_end", toolName: "tool_search", toolCallId: start.toolCallId, result: { details: { added: ["cron_list"] } } };
+	const result = { type: "tool_search_output", call_id: "call", tools: [{ name: "cron_list" }] };
+	const run = (events: object[], wireResult = result) => {
+		const head = { model: "probe", instructions: "system", tools: [{ name: "tool_search" }], input: [{ role: "user", content: "start" }] };
+		const wire = join(dir, "wire.jsonl");
+		const log = join(dir, "events.jsonl");
+		const answered = (cacheRead: number) => ({ type: "message_end", message: { role: "assistant", stopReason: "stop", usage: { input: 6000 - cacheRead, cacheWrite: 0, cacheRead } } });
+		writeFileSync(wire, asJsonl([head, { ...head, input: [...head.input, wireResult] }]));
+		writeFileSync(log, asJsonl([answered(0), ...events, answered(6000)]));
+		return node("test/e2e/cache-probe.mjs", [wire, log, "--expect-load", "cron_list"]);
+	};
+
+	it("accepts the requested search, its result and its subsequent Responses declaration", () => {
+		expect(run([start, end]).status).toBe(0);
+	});
+
+	it.each([
+		{ reason: "no search", events: [] },
+		{ reason: "an unrelated query", events: [{ ...start, args: { query: "select:read" } }, end] },
+		{ reason: "another call's result", events: [start, { ...end, toolCallId: "other" }] },
+		{ reason: "a failed result", events: [start, { ...end, isError: true }] },
+		{ reason: "a result that added nothing", events: [start, { ...end, result: { details: { added: [] } } }] },
+		{ reason: "a call on the wire without its output", events: [start, end], wireResult: { ...result, type: "function_call" } },
+	])("rejects $reason despite a full cache read", ({ events, wireResult }) => {
+		const check = run(events, wireResult);
+		expect(check.status).toBe(1);
+		expect(check.out).toContain("no successful tool_search for select:cron_list");
+	});
+});
+
 describe("cache-probe fork check", () => {
 	const usage = (input: number, cacheRead: number) => ({ input, output: 5, cacheRead, cacheWrite: 0 });
 	const entry = (at: number, message: object) => ({ type: "message", timestamp: new Date(at).toISOString(), message: { role: "assistant", ...message } });
