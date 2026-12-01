@@ -156,14 +156,15 @@ describe("monitor in a worktree session", () => {
 	});
 
 	it("refuses git aimed at a linked worktree outside the shared checkout", async () => {
-		const outside = join(realpathSync.native(mkdtempSync(join(tmpdir(), "worktree-outside-"))), "wt2");
-		execFileSync("git", ["worktree", "add", "-q", "-b", "outside", outside], { cwd: repo });
+		const root = realpathSync.native(mkdtempSync(join(tmpdir(), "worktree-outside-")));
+		const outside = join(root, "wt2");
 		try {
+			execFileSync("git", ["worktree", "add", "-q", "-b", "outside", outside], { cwd: repo });
 			const result = await toolCall("bash", { command: `git -C ${shellQuote(outside)} status` });
 			expect(result?.block).toBe(true);
 			expect(result?.reason).toBe(sharedTarget(outside));
 		} finally {
-			rmSync(outside, { recursive: true, force: true });
+			rmSync(root, { recursive: true, force: true });
 		}
 	});
 
