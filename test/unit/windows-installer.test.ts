@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -23,7 +23,10 @@ const shells = [
 	["Windows PowerShell 5.1", windowsPowerShell()],
 ] as const;
 
-describe.each(shells)("install.ps1 under %s", (_edition, shell) => {
+// A product repository that syncs the base carries no install.ps1 of its own.
+const installer = existsSync(new URL("../../install.ps1", import.meta.url));
+
+describe.skipIf(!installer).each(shells)("install.ps1 under %s", (_edition, shell) => {
 	it.skipIf(!shell)("requires the app's minimum Node version for a pin and a release from the index", () => {
 		const output = runInstallerCheck(shell!, `
 foreach ($pin in '20.19.0', '22.18.0', 'v22.19.0') {

@@ -18,7 +18,7 @@ import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-c
 import { notifyOrPrint, printAnswer } from "../../lib/notify/headless-output.ts";
 import { feature } from "../../lib/profile/feature.ts";
 import { tildify } from "../../lib/profile/paths.ts";
-import { activeProfile, toolLive } from "../../lib/profile/profile.ts";
+import { activeProfile, profileText, toolLive } from "../../lib/profile/profile.ts";
 import { productSettingsPath, readSettingsForWrite, writeSettings } from "../../lib/profile/product-settings.ts";
 import { CONFIG_ROWS_CHANNEL, type ConfigRow, type ConfigRowsQuery, type ContributedConfigRow } from "../../lib/ui/config-rows.ts";
 import { registerLocalCommand } from "../../lib/ui/local-command.ts";
@@ -62,7 +62,7 @@ function configExtension(pi: ExtensionAPI) {
 			const query: ConfigRowsQuery = { ctx, rows: [] };
 			pi.events.emit(CONFIG_ROWS_CHANNEL, query);
 			const contributed = (await Promise.all(query.rows.map((row) => row.catch(() => undefined)))).filter((row): row is ContributedConfigRow => row !== undefined);
-			const rows: Row[] = [...configRows({ file: first.file, offBy: activeProfile().featuresOffBy, workflows: toolLive("workflow") }), ...contributed];
+			const rows: Row[] = [...configRows({ file: first.file, offBy: activeProfile().featuresOffBy, workflows: toolLive("workflow"), webFetchAgent: profileText().subagents?.webFetchAgent !== undefined }), ...contributed];
 			if (!ctx.hasUI) {
 				const listing = rows.map((row) => `${row.label}: ${row.currentValue}`).join("\n");
 				printAnswer(ctx, listing);

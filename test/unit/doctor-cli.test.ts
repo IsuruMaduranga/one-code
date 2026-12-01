@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { collectDoctorCliReport, runDoctorCli } from "../../extensions/commands/doctor/cli.ts";
 import { brand } from "../../extensions/lib/profile/brand.mjs";
+import { activeProfile, setActiveProfileForTest } from "../../extensions/lib/profile/profile.ts";
 import { piRoot, repoRoot } from "./helpers/pi-install.ts";
 
 let home: string;
@@ -50,6 +51,21 @@ describe("onecode doctor (headless)", () => {
 		expect(out).toContain(`For a full setup checkup that can also fix issues, run /doctor inside ${brand.bin}.`);
 		expect(out).toContain("/doctor report shows this report alone");
 		expect(out.split("\n").every((line) => line.length <= 100)).toBe(true);
+	});
+
+	it("leaves out the /doctor hint when the profile turns the doctor feature off", async () => {
+		mkdirSync(join(home, "project"), { recursive: true });
+		const before = activeProfile();
+		setActiveProfileForTest({ ...before, features: new Set([...before.features].filter((id) => id !== "doctor")) });
+		try {
+			const chunks: string[] = [];
+			await runDoctorCli(options(), (text) => chunks.push(text));
+			const out = chunks.join("");
+			expect(out).not.toContain("For a full setup checkup");
+			expect(out).not.toContain("/doctor report shows this report alone");
+		} finally {
+			setActiveProfileForTest(before);
+		}
 	});
 });
 
