@@ -15,7 +15,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { domainToASCII } from "node:url";
 import { analyzeShellCommand, bashOperandPath, fileArguments, gateKnowsCommand, INLINE_SCRIPT_SHELLS, inlineShellScripts, isUnknownTilde, leadTokens, movesDirectory, namesWrite, parseCommand, programName, resolvePayload, scopedTracker, searchedFolders, type ShellEvidence } from "../shell/shell-analysis.ts";
-import { pathArgument, resolveForContainment, toAbsolute, toAbsoluteBash, UNWALKED_DIRECTORIES, walkTree } from "../shell/paths.ts";
+import { pathArgument, resolveForContainment, toAbsolute, toAbsoluteBash, staysOutOf, RULE_WALK_BUDGET, walkTree } from "../shell/paths.ts";
 import { isSensitivePath } from "../shell/sensitive.ts";
 import { isPreapprovedUrl } from "./preapproved-hosts.ts";
 import { isProtectedPath, isWritingTool } from "./protected-paths.ts";
@@ -726,23 +726,47 @@ export function findBashAllowRule(
  * one exact reading, so it never widens.
  */
 export function matchesPathPattern(pattern: string, subject: string, cwd: string, restricts = false): boolean {
-	const { globs, anyDepth, absolute } = pathPatternReading(pattern, subject, cwd, restricts);
-	const candidates = pathCandidates(absolute, cwd);
-	// Case-insensitive where the filesystem is (darwin, win32): `Read(~/Notes/**)`
-	// covers `~/notes/a.md`, the same file there — the rule every other
-	// containment check in this file compares by (comparablePath).
-	return [...globs, ...anyDepth].some((glob) => {
-		const regex = globToRegex(glob, true, foldsCase());
-		for (const candidate of candidates) {
-			if (regex.test(candidate)) return true;
-		}
-		return false;
-	});
+	const candidates = [...pathCandidates(absoluteSubject(subject, cwd), cwd)];
+	return pathPatternRegexes(pattern, cwd, restricts).some((regex) => candidates.some((candidate) => regex.test(candidate)));
 }
 
 /**
- * A path pattern as {@link matchesPathPattern} reads it, and the subject made
- * absolute. A pattern has one reading, except that a deny or ask rule
+ * Case-insensitive where the filesystem is (darwin, win32): `Read(~/Notes/**)`
+ * covers `~/notes/a.md`, the same file there, the rule every other
+ * containment check in this file compares by (comparablePath).
+ */
+function pathPatternRegexes(pattern: string, cwd: string, restricts: boolean): RegExp[] {
+	const { globs, anyDepth } = pathPatternReading(pattern, cwd, restricts);
+	return [...globs, ...anyDepth].map((glob) => globToRegex(glob, true, foldsCase()));
+}
+
+function absoluteSubject(subject: string, cwd: string): string {
+	const expanded = expandTilde(subject, homedir());
+	return isAbsolute(expanded) ? resolve(expanded) : resolve(cwd, expanded);
+}
+
+/**
+ * Which of `patterns` (of deny or ask rules) names a file under `folder`, by
+ * its path there: as spelled, or where the folder really is (a link to
+ * `secrets` holds what `Read(secrets/**)` names). For many files: the
+ * patterns are compiled once.
+ */
+export function patternsNamingUnder(patterns: readonly string[], folder: string, cwd: string): (relative: string) => string[] {
+	const spelled = { folder: absoluteSubject(folder, cwd), cwd };
+	const real = resolveForContainment(spelled.folder);
+	const linked = real === undefined || real === comparablePath(spelled.folder) ? [] : [{ folder: real, cwd: resolveForContainment(cwd) ?? cwd }];
+	const readings = [spelled, ...linked].map((at) => ({
+		...at,
+		compiled: patterns.map((pattern) => pathPatternRegexes(pattern, at.cwd, true)),
+	}));
+	return (path) => {
+		const tests = readings.map((at) => ({ compiled: at.compiled, candidates: [...pathCandidates(join(at.folder, path), at.cwd)] }));
+		return patterns.filter((_, index) => tests.some(({ compiled, candidates }) => compiled[index].some((regex) => candidates.some((candidate) => regex.test(candidate)))));
+	};
+}
+
+/**
+ * A path pattern as {@link matchesPathPattern} reads it. A pattern has one reading, except that a deny or ask rule
  * (`restricts`) written with a single leading `/` has two: the absolute path
  * this matcher has always read it as, and the path under the working
  * directory, which is how Claude Code reads it (`//path` is its absolute
@@ -754,7 +778,7 @@ export function matchesPathPattern(pattern: string, subject: string, cwd: string
  * `Read(*.pem)`) covers it at any depth under the working directory, as in
  * gitignore: that reading is `anyDepth`.
  */
-function pathPatternReading(pattern: string, subject: string, cwd: string, restricts = false): { globs: string[]; anyDepth: string[]; absolute: string } {
+function pathPatternReading(pattern: string, cwd: string, restricts: boolean): { globs: string[]; anyDepth: string[] } {
 	const home = homedir();
 	// Claude Code's rule syntax: `//path` is an absolute filesystem path (the
 	// doubled slash distinguishes it from `/path`, which CC reads relative to
@@ -775,12 +799,11 @@ function pathPatternReading(pattern: string, subject: string, cwd: string, restr
 	const root = escapeLiteral(forwardSlashes(cwd)).replace(/\/+$/, "");
 	const underCwd = restricts && /^\/[^/]/.test(plain) ? [`${root}${plain}`] : [];
 	const name = restricts ? anyDepthName(plain) : undefined;
-	const expandedSubject = expandTilde(subject, home);
 	const andBeneath = (path: string) => {
 		const named = path.replace(/\/+$/, "");
 		return !restricts || named === "" || named.endsWith("/**") ? [path] : [named, `${named}/**`];
 	};
-	return { globs: [glob, ...underCwd].flatMap(andBeneath), anyDepth: name ? andBeneath(`${root}/**/${name}`) : [], absolute: isAbsolute(expandedSubject) ? resolve(expandedSubject) : resolve(cwd, expandedSubject) };
+	return { globs: [glob, ...underCwd].flatMap(andBeneath), anyDepth: name ? andBeneath(`${root}/**/${name}`) : [] };
 }
 
 /**
@@ -840,7 +863,8 @@ function isAtOrInside(path: string, dir: string): boolean {
  */
 export function writeTargetMeetsPathPattern(pattern: string, target: string, cwd: string): boolean {
 	if (matchesPathPattern(pattern, target, cwd, true)) return true;
-	const { globs, anyDepth, absolute } = pathPatternReading(pattern, target, cwd, true);
+	const { globs, anyDepth } = pathPatternReading(pattern, cwd, true);
+	const absolute = absoluteSubject(target, cwd);
 	if (!mayBeDirectory(absolute)) return false;
 	const fold = (p: string) => (foldsCase() ? p.toLowerCase() : p);
 	const prefixes = [...pathCandidates(absolute, cwd, true)].map(fold);
@@ -863,9 +887,6 @@ export function writeTargetMeetsPathPattern(pattern: string, target: string, cwd
 function readRuleNames(pattern: string, path: string, cwd: string): boolean {
 	return matchesPathPattern(pattern, path, cwd, true) || (pattern.endsWith("/**") && matchesPathPattern(pattern.slice(0, -3), path, cwd, true));
 }
-
-/** The most entries one search's folder is walked for a file a `Read` rule names. */
-const SEARCH_WALK_BUDGET = 20_000;
 
 /** A directory, or a path nothing exists at yet. */
 function mayBeDirectory(path: string): boolean {
@@ -1702,77 +1723,83 @@ export function decide(params: DecideInput): Decision {
 		lineEvidence ??= shellEvidence(subject);
 		return lineEvidence.globWrites.some((glob) => glob.matches === undefined);
 	};
+	/** The bash line's commands, each with the folder it runs in as far as the line's `cd`s say. */
+	const placedSegments = () => {
+		const folders = scopedTracker(cwd);
+		return parseCommand(subject).segments.map((segment) => {
+			const { command, args } = resolvePayload(leadTokens(segment));
+			const folder = folders.get(segment);
+			const target = movesDirectory(segment) ? args.findLast((arg) => !arg.value.startsWith("-")) : undefined;
+			if (target) folders.set(segment, toAbsoluteBash(folder, target.value, homedir()));
+			return { segment, command, args, folder };
+		});
+	};
 	/**
 	 * The paths a bash line's words may name to read: each input redirect and
 	 * operand, from the working directory and from the folder the line has moved
 	 * to by then. An operand may be no path at all: a bare one counts only for a
 	 * command known to take files (`cat build`, not `npm run build`).
 	 */
-	const lineReads = (): { absolute: string; resolved?: string }[] => {
-		const home = homedir();
-		const folders = scopedTracker(cwd);
-		const reads: { absolute: string; resolved?: string }[] = [];
-		for (const segment of parseCommand(subject).segments) {
-			const { command, args } = resolvePayload(leadTokens(segment));
-			const folder = folders.get(segment);
+	const lineReads = (): { absolute: string; resolved?: string }[] =>
+		placedSegments().flatMap(({ segment, command, args, folder }) => {
 			const takesFiles = gateKnowsCommand(command);
 			// An input redirect is always a file, whatever the command.
 			const words = [
 				...segment.inputs.map(({ value }) => value),
-				...fileArguments(command, args).filter(({ value }) => !value.startsWith("--exclude")).map(({ value }) => value.replace(/^-[^=]*=/, "")).filter((word) => takesFiles || /[/\\.]/.test(word)),
+				...fileArguments(command, args).map(({ value }) => value.replace(/^-[^=]*=/, "")).filter((word) => takesFiles || /[/\\.]/.test(word)),
 			];
-			for (const word of words) {
-				for (const from of new Set([cwd, folder])) {
-					const absolute = bashOperandPath(from, word, home);
-					reads.push({ absolute, resolved: resolveForContainment(absolute) });
-				}
-			}
-			const target = movesDirectory(segment) ? args.findLast((arg) => !arg.value.startsWith("-")) : undefined;
-			if (target) folders.set(segment, toAbsoluteBash(folder, target.value, home));
-		}
-		return reads;
-	};
+			return words.flatMap((word) =>
+				[...new Set([cwd, folder])].map((from) => {
+					const absolute = bashOperandPath(from, word, homedir());
+					return { absolute, resolved: resolveForContainment(absolute) };
+				}),
+			);
+		});
 	/**
-	 * The first of `rules` that names a file a recursive search on the line
-	 * would read (`grep -r key .` with `Read(.env)` and a `.env` there). Only a
-	 * file that exists counts, so a search of folders without one is untouched.
-	 * A folder too large to walk counts as holding one.
+	 * The patterns of `Read` rules that name a file a recursive search on the
+	 * line would read (`grep -r key .` with `Read(.env)` and a `.env` there).
+	 * Only a file that exists counts, so a search of folders without one is
+	 * untouched. A folder too large to walk counts as holding every one. Each
+	 * folder is walked once, for the deny and ask rules together, and no
+	 * further than a file an ask rule names, since asking wins.
 	 */
-	const searchedPathRule = (rules: readonly PermissionRule[]): PermissionRule | undefined => {
-		const { segments, pipelines } = parseCommand(subject);
-		const fed = new Set(pipelines.flatMap((members) => members.slice(1)));
-		const folders = scopedTracker(cwd);
-		const named = [...new Set(rules.map((rule) => rule.pattern as string))];
-		for (const segment of segments) {
-			const { command, args } = resolvePayload(leadTokens(segment));
-			const from = folders.get(segment);
+	const searchedPatterns = (): ReadonlySet<string> => {
+		const patternsOf = (rules: readonly PermissionRule[]) => rules.flatMap((rule) => (rule.tool === "read" && rule.pattern ? [rule.pattern] : []));
+		const asked = new Set(patternsOf(ask));
+		const patterns = [...new Set([...asked, ...patternsOf(deny)])];
+		const fed = new Set(parseCommand(subject).pipelines.flatMap((members) => members.slice(1)));
+		const searches = new Map<string, ((relative: string) => boolean)[]>();
+		for (const { segment, command, args, folder } of placedSegments()) {
 			const search = searchedFolders(command, args, segment.inputs.length > 0 || segment.scopes.some((scope) => fed.has(scope)));
-			for (const word of search?.folders ?? []) {
-				const folder = bashOperandPath(from, word, homedir());
-				if (!search || !isDirectory(folder)) continue;
-				let met: string | undefined;
-				const outcome = walkTree(
-					folder,
-					(relative, entry) => {
-						if (entry.isDirectory()) return UNWALKED_DIRECTORIES.has(entry.name) && !named.some((pattern) => pattern.includes(entry.name)) ? "skip" : undefined;
-						if (!search.reads(relative)) return undefined;
-						met = named.find((pattern) => matchesPathPattern(pattern, join(folder, relative), cwd, true));
-						return met === undefined ? undefined : "stop";
-					},
-					SEARCH_WALK_BUDGET,
-				);
-				if (outcome !== "done") return rules.find((rule) => met === undefined || rule.pattern === met);
-			}
-			const target = movesDirectory(segment) ? args.findLast((arg) => !arg.value.startsWith("-")) : undefined;
-			if (target) folders.set(segment, toAbsoluteBash(from, target.value, homedir()));
+			if (!search) continue;
+			for (const path of new Set(search.folders.map((word) => bashOperandPath(folder, word, homedir())))) searches.set(path, [...(searches.get(path) ?? []), search.reads]);
 		}
-		return undefined;
+		const met = new Set<string>();
+		const decided = () => (asked.size === 0 ? met.size > 0 : [...met].some((pattern) => asked.has(pattern)));
+		for (const [folder, readers] of searches) {
+			if (!isDirectory(folder)) continue;
+			const naming = patternsNamingUnder(patterns, folder, cwd);
+			const outcome = walkTree(
+				folder,
+				(path, entry) => {
+					if (entry.isDirectory()) return staysOutOf(entry.name, patterns) ? "skip" : undefined;
+					if (!readers.some((reads) => reads(path))) return undefined;
+					for (const pattern of naming(path)) met.add(pattern);
+					return decided() ? "stop" : undefined;
+				},
+				RULE_WALK_BUDGET,
+			);
+			if (outcome === "over budget") return new Set(patterns);
+			if (decided()) break;
+		}
+		return met;
 	};
+	let searched: ReturnType<typeof searchedPatterns> | undefined;
 	let namedReads: ReturnType<typeof lineReads> | undefined;
 	/**
 	 * The first of the `Read` rules with a path that a bash line names
 	 * ({@link lineReads}) or reads in a folder it searches
-	 * ({@link searchedPathRule}). A match refuses nothing by itself: it keeps the line
+	 * ({@link searchedPatterns}). A match refuses nothing by itself: it keeps the line
 	 * from the allow rules, the read-only fast path and the sandbox auto-allow,
 	 * and the classifier or a prompt reads it.
 	 */
@@ -1780,7 +1807,10 @@ export function decide(params: DecideInput): Decision {
 		const named = rules.filter((r) => !!r.pattern && r.tool === "read");
 		if (!runsBashLine || named.length === 0) return undefined;
 		namedReads ??= lineReads();
-		return pathRuleMet(named, namedReads, readRuleNames) ?? searchedPathRule(named);
+		const byName = pathRuleMet(named, namedReads, readRuleNames);
+		if (byName) return byName;
+		const found = (searched ??= searchedPatterns());
+		return named.find((rule) => found.has(rule.pattern as string));
 	};
 	/**
 	 * Whether a line's write targets meet an edit-family deny or ask rule: a

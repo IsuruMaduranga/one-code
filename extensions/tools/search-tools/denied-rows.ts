@@ -6,10 +6,20 @@
  * user is asked when the file itself is read or searched.
  */
 
+import { parseRules, patternsNamingUnder } from "../../lib/rules/matcher.ts";
+
+/** Whether one of the `deny` rules refuses reading a file, by its path under the searched `folder`; undefined when none names a path. */
+export function deniedRead(deny: string[], folder: string, cwd: string): ((path: string) => boolean) | undefined {
+	const patterns = parseRules(deny).flatMap((rule) => (rule.tool === "read" && rule.pattern ? [rule.pattern] : []));
+	if (patterns.length === 0) return undefined;
+	const naming = patternsNamingUnder(patterns, folder, cwd);
+	return (path) => naming(path).length > 0;
+}
+
 /** grep's `path:N: text` and `path-N- text`: every place the path may end, since a path or a text may hold the separator too. */
 const SEPARATOR = /:\d+: |-\d+- /g;
 
-export function withoutDeniedRows(tool: "grep" | "find", text: string, denied: (path: string) => boolean): { text: string; hidden: number } {
+export function withoutDeniedRows(tool: "grep" | "find", text: string, denied: (path: string) => boolean): string {
 	const verdicts = new Map<string, boolean>();
 	const isDenied = (path: string) => {
 		let verdict = verdicts.get(path);
@@ -19,5 +29,5 @@ export function withoutDeniedRows(tool: "grep" | "find", text: string, denied: (
 	const rows = text.split("\n");
 	const kept = rows.filter((row) => !(tool === "find" ? isDenied(row) : [...row.matchAll(SEPARATOR)].some((match) => isDenied(row.slice(0, match.index)))));
 	const hidden = rows.length - kept.length;
-	return hidden === 0 ? { text, hidden } : { text: `${kept.join("\n").trim()}\n\n[${hidden} ${hidden === 1 ? "line" : "lines"} left out: a permission rule denies reading the file.]`.trim(), hidden };
+	return hidden === 0 ? text : `${kept.join("\n").trim()}\n\n[${hidden} ${hidden === 1 ? "line" : "lines"} left out: a permission rule denies reading the file.]`.trim();
 }

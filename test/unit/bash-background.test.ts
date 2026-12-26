@@ -5,11 +5,11 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
 	type BashFinishSummary,
-	OUTPUT_LIMIT_BYTES,
 	runBackgroundBashBlocking,
 	startBackgroundBash,
 	tailCap,
 } from "../../extensions/lib/shell-run/bash-background.ts";
+import { OUTPUT_LIMIT_BYTES } from "../../extensions/lib/shell-run/shell-text.ts";
 import type { BackgroundTask } from "../../extensions/lib/agents/task-registry.ts";
 import { localPwsh } from "./helpers/local-pwsh.ts";
 import { shellFinish } from "../../extensions/lib/shell-run/shell-tool.ts";

@@ -36,6 +36,7 @@ import backgroundExtension from "../../extensions/tools/background/index.ts";
 import { backgroundWords } from "../../extensions/tools/background/text.ts";
 import { requireText } from "../../extensions/lib/profile/profile.ts";
 import { escapeTaskText } from "../../extensions/lib/notify/notifications.ts";
+import { writeUnder } from "./helpers/memory-entries.ts";
 
 const ON: SandboxSettings = { ...SANDBOX_OFF, enabled: true };
 /** The user also turned auto-allow on. */
@@ -212,10 +213,7 @@ describe.skipIf(process.platform === "win32")("the permission deny rules in the 
 	it("never closes the project for a single name when it is too large to walk", () => {
 		const root = mkdtempSync(join(tmpdir(), "sandbox-name-"));
 		try {
-			for (const file of [".env", "a/.env", "a/b.txt", "a/c.txt"]) {
-				mkdirSync(dirname(join(root, file)), { recursive: true });
-				writeFileSync(join(root, file), "x");
-			}
+			for (const file of [".env", "a/.env", "a/b.txt", "a/c.txt"]) writeUnder(root, file);
 			const settings: SandboxSettings = { ...ON, denyRulePaths: { write: [".env"], read: [] } };
 			const scope = { cwd: root, writableDirs: [], protectedFiles: [] };
 			const deny = (walkBudget?: number) => sandboxCommandFilesystem(settings, scope, { home, platform: "linux", walkBudget }).denyWrite;

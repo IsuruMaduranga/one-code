@@ -23,7 +23,7 @@ import { isPlainObject } from "../core/plain-object.ts";
 import { isRepoFile, readSettingsFile, settingsSources } from "../profile/settings-files.ts";
 import { anyDepthName, EDIT_TOOLS, escapeLiteral, hasUnescapedWildcard, type PermissionRule, parseRules, pathGlobRegex, unescapeLiteral } from "../rules/matcher.ts";
 import { loadPermissionSettings } from "../rules/settings.ts";
-import { walkTree, UNWALKED_DIRECTORIES } from "../shell/paths.ts";
+import { walkTree, RULE_WALK_BUDGET, staysOutOf } from "../shell/paths.ts";
 import { tildify } from "../profile/paths.ts";
 import { activeProfile } from "../profile/profile.ts";
 import type { ProductSandbox } from "../profile/product-sandbox.ts";
@@ -252,17 +252,7 @@ export function ruleDenyPaths(pattern: string, kind: "write" | "read", cwd: stri
 			: pattern.startsWith("/")
 				? [resolve(pattern), resolve(cwd, `.${pattern}`)]
 				: [resolve(cwd, pattern)];
-	const name = anyDepthName(pattern);
-	const deep = name ? `${escapeLiteral(cwd).replace(/\/+$/, "")}/**/${name}` : undefined;
-	const anyDepth: RuleDenyPath[] = !deep
-		? []
-		: platform === "linux"
-			? [{ kind: "expand", glob: deep, anyDepth: true }]
-			: // A gate literal the runtime reads as glob syntax cannot be spelled in a deeper glob; the root reading still names it.
-				/[?[\]\\]/.test(deep)
-				? []
-				: [deep, `${deep}/**`].map((path) => ({ kind: "path", path }));
-	return [...paths.map((path): RuleDenyPath => {
+	const named = paths.map((path): RuleDenyPath => {
 		if (!hasUnescapedWildcard(path)) {
 			const exact = unescapeLiteral(path);
 			return RUNTIME_GLOB.test(exact) ? { kind: "literal", path: exact } : { kind: "path", path: exact };
@@ -271,11 +261,20 @@ export function ruleDenyPaths(pattern: string, kind: "write" | "read", cwd: stri
 		// The runtime ends a `/**` itself (the directory and all beneath it), which bubblewrap can bind.
 		if (platform === "linux" && (gateLiterals || (kind === "write" && RUNTIME_GLOB.test(path.replace(/\/\*\*$/, ""))))) return { kind: "expand", glob: path };
 		return { kind: "path", path: gateLiterals ? literalDirectory(path) : path };
-	}), ...anyDepth];
+	});
+	return [...named, ...anyDepthDenyPaths(pattern, cwd, platform)];
 }
 
-/** The most directory entries one walk of {@link expandDenyGlobs} visits (about 60 ms on a laptop's warm disk). */
-export const DENY_GLOB_WALK_BUDGET = 20_000;
+/** {@link ruleDenyPaths} for the any-depth reading of a single name. */
+function anyDepthDenyPaths(pattern: string, cwd: string, platform: NodeJS.Platform): RuleDenyPath[] {
+	const name = anyDepthName(pattern);
+	if (!name) return [];
+	const deep = `${escapeLiteral(cwd).replace(/\/+$/, "")}/**/${name}`;
+	if (platform === "linux") return [{ kind: "expand", glob: deep, anyDepth: true }];
+	// A gate literal the runtime reads as glob syntax cannot be spelled in a deeper glob; the root reading still names it.
+	if (/[?[\]\\]/.test(deep)) return [];
+	return [deep, `${deep}/**`].map((path) => ({ kind: "path", path }));
+}
 
 /**
  * The files each glob matches now, as literal entries for the runtime: what
@@ -297,7 +296,7 @@ export const DENY_GLOB_WALK_BUDGET = 20_000;
  * the budget). A file created after the rules are built is not covered; the
  * expansion runs again for the next command.
  */
-export function expandDenyGlobs(globs: readonly string[], budget = DENY_GLOB_WALK_BUDGET): Map<string, SandboxPathEntry[]> {
+export function expandDenyGlobs(globs: readonly string[], budget = RULE_WALK_BUDGET): Map<string, SandboxPathEntry[]> {
 	const byBase = new Map<string, string[]>();
 	for (const glob of new Set(globs)) {
 		const base = literalDirectory(glob);
@@ -324,7 +323,7 @@ export function expandDenyGlobs(globs: readonly string[], budget = DENY_GLOB_WAL
 					whole ||= entry.isDirectory();
 				}
 				if (whole || relative.split(sep).length >= depth) return "skip";
-				return entry.isDirectory() && UNWALKED_DIRECTORIES.has(entry.name) && !group.some((glob) => glob.includes(entry.name)) ? "skip" : undefined;
+				return entry.isDirectory() && staysOutOf(entry.name, group) ? "skip" : undefined;
 			},
 			budget,
 			(relative) => {
@@ -651,7 +650,7 @@ export interface SandboxHost {
 	platform?: NodeJS.Platform;
 	/** Whether something is at a path, asked as a command's rules are built (default {@link pathExists}). */
 	exists?: (path: string) => boolean;
-	/** The most entries a walk for the files a rule names visits (default {@link DENY_GLOB_WALK_BUDGET}). */
+	/** The most entries a walk for the files a rule names visits (default {@link RULE_WALK_BUDGET}). */
 	walkBudget?: number;
 }
 

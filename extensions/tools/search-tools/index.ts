@@ -18,17 +18,15 @@
  */
 
 import { homedir } from "node:os";
-import { join } from "node:path";
 
 import { feature } from "../../lib/profile/feature.ts";
 import { sessionView } from "../../lib/agents/child-extensions.ts";
 import { searchToolsEnabled } from "../../lib/models/model-tier.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { sessionModelTier } from "../../lib/models/session-model-tier.ts";
-import { matchesPathPattern, parseRules } from "../../lib/rules/matcher.ts";
 import { loadPermissionSettings } from "../../lib/rules/settings.ts";
 import { openedToolPath } from "../../lib/rules/tool-path.ts";
-import { withoutDeniedRows } from "./denied-rows.ts";
+import { deniedRead, withoutDeniedRows } from "./denied-rows.ts";
 import { mergeGrepWindows } from "./grep-merge.ts";
 import { withSearchTools } from "./tools.ts";
 
@@ -57,12 +55,9 @@ function searchToolsExtension(pi: ExtensionAPI) {
 		const first = event.content?.[0];
 		if (first?.type !== "text" || typeof first.text !== "string") return undefined;
 		const input = event.input as { context?: unknown; path?: unknown } | undefined;
-		const patterns = parseRules(loadPermissionSettings(ctx.cwd, homedir()).deny).flatMap((rule) => (rule.tool === "read" && rule.pattern ? [rule.pattern] : []));
 		const folder = typeof input?.path === "string" && input.path ? openedToolPath(input.path, ctx.cwd, { tool: event.toolName }) : ctx.cwd;
-		const allowed =
-			patterns.length === 0
-				? first.text
-				: withoutDeniedRows(event.toolName, first.text, (path) => patterns.some((pattern) => matchesPathPattern(pattern, join(folder, path), ctx.cwd, true))).text;
+		const denied = deniedRead(loadPermissionSettings(ctx.cwd, homedir()).deny, folder, ctx.cwd);
+		const allowed = denied ? withoutDeniedRows(event.toolName, first.text, denied) : first.text;
 		const text = event.toolName === "grep" && Number(input?.context) > 0 ? mergeGrepWindows(allowed) : allowed;
 		return text === first.text ? undefined : { content: [{ ...first, text }, ...event.content.slice(1)] };
 	});

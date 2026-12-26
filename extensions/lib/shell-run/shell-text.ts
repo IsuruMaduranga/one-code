@@ -35,7 +35,7 @@ export type ShellEnd =
 	| { kind: "stopped" }
 	| { kind: "completed" }
 	| { kind: "timedOut"; seconds?: number }
-	/** Stopped for writing more than the output limit (bash-background.ts `OUTPUT_LIMIT_BYTES`). */
+	/** Stopped for writing more than the output limit ({@link OUTPUT_LIMIT_BYTES}). */
 	| { kind: "overLimit" }
 	| { kind: "signal"; signal?: string }
 	| { kind: "exitCode"; code: number | null };
@@ -189,9 +189,13 @@ function blocked(block: ShellBlock, live: LiveTools): string {
 	}
 }
 
-/** The output limit (bash-background.ts `OUTPUT_LIMIT_BYTES`) as the texts name it. */
-export const OUTPUT_LIMIT_SHOWN = "5 GB";
-const OVER_OUTPUT_LIMIT = `stopped: its output exceeded ${OUTPUT_LIMIT_SHOWN}`;
+/**
+ * The most output a command may write to its file before it is stopped: a
+ * runaway one (`yes`) has no deadline in the background and fills the disk in
+ * seconds.
+ */
+export const OUTPUT_LIMIT_BYTES = 5 * 1024 ** 3;
+const OVER_OUTPUT_LIMIT = `stopped: its output exceeded ${OUTPUT_LIMIT_BYTES / 1024 ** 3} GB`;
 
 function failureDetail(end: ShellEnd): string | undefined {
 	if (end.kind === "timedOut") return `timed out after ${end.seconds}s`;

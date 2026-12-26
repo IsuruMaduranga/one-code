@@ -1,22 +1,16 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { decide, matchesPathPattern, type PermissionMode, parseRules, writeTargetMeetsPathPattern } from "../../extensions/lib/rules/matcher.ts";
-import { withoutDeniedRows } from "../../extensions/tools/search-tools/denied-rows.ts";
+import { deniedRead, withoutDeniedRows } from "../../extensions/tools/search-tools/denied-rows.ts";
+import { writeUnder } from "./helpers/memory-entries.ts";
 
 let cwd: string;
-const put = (...parts: string[]) => {
-	mkdirSync(dirname(join(cwd, ...parts)), { recursive: true });
-	writeFileSync(join(cwd, ...parts), "x");
-};
 beforeAll(() => {
 	cwd = realpathSync(mkdtempSync(join(tmpdir(), "read-rules-")));
-	put(".env");
-	put("packages", "api", ".env");
-	put("secrets", "key.txt");
-	put("src", "main.ts");
-	put("node_modules", "pkg", ".env");
+	for (const file of [".env", "packages/api/.env", "secrets/key.txt", "src/main.ts", "node_modules/pkg/.env"]) writeUnder(cwd, file);
+	symlinkSync(join(cwd, "secrets"), join(cwd, "link"), "junction");
 });
 afterAll(() => rmSync(cwd, { recursive: true, force: true }));
 
@@ -65,7 +59,7 @@ describe("a shell search of a folder that holds a file a Read rule names", () =>
 		expect(verdict(command, "Read(.env)", "dontAsk")).toBe("deny");
 	});
 
-	it.each(["grep -r KEY src", "grep KEY src/main.ts", "rg KEY", "rg KEY .", "grep -r --include='*.ts' KEY .", "grep -r --exclude=.env KEY .", "rg --hidden -g '!.env' KEY", "rg --hidden -g '*.{ts,js}' KEY", "cat src/main.ts | rg --hidden KEY"])(
+	it.each(["grep -r KEY src", "grep KEY src/main.ts", "rg KEY", "rg KEY .", "grep -r --include='*.ts' KEY .", "grep -r --exclude=.env KEY .", "grep -r --exclude .env KEY .", "rg --hidden -g '!.env' KEY", "rg --hidden -g '*.{ts,js}' KEY", "cat src/main.ts | rg --hidden KEY"])(
 		"runs when it cannot read one: %s",
 		(command) => {
 			expect(verdict(command)).toBe("allow");
@@ -77,6 +71,26 @@ describe("a shell search of a folder that holds a file a Read rule names", () =>
 		expect(verdict("rg KEY src", "Read(secrets/**)")).toBe("allow");
 		expect(verdict("rg KEY", "Read(secrets)", "auto", "ask")).toBe("ask");
 	});
+
+	it("reads a linked folder as the folder it leads to", () => {
+		for (const rule of ["Read(secrets/**)", "Read(secrets/key.txt)", "Read(key.txt)"]) expect(verdict("grep -r KEY link/", rule), rule).toBe("classify");
+		expect(verdict("grep -r KEY link/", "Read(src/**)")).toBe("allow");
+	});
+
+	it("asks when both lists name a file the line searches, whichever folder comes first", () => {
+		const both = { mode: "auto", toolName: "bash", cwd, allow: parseRules(["Bash(grep:*)"]), deny: parseRules(["Read(.env)"]), ask: parseRules(["Read(secrets/**)"]) } as unknown as Parameters<typeof decide>[0];
+		expect(decide({ ...both, subject: "grep -r KEY packages; grep -r KEY secrets" }).decision).toBe("ask");
+		expect(decide({ ...both, subject: "grep -r KEY src; grep -r KEY packages" }).decision).toBe("classify");
+	});
+});
+
+describe("deniedRead", () => {
+	it("judges a row by its path under the searched folder, a linked one included", () => {
+		expect(deniedRead(["Edit(.env)", "Read"], cwd, cwd)).toBeUndefined();
+		expect(deniedRead(["Read(.env)"], join(cwd, "packages"), cwd)?.("api/.env")).toBe(true);
+		expect(deniedRead(["Read(secrets/**)"], join(cwd, "link"), cwd)?.("key.txt")).toBe(true);
+		expect(deniedRead(["Read(secrets/**)"], join(cwd, "src"), cwd)?.("main.ts")).toBe(false);
+	});
 });
 
 describe("withoutDeniedRows", () => {
@@ -84,12 +98,12 @@ describe("withoutDeniedRows", () => {
 
 	it("leaves out a denied file's matches and context, and says how many", () => {
 		const text = "src/a.ts:3: KEY\n.env-1- # keys\n.env:2: KEY=1\nsrc/b.ts:1: see .env:2: x";
-		expect(withoutDeniedRows("grep", text, denied)).toEqual({ text: "src/a.ts:3: KEY\nsrc/b.ts:1: see .env:2: x\n\n[2 lines left out: a permission rule denies reading the file.]", hidden: 2 });
-		expect(withoutDeniedRows("grep", "a-1- b/.env:2: KEY", denied).hidden).toBe(1);
-		expect(withoutDeniedRows("find", "src/a.ts\n.env", denied)).toEqual({ text: "src/a.ts\n\n[1 line left out: a permission rule denies reading the file.]", hidden: 1 });
+		expect(withoutDeniedRows("grep", text, denied)).toBe("src/a.ts:3: KEY\nsrc/b.ts:1: see .env:2: x\n\n[2 lines left out: a permission rule denies reading the file.]");
+		expect(withoutDeniedRows("grep", "a-1- b/.env:2: KEY", denied)).toMatch(/^\[1 line left out/);
+		expect(withoutDeniedRows("find", "src/a.ts\n.env", denied)).toBe("src/a.ts\n\n[1 line left out: a permission rule denies reading the file.]");
 	});
 
 	it("returns a result with none unchanged", () => {
-		expect(withoutDeniedRows("grep", "src/a.ts:3: KEY\n\n[notice]", denied)).toEqual({ text: "src/a.ts:3: KEY\n\n[notice]", hidden: 0 });
+		expect(withoutDeniedRows("grep", "src/a.ts:3: KEY\n\n[notice]", denied)).toBe("src/a.ts:3: KEY\n\n[notice]");
 	});
 });

@@ -116,7 +116,7 @@ import { makeRecord, RECORD } from "../../lib/request/ledger/records.ts";
 import { recordState, stateSinceCompaction } from "../../lib/request/ledger/state.ts";
 import { processState } from "../../lib/profile/process-state.ts";
 import { extensionVersion } from "../../lib/app/package-version.ts";
-import { OUTPUT_LIMIT_BYTES, spawnOwnedShell, STORED_OUTPUT_CAP, tailCap } from "../../lib/shell-run/bash-background.ts";
+import { outputLimiter, spawnOwnedShell, STORED_OUTPUT_CAP, tailCap } from "../../lib/shell-run/bash-background.ts";
 import { REMINDER_CHANNEL, type ReminderPayload } from "../../lib/request/reminders.ts";
 import type { YieldEnd } from "./text.ts";
 import { waitForBackground } from "./yield-wait.ts";
@@ -485,15 +485,13 @@ function backgroundExtension(pi: ExtensionAPI) {
 			let spoolFailed = false;
 			let overflowed = false;
 			// A command that writes more than a background shell may is stopped the same way.
-			let received = 0;
 			let overLimit = false;
+			const within = outputLimiter(() => {
+				overLimit = true;
+				stop();
+			});
 			const record = (chunk: string) => {
-				if (overLimit) return;
-				received += Buffer.byteLength(chunk);
-				if (received > OUTPUT_LIMIT_BYTES) {
-					overLimit = true;
-					stop();
-				}
+				if (!within(Buffer.byteLength(chunk))) return;
 				if (stored.length + chunk.length > STORED_OUTPUT_CAP) overflowed = true;
 				stored = tailCap(`${stored}${chunk}`, STORED_OUTPUT_CAP, text.monitor.earlierTruncated);
 				if (!chunk || spoolFailed) return;

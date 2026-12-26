@@ -18,16 +18,20 @@ import type { BackgroundTask } from "../agents/task-registry.ts";
 import { whenAborted } from "../core/abort.ts";
 import { KILL_GRACE_MS, type OwnedTree, spawnOwnedTree, waitForChildExit } from "./process-tree.ts";
 import { bashSpawnOrThrow, type ShellSpawn, spawnShellCommand } from "./shell-spawn.ts";
-import type { ShellResultText } from "./shell-text.ts";
+import { OUTPUT_LIMIT_BYTES, type ShellResultText } from "./shell-text.ts";
 
 export const STORED_OUTPUT_CAP = 200_000;
 
-/**
- * The most output a command may write to its file before it is stopped: a
- * runaway one (`yes`) has no deadline in the background and fills the disk in
- * seconds. The words that name it are `OUTPUT_LIMIT_SHOWN` (shell-text.ts).
- */
-export const OUTPUT_LIMIT_BYTES = 5 * 1024 ** 3;
+/** Counts a command's output: false for a chunk past the limit, to be dropped. `reached` is called once, when the limit is passed. */
+export function outputLimiter(reached: () => void, bytes = OUTPUT_LIMIT_BYTES): (size: number) => boolean {
+	let received = 0;
+	return (size) => {
+		if (received > bytes) return false;
+		received += size;
+		if (received > bytes) reached();
+		return true;
+	};
+}
 
 /** The last `cap` characters, headed by `marker` when anything was cut. */
 export function tailCap(text: string, cap: number, marker: string): string {
@@ -103,10 +107,9 @@ export interface OutputSpool {
 	close(): Promise<void>;
 }
 
-/** `limit.reached` is called once, when the command has printed more than `limit.bytes`; what it prints after that is dropped. */
+/** `limit` as {@link outputLimiter} takes it. */
 export function createOutputSpool(logPath: string | undefined, text: StartBackgroundBashOptions["text"], limit: { bytes?: number; reached(): void }): OutputSpool {
-	const limitBytes = limit.bytes ?? OUTPUT_LIMIT_BYTES;
-	let received = 0;
+	const within = outputLimiter(limit.reached, limit.bytes);
 	let stored = "";
 	let overflowed = false;
 	let path = logPath;
@@ -127,9 +130,7 @@ export function createOutputSpool(logPath: string | undefined, text: StartBackgr
 			const decoder = new StringDecoder("utf8");
 			decoders.push(decoder);
 			return (chunk) => {
-				if (received > limitBytes) return;
-				received += chunk.length;
-				if (received > limitBytes) limit.reached();
+				if (!within(chunk.length)) return;
 				add(decoder.write(chunk));
 				// The log gets the raw bytes.
 				if (path) log?.write(chunk);
