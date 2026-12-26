@@ -25,7 +25,7 @@
 
 import { lstatSync } from "node:fs";
 import { homedir } from "node:os";
-import { resolve } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compareVersions, TESTED_PI_MIN } from "../app/pi-version.ts";
 import { expandHomeDir } from "../profile/brand.mjs";
@@ -82,6 +82,13 @@ function urlSpellings(href: string): string[] {
 }
 
 /**
+ * pi's `resolvePath`: an absolute path takes nothing from `cwd`. On Windows
+ * that shows: `/etc/hosts` has no drive, and pi reads it on the process's
+ * drive, which can differ from the drive of `cwd`.
+ */
+const place = (path: string, cwd: string): string => (isAbsolute(path) ? resolve(path) : resolve(cwd, path));
+
+/**
  * The spelling of `raw` a tool of pi 1.11 or later opens (its `findFile`):
  * the first one that names an entry, or fails for another reason than
  * absence, else `raw`. A path with one spelling asks the disk nothing.
@@ -89,13 +96,13 @@ function urlSpellings(href: string): string[] {
 function spellingOpened(raw: string, cwd: string, options: ToolPathOptions): string {
 	const places = new Map<string, string>();
 	for (const spelling of raw.startsWith("file://") ? [raw, ...urlSpellings(raw)] : spellingsOf(raw)) {
-		const place = resolve(cwd, normalizeToolPath(spelling, options));
-		if (!places.has(place)) places.set(place, spelling);
+		const at = place(normalizeToolPath(spelling, options), cwd);
+		if (!places.has(at)) places.set(at, spelling);
 	}
 	if (places.size === 1) return raw;
-	for (const [place, spelling] of places) {
+	for (const [at, spelling] of places) {
 		try {
-			lstatSync(place);
+			lstatSync(at);
 			return spelling;
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code !== "ENOENT") return spelling;
@@ -148,5 +155,5 @@ export function openedToolPath(raw: string, cwd: string, options: ToolPathOption
 
 /** The absolute path a pi file tool resolves `raw` to from `cwd`. */
 export function resolveToolPath(raw: string, cwd: string, options: ToolPathOptions = {}): string {
-	return resolve(cwd, openedToolPath(raw, cwd, options));
+	return place(openedToolPath(raw, cwd, options), cwd);
 }
