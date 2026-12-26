@@ -530,8 +530,9 @@ class Walker {
 			let locale = false;
 			for (const child of node.children) {
 				if (child.type === "$") {
-					// `$"…"`: the grammar leaves the `$` outside the string node.
-					locale = true;
+					// `$"…"`: the grammar leaves the `$` outside the string node. Any other `$` is a word.
+					if (this.source[child.endIndex] === '"') locale = true;
+					else this.addWord(segment, child, { value: "$" });
 					continue;
 				}
 				if (!child.isNamed) {
@@ -617,6 +618,10 @@ class Walker {
 			this.statement(node, ctx);
 			return;
 		}
+		// The grammar takes an option that ends in a digit for the descriptor of
+		// the redirect touching it (`--output=f2>/dev/null`); to bash it is a word.
+		const descriptor = node.childForFieldName("descriptor");
+		if (descriptor && !/^(?:[0-9]+|\{[A-Za-z_][A-Za-z0-9_]*\})$/.test(descriptor.text)) this.addWord(segment, descriptor, unquotedWord(descriptor.text));
 		const operator = node.children.find((child) => !child.isNamed)?.type ?? "";
 		const destinations = node.childrenForFieldName("destination");
 		const [target, ...rest] = destinations;
@@ -626,6 +631,9 @@ class Walker {
 		if (!target) return; // `>&-`, `<&-`: close a descriptor.
 		const word = this.word(target, ctx);
 		if (word.dynamic) segment.unknownTarget = true;
+		// bash 3.2, macOS's own, expands the word after `>&` a second time, single
+		// quotes or not: `>&'$(cmd)'` runs cmd, and `>&\"/x` writes `/x`.
+		if (operator === ">&" && /[$`\\'"~*?[]/.test(word.value)) segment.unknownTarget = true;
 		// `>&2`, `<&3`, `>&-`: descriptor duplication, no file involved.
 		const duplication = (operator === ">&" || operator === "<&") && /^[0-9]*-?$/.test(word.value) && word.value !== "";
 		if (duplication) return;
@@ -735,8 +743,9 @@ class Walker {
 	/** Read a word node: its value, and the commands it substitutes. */
 	word(node: SyntaxNode, ctx: Context): Token {
 		// Punctuation the grammar keeps as its own node (a `$` before a closing
-		// quote) is literal text.
-		if (!node.isNamed) return { value: node.text };
+		// quote) is literal text. An empty backtick pair is one too, and runs
+		// nothing: bash replaces it with nothing (`r``m x` runs `rm`).
+		if (!node.isNamed) return { value: node.type === "``" ? "" : node.text };
 		switch (node.type) {
 			case "word":
 				return unquotedWord(node.text);
@@ -752,8 +761,16 @@ class Walker {
 			case "string": {
 				let value = "";
 				let dynamic: Dynamic | undefined;
+				let at = node.startIndex;
 				for (const child of node.children) {
-					if (child.type === '"') continue;
+					// Blank text beside an expansion, or alone in the quotes, has no node of its own.
+					value += this.source.slice(at, child.startIndex);
+					at = child.endIndex;
+					if (child.type === '"') {
+						// The closing quote's node takes the blanks before it.
+						value += child.text.slice(0, -1);
+						continue;
+					}
 					if (child.type === "string_content") {
 						value += doubleQuoted(child.text);
 						continue;

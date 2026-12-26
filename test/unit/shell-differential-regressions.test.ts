@@ -74,3 +74,26 @@ describe("heredocs", () => {
 	});
 });
 
+describe("words the walker lost or misspelled", () => {
+	it("keeps an option that ends in a digit before a redirect", () => {
+		expect(parseCommand("rm -rf2>f x").segments[0].tokens.map((token) => token.value)).toEqual(["rm", "-rf2", "x"]);
+		for (const command of ["git diff --output=f2>/dev/null", "tree -oo2>/dev/null"]) expect(verdict(command), command).toBe("escalate");
+		for (const command of ["ls -1>/dev/null", "ls 2>/dev/null", "ls a.txt 2>&1"]) expect(verdict(command), command).toBe("safe");
+	});
+
+	it("drops an empty backtick pair, as bash does", () => {
+		expect(verdict("cat ..``/x")).toBe("escalate");
+		expect(denied("r``m x")).toBe(true);
+	});
+
+	it("keeps blank text inside double quotes", () => {
+		const words = (command: string) => parseCommand(command).segments[0].tokens.map((token) => token.value);
+		expect(words('echo " " "$x  " "\t$x"')).toEqual(["echo", " ", "$x  ", "\t$x"]);
+	});
+
+	it("treats a >& target bash 3.2 expands again as unknown", () => {
+		for (const command of ["echo x >&'$(rm x)'", 'echo x >&\\"/tmp/x', "echo x >&'~/x'"]) expect(verdict(command), command).toBe("escalate");
+		expect(verdict("echo x >&out.txt")).toBe("safe");
+	});
+});
+
