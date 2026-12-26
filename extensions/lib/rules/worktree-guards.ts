@@ -23,7 +23,7 @@
  *    ref-less `drop` and `branch`) are refused with the tag + apply-by-SHA recipe.
  *
  * Steering, not security: bash (and `monitor`, which runs bash) is inspected
- * here, PowerShell in powershell-guards.ts, and an unparseable command is
+ * here, PowerShell in worktree-powershell-guards.ts, and an unparseable command is
  * refused only when it visibly involves git (fail closed on the invariant,
  * fail open on everything else).
  */

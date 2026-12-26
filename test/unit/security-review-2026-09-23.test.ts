@@ -445,6 +445,19 @@ describe("PR #8 review follow-ups", () => {
 });
 
 describe("PR #8 review: a checkout's git config can make a git read run a program", () => {
+	it("reads lines, headers and values the way git does", () => {
+		for (const text of [
+			"[core]\n\tfoo = a \\\n[user]\n\tfsmonitor = ./x\n",
+			"[core]\n\tfoo = a \\\n[user]\n\t# y \\\n\tfsmonitor = ./x\n",
+			"[user][core] fsmonitor = ./x\n",
+			"[core]\n\tfsmonitor = ./x #\u2028y\n",
+			"[core]\n\tfsmonitor = ./x #\ry\n",
+		])
+			expect(configRunsProgram(text).program, JSON.stringify(text)).toBe("core.fsmonitor");
+		for (const value of ["hooks # x", 'ho"ok"s', '"hooks" ; x']) expect(configRunsProgram(`[core]\n\thooksPath = ${value}\n`).hooksPaths, value).toEqual(["hooks"]);
+		expect(configRunsProgram("[core]\n\tfsmonitor = false # off\n").program).toBeUndefined();
+	});
+
 	it("finds the program-valued keys a read runs, and nothing else", () => {
 		for (const [text, key] of [
 			["[core]\n\tfsmonitor = ./hook.sh\n", "core.fsmonitor"],

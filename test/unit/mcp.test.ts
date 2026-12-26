@@ -27,6 +27,13 @@ describe("expandEnv", () => {
 	it("replaces unset variables with an empty string", () => {
 		expect(expandEnv("pre-$MISSING-post", {})).toBe("pre--post");
 	});
+
+	it("uses the default of ${VAR:-default} when the variable is not set, and reports nothing missing", () => {
+		const url = "http://127.0.0.1:${PORT:-27182}/mcp";
+		expect(expandEnv(url, {})).toBe("http://127.0.0.1:27182/mcp");
+		expect(expandEnv(url, { PORT: "80" })).toBe("http://127.0.0.1:80/mcp");
+		expect(parseServer("srv", { url }, "s", {})).toMatchObject({ url: "http://127.0.0.1:27182/mcp", missingEnv: undefined, referencedEnv: ["PORT"] });
+	});
 });
 
 describe("parseServer", () => {
@@ -114,11 +121,27 @@ describe("loadServers", () => {
 			const plugin = join(root, "plugin.mcp.json");
 			writeFileSync(plugin, JSON.stringify({ tools: { command: "tools" } }));
 			const notes: string[] = [];
-			const servers = loadServers(project, home, {}, [plugin], { pluginNames: new Map([[plugin, "kit"]]), onNote: (m) => notes.push(m) });
+			const servers = loadServers(project, home, {}, [plugin], { plugins: new Map([[plugin, { name: "kit", path: root, dataRoot: join(root, "data") }]]), onNote: (m) => notes.push(m) });
 			expect(servers.map((server) => server.name)).toEqual(["plugin:kit:tools"]);
 			expect(notes).toEqual([]);
 			expect(loadServers(project, home, {}, [], { piConfigs: { user: settings, project: settings }, onNote: (m) => notes.push(m) })).toEqual([]);
 			expect(notes).toEqual([]);
+		});
+
+		it("gives a plugin's servers the plugin's own variables, in the config and the environment", () => {
+			const path = join(root, "plugin.mcp.json");
+			writeFileSync(path, JSON.stringify({
+				local: { command: "node", args: ["${CLAUDE_PLUGIN_ROOT}/server.js", "${CLAUDE_PLUGIN_DATA}/cache"], env: { KEY: "$TOKEN" } },
+				remote: { type: "http", url: "https://example.test/${CLAUDE_PLUGIN_ROOT}" },
+			}));
+			const servers = loadServers(project, home, { TOKEN: "t" }, [path], { plugins: new Map([[path, { name: "kit", path: "/plugins/kit", dataRoot: "/data" }]]) });
+			const data = join("/data", "kit");
+			expect(servers).toMatchObject([
+				{ args: ["/plugins/kit/server.js", `${data}/cache`], env: { KEY: "t", CLAUDE_PLUGIN_ROOT: "/plugins/kit", CLAUDE_PLUGIN_DATA: data }, missingEnv: undefined },
+				{ url: "https://example.test//plugins/kit", missingEnv: undefined },
+			]);
+			// Only a plugin's file has them.
+			expect(loadServers(project, home, {}, [path]).find((server) => server.name === "local")?.missingEnv).toEqual(["CLAUDE_PLUGIN_ROOT", "CLAUDE_PLUGIN_DATA", "TOKEN"]);
 		});
 
 		it("reads servers other extensions registered, below every file, with the extension as the source", () => {
@@ -233,6 +256,7 @@ describe("describeContent", () => {
 	it("renders embedded resources and unknown block types", () => {
 		expect(describeContent([{ type: "resource", resource: { text: "body" } }]).text).toBe("body");
 		expect(describeContent([{ type: "resource", resource: { uri: "file://x" } }]).text).toBe(mcpResultText.content.resource("file://x"));
+		expect(describeContent([{ type: "resource_link", uri: "file://linked" }]).text).toBe(mcpResultText.content.resource("file://linked"));
 		expect(describeContent([{ type: "audio" }]).text).toBe(mcpResultText.content.other("audio"));
 	});
 

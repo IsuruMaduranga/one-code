@@ -6,6 +6,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fauxAssistantMessage } from "@earendil-works/pi-ai";
+import { AgentSession } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as defaults from "../../extensions/lib/models/subagent-default.ts";
 import subagentsExtension from "../../extensions/agents/subagents/index.ts";
@@ -16,6 +18,7 @@ import { emptyUsage } from "../../extensions/lib/agents/usage.ts";
 import { createFakeCtx, createFakePi } from "./helpers/fake-pi.ts";
 import { initTestRepo } from "./helpers/git-repo.ts";
 import { stubHome } from "./helpers/home.ts";
+import { scriptModel } from "./helpers/scripted-model.ts";
 
 let agentDir: string;
 beforeEach(() => {
@@ -196,6 +199,53 @@ describe("an isolated resident's exit", () => {
 // reaches the tracker (pi awaits the child's agent_settled handlers first). The
 // kill cut nothing short there, so the turn keeps its own outcome; a stop of
 // every agent then delivers that report instead of dropping it as stopped.
+/**
+ * pi awaits its input hooks and the model's auth before a run counts as
+ * active, and abort() does nothing until it does. Real sessions on a scripted
+ * model, stopped inside that window.
+ */
+// The first child session compiles every extension where the compile cache is cold, which takes seconds on a CI runner.
+describe("a stop while pi prepares the prompt", { timeout: 60_000 }, () => {
+	async function scripted(responses: string[]) {
+		const faux = scriptModel(responses.map((text) => fauxAssistantMessage(text)));
+		const { provider, id } = faux.getModel();
+		return { faux, model: `${provider}/${id}`, runtime: await SubagentRuntime.create(agentDir) };
+	}
+
+	it("sends no request for an idle resident messaged and stopped at once", async () => {
+		const { faux, model, runtime } = await scripted(["First.", "Second."]);
+		const dispose = vi.spyOn(AgentSession.prototype, "dispose");
+		const outcomes: ChildOutcome[] = [];
+		const handle = await runtime.runResident({ name: "worker", cwd: agentDir, model, onProgress: () => {}, onTurnEnd: (outcome: ChildOutcome) => outcomes.push(outcome) } as never);
+		await handle.send("Build it");
+		await vi.waitFor(() => expect(handle.busy()).toBe(false), { timeout: 20_000 });
+		const prompt = vi.spyOn(AgentSession.prototype, "prompt");
+		await handle.send("Now test it");
+		const exit = handle.kill();
+		let promptSettled = false;
+		void (prompt.mock.results[0].value as Promise<void>).finally(() => { promptSettled = true; });
+		await exit;
+		expect(promptSettled).toBe(true);
+		expect(dispose).toHaveBeenCalledOnce();
+		expect(faux.state.callCount).toBe(1);
+		expect(outcomes).toHaveLength(2);
+		expect(outcomes[1]).toMatchObject({ failed: true, aborted: "stopped" });
+	});
+
+	it("sends no request for a blocking run", async () => {
+		const { faux, model, runtime } = await scripted(["Done."]);
+		const prompt = AgentSession.prototype.prompt;
+		vi.spyOn(AgentSession.prototype, "prompt").mockImplementation(function (this: AgentSession, ...args) {
+			const run = prompt.apply(this, args);
+			handle.kill();
+			return run;
+		});
+		const handle = runtime.run({ cwd: agentDir, task: "Build it", model, onProgress: () => {} });
+		await expect(handle.result).resolves.toMatchObject({ failed: true, aborted: "stopped" });
+		expect(faux.state.callCount).toBe(0);
+	});
+});
+
 describe("a kill as the turn ends on its own", () => {
 	type Listener = (event: unknown) => void;
 	function scriptedSession() {
@@ -277,7 +327,7 @@ describe("a kill as the turn ends on its own", () => {
 		settle();
 		await handle.kill();
 		expect(session.prompt).toHaveBeenCalledTimes(2);
-		expect(session.prompt).toHaveBeenNthCalledWith(2, "Second task\n\nOne more detail", { expandPromptTemplates: false });
+		expect(session.prompt).toHaveBeenNthCalledWith(2, "Second task\n\nOne more detail", expect.objectContaining({ expandPromptTemplates: false }));
 		expect(outcomes.map((outcome) => outcome.output)).toEqual(["First finished", "Second finished"]);
 	});
 
@@ -297,7 +347,7 @@ describe("a kill as the turn ends on its own", () => {
 			rejectPrompt(new Error("First prompt failed to start"));
 			await vi.waitFor(() => expect(outcomes).toHaveLength(1));
 			expect(outcomes[0]).toMatchObject({ failed: true, output: expect.stringContaining("First prompt failed to start") });
-			expect(session.prompt).toHaveBeenNthCalledWith(2, "Second task", { expandPromptTemplates: false });
+			expect(session.prompt).toHaveBeenNthCalledWith(2, "Second task", expect.objectContaining({ expandPromptTemplates: false }));
 			run("Second finished", true);
 			settle();
 			expect(outcomes).toHaveLength(2);

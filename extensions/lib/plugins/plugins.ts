@@ -30,14 +30,14 @@
 
 import { brand, brandedId } from "../profile/brand.mjs";
 import { featureEnabled } from "../profile/profile.ts";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import os from "node:os";
-import { basename, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { readJsonFile } from "../core/atomic-write.ts";
 import { isPlainObject } from "../core/plain-object.ts";
 import { readEnabledPlugins } from "../profile/settings-files.ts";
 import { readOverrides } from "./plugin-overrides.ts";
-import { pluginRoot } from "./plugin-root.ts";
+import { pluginRoot, sanitizePathSegment } from "./plugin-root.ts";
 import { isSkillEnabled, readSkillStates, skillOverrideKey } from "./skill-overrides.ts";
 import { openSources } from "../profile/sources.ts";
 
@@ -67,6 +67,42 @@ export interface Plugin {
 	dataRoot: string;
 	/** Raw `enabled` from the installed_plugins.json entry (meaningful only for the product origin). */
 	rawEnabled?: boolean;
+}
+
+/** The part of a plugin its variables come from. */
+export type PluginPaths = Pick<Plugin, "name" | "path" | "dataRoot">;
+
+/** The variables a plugin's commands and server configs reference, also set in the environment of what they start. */
+export interface PluginVariables {
+	CLAUDE_PLUGIN_ROOT: string;
+	CLAUDE_PLUGIN_DATA: string;
+}
+
+export function pluginVariables(plugin: PluginPaths): PluginVariables {
+	return { CLAUDE_PLUGIN_ROOT: plugin.path, CLAUDE_PLUGIN_DATA: join(plugin.dataRoot, sanitizePathSegment(plugin.name)) };
+}
+
+/** A path to write into text that bash may read, where a Windows path's `\` would escape the next letter. */
+export const pathInText = (path: string, platform: NodeJS.Platform = process.platform): string => (platform === "win32" ? path.replaceAll("\\", "/") : path);
+
+/** `${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_PLUGIN_DATA}` in the plugin's own text (a hook command, a command's or skill's body). */
+export function expandPluginVariables(text: string, plugin: PluginPaths, platform: NodeJS.Platform = process.platform): string {
+	return Object.entries(pluginVariables(plugin)).reduce((out, [name, value]) => out.replaceAll(`\${${name}}`, () => pathInText(value, platform)), text);
+}
+
+/**
+ * Create the data folder a plugin's variables name, before anything of the
+ * plugin's uses it. Only under our own plugin root: the folder of a plugin
+ * installed elsewhere belongs to the tool that installed it.
+ */
+export function createPluginDataDir(variables: Partial<PluginVariables> | undefined, agentDir: string): void {
+	const dir = variables?.CLAUDE_PLUGIN_DATA;
+	if (!dir || dirname(dir) !== join(pluginRoot(agentDir), "data")) return;
+	try {
+		mkdirSync(dir, { recursive: true });
+	} catch {
+		// The plugin's own write then fails and names the folder.
+	}
 }
 
 export interface PluginResources {
@@ -315,8 +351,8 @@ export interface DiscoveredPlugins {
 	skills: PluginSkill[];
 	commands: PluginCommand[];
 	mcpConfigs: string[];
-	/** The plugin each `mcpConfigs` path belongs to, so its servers can be namespaced `plugin:<name>:<server>`. */
-	mcpConfigPlugins: Map<string, string>;
+	/** The plugin each `mcpConfigs` path belongs to, so its servers can be named `plugin:<name>:<server>` and read its variables. */
+	mcpConfigPlugins: Map<string, PluginPaths>;
 	/** Per-plugin summary keyed by plugin id, for status output. */
 	byPlugin: Map<string, { agents: boolean; skills: number; commands: number; mcp: boolean; lsp: boolean }>;
 }
@@ -422,7 +458,7 @@ export function discoverPlugins(roots: DiscoverRoots): DiscoveredPlugins {
 			result.commands.push(...commands);
 			if (resources.mcpConfig) {
 				result.mcpConfigs.push(resources.mcpConfig);
-				result.mcpConfigPlugins.set(resources.mcpConfig, plugin.name);
+				result.mcpConfigPlugins.set(resources.mcpConfig, plugin);
 			}
 		} catch (error) {
 			console.error(`${brand.name}: skipping plugin "${plugin.id}" — its resources could not be read: ${(error as Error).message}`);

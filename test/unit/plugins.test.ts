@@ -11,6 +11,7 @@ import {
 	loadInstalledPlugins,
 	pluginResources,
 	splitPluginKey,
+	expandPluginVariables,
 } from "../../extensions/lib/plugins/plugins.ts";
 import { setOverride } from "../../extensions/lib/plugins/plugin-overrides.ts";
 import { setSkillOverride, skillOverrideKey } from "../../extensions/lib/plugins/skill-overrides.ts";
@@ -273,5 +274,12 @@ describe("command template expansion", () => {
 		expect(substituteArguments("run $ARGUMENTS", "x;touch${IFS}p $1", shellQuote)).toBe("run 'x;touch${IFS}p' '$1'");
 		expect(substituteArguments("echo $@", "a $1", shellQuote)).toBe("echo 'a' '$1'");
 		expect(substituteArguments("cost $ARGUMENTS", "cost $1")).toBe("cost cost $1");
+	});
+});
+
+describe("expandPluginVariables", () => {
+	it("writes a Windows folder with forward slashes, which bash keeps", () => {
+		const plugin = { name: "kit", path: "C:\\Users\\me\\kit", dataRoot: join("data") };
+		expect(expandPluginVariables("bash ${CLAUDE_PLUGIN_ROOT}/x.sh", plugin, "win32")).toBe("bash C:/Users/me/kit/x.sh");
 	});
 });

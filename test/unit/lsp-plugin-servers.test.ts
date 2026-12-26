@@ -8,7 +8,6 @@ import { routeForExtension } from "../../extensions/tools/lsp/servers.ts";
 import {
 	collectRawServers,
 	loadPluginRouting,
-	pluginDataDir,
 	pluginLanguageId,
 	readManifestLspServers,
 	type ResolvedPluginServer,
@@ -18,6 +17,7 @@ import {
 	resolveWithinPlugin,
 	substitute,
 } from "../../extensions/tools/lsp/plugin-servers.ts";
+import { pluginVariables } from "../../extensions/lib/plugins/plugins.ts";
 
 vi.mock("node:fs", async (load) => {
 	const fs = await load<typeof import("node:fs")>();
@@ -283,6 +283,6 @@ describe("data dir", () => {
 		expect(sanitizePathSegment("///")).toBe("---");
 		// An all-stripped name must not collapse the data dir onto its parent.
 		expect(sanitizePathSegment("")).toBe("unnamed");
-		expect(pluginDataDir("/root/data", "a/b")).toBe(join("/root/data", "a-b"));
+		expect(pluginVariables({ name: "a/b", path: "/p", dataRoot: "/root/data" }).CLAUDE_PLUGIN_DATA).toBe(join("/root/data", "a-b"));
 	});
 });

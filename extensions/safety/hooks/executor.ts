@@ -89,6 +89,8 @@ export interface HookRunOptions {
 	timeoutSeconds?: number;
 	/** Exposed to the hook as CLAUDE_PROJECT_DIR; defaults to cwd. */
 	projectDir?: string;
+	/** Added to the hook's environment. */
+	env?: Record<string, string>;
 	/**
 	 * Let the process exit without waiting for this hook. Only for fire-and-forget
 	 * dispatches at shutdown; an awaited hook must keep the event loop alive or a
@@ -143,7 +145,7 @@ export function runHookCommand(command: string, stdinJson: string, opts: HookRun
 				// A fire-and-forget hook must outlive a parent that is exiting.
 				...detachedSpawnOptions({ outlivesParent: opts.detached }),
 				stdio: opts.detached ? ["pipe", "ignore", "ignore"] : ["pipe", "pipe", "pipe"],
-				env: { ...process.env, CLAUDE_PROJECT_DIR: opts.projectDir ?? opts.cwd },
+				env: { ...process.env, ...opts.env, CLAUDE_PROJECT_DIR: opts.projectDir ?? opts.cwd },
 			});
 		} catch (error) {
 			resolve({

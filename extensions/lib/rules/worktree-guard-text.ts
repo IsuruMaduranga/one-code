@@ -10,7 +10,7 @@ import type { CheckoutProgram } from "../shell/git-checkout-programs.ts";
 
 /**
  * Why a git command in a worktree-isolated session cannot be shown to target
- * that worktree (guards.ts, powershell-guards.ts). The last four are
+ * that worktree (worktree-guards.ts, worktree-powershell-guards.ts). The last four are
  * PowerShell's.
  */
 export type GitTargetProblem =

@@ -45,8 +45,9 @@ export function readJournal(path: string): JournalEntry[] {
 	return entries;
 }
 
+/** Starts on a new line: after a torn final line the entry would join it, and both would be lost. */
 export function appendJournal(path: string, entry: JournalEntry): void {
-	appendFileSync(path, `${JSON.stringify(entry)}\n`, "utf8");
+	appendFileSync(path, `\n${JSON.stringify(entry)}\n`, "utf8");
 }
 
 /**

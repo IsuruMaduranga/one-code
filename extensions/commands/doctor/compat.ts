@@ -512,7 +512,7 @@ export function collectCompat(input: CompatInput): CompatReport {
 	const configErrors: string[] = [];
 	const configNotes: string[] = [];
 	const servers = loadServers(cwd, home, env, discovered?.mcpConfigs ?? [], {
-		pluginNames: discovered?.mcpConfigPlugins,
+		plugins: discovered?.mcpConfigPlugins,
 		onError: (path, message) => configErrors.push(`${shortenHome(path, home)}: ${message}`),
 		piConfigs: piMcpConfigPaths(agentDir, cwd, input.piConfigDirName),
 		onNote: (message) => configNotes.push(message),

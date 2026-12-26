@@ -64,6 +64,25 @@ describe("powershellStatements", () => {
 });
 
 describe("powershellMatchForms", () => {
+	it("finds the command behind an assignment, an operator, quotes, an escape or a nested shell", () => {
+		for (const command of [
+			"$out = git push origin",
+			"[string]$out = git push origin",
+			"$env:X = & 'git' push origin",
+			"& 'git' push origin",
+			'. "git" push origin',
+			"g`it push origin",
+			"return git push origin",
+			'pwsh -NoProfile -Com "git push origin"',
+			'cmd /c "git push origin"',
+			'iex "git push origin"',
+			"$x = iex 'git push origin'",
+		])
+			expect(powershellMatchForms(command), command).toContain("git push origin");
+		expect(powershellMatchForms("Microsoft.PowerShell.Management\\Remove-Item x")).toContain("Remove-Item x");
+		expect(powershellMatchForms("'git push' | Out-Host")).not.toContain("git push");
+	});
+
 	it("includes the whole line, each statement, and canonical spellings", () => {
 		const forms = powershellMatchForms("ls; rm -r build");
 		expect(forms).toContain("ls; rm -r build");

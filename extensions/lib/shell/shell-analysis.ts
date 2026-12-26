@@ -164,7 +164,7 @@ const READ_ONLY_COMMANDS = new Set(Object.keys(READ_ONLY_SPECS));
  * (`echo a/b`, `which node`) is not a read of that path and is not checked for
  * working-directory containment.
  */
-export const NO_FILE_OPERANDS = new Set([
+const NO_FILE_OPERANDS = new Set([
 	"basename",
 	"date",
 	"dirname",
@@ -188,7 +188,32 @@ export const NO_FILE_OPERANDS = new Set([
  * `ag` and `ack` are not fast-pathed at all: both take a pager program, and ack
  * reads a project `.ackrc` this check never sees.
  */
-export const PATTERN_FIRST_COMMANDS = new Set(["grep", "egrep", "fgrep", "rg"]);
+const PATTERN_FIRST_COMMANDS = new Set(["grep", "egrep", "fgrep", "rg"]);
+
+/**
+ * The words of a command that may name a file: none of `echo`'s, and all but
+ * the pattern of `grep`'s, which is its first operand unless an option gives
+ * it (`-e PAT`, `-f FILE`; `rg --files` takes none). A file attached to its
+ * option (`-fFILE`) is a word of its own here.
+ */
+export function fileArguments(command: string, args: readonly Token[]): readonly { value: string }[] {
+	if (NO_FILE_OPERANDS.has(command)) return [];
+	if (!PATTERN_FIRST_COMMANDS.has(command)) return args;
+	const check = checkOptions(READ_ONLY_SPECS[command], args);
+	// Options the table does not know: nothing says which word is the pattern.
+	if (!check.ok) return args;
+	const { positionals, fileValues, seen } = check.parsed;
+	const given = seen.has("--files") || [...seen].some((option) => PATTERN_OPTIONS.has(option));
+	const operands = new Set<{ value: string }>([...positionals, ...fileValues]);
+	return [
+		...args.filter((arg, at) => {
+			if (operands.has(arg)) return given || arg !== positionals[0];
+			// The word after `-e`, or one attached to it, is a pattern.
+			return !/^(?:-[A-Za-z]*e|--regexp)$/.test(args[at - 1]?.value ?? "") && !/^(?:-e.|--regexp=)/.test(arg.value);
+		}),
+		...fileValues.filter((word) => !(args as readonly { value: string }[]).includes(word)),
+	];
+}
 
 /**
  * Read-only commands that read their stdin when they name no file. With no
@@ -645,8 +670,7 @@ export function resolvePayload(tokens: Token[], reading: "strict" | "wide" = "st
 	for (;;) {
 		// Leading `VAR=value` assignments are not the command.
 		for (; index < tokens.length; index++) {
-			const assigned = /^([A-Za-z_][A-Za-z0-9_]*)=/.exec(tokens[index].value);
-			if (!assigned) break;
+			if (assignedName(tokens[index].value) === undefined) break;
 			// Before the first word the caller judges it; after a wrapper (`env NAME=value cmd`) nothing else does.
 			if (payload.peeled.length > 0 && !isInertAssignment(tokens[index].value)) payload.opaque.push(tokens[index].value);
 		}
@@ -809,6 +833,11 @@ function looksLikePath(value: string): boolean {
 	return value.startsWith("/") || value.includes("/");
 }
 
+/** The variable a `NAME=value`, `NAME+=value` or `NAME[index]=value` word assigns, or undefined for any other word. */
+function assignedName(word: string): string | undefined {
+	return /^([A-Za-z_][A-Za-z0-9_]*)(?:\[[^\]]*\])?\+?=/.exec(word)?.[1];
+}
+
 /** Leading assignments that change nothing a command runs or reads: locale and display only. */
 const INERT_ASSIGNMENTS = /^(LANG|LANGUAGE|LC_[A-Z]+|TZ|NO_COLOR|FORCE_COLOR|CLICOLOR|CLICOLOR_FORCE|TERM|COLUMNS|LINES)$/;
 
@@ -827,6 +856,7 @@ function isInertValue(name: string, value: string): boolean {
 /** Whether a `NAME=value` word sets an inert variable to a value that keeps it inert. */
 function isInertAssignment(word: string): boolean {
 	const eq = word.indexOf("=");
+	// `TZ+=x` and `TZ[0]=x` keep their `+` and index here, so neither is an inert name.
 	const name = word.slice(0, eq);
 	return INERT_ASSIGNMENTS.test(name) && isInertValue(name, word.slice(eq + 1));
 }
@@ -984,7 +1014,7 @@ function expandGlob(cwd: string, pattern: string, home: string): string[] | unde
 	if (isUnknownTilde(dirPart)) return undefined;
 	let entries: string[];
 	try {
-		entries = readdirSync(toAbsoluteBash(cwd, slash >= 0 ? dirPart || "/" : ".", home));
+		entries = readdirSync(bashOperandPath(cwd, slash >= 0 ? dirPart || "/" : ".", home));
 	} catch {
 		return [pattern];
 	}
@@ -1104,6 +1134,20 @@ function gitDirectoryStep(from: string, word: string, home: string): { at: strin
 		land(index === 0 ? (run === "" && word.startsWith("/") ? "/" : run) : run.replace(/^\/+/, ""));
 	});
 	return { at, resolved: resolveForContainment(at) };
+}
+
+/**
+ * The absolute path a program opens for a bash word: `toAbsoluteBash`, except
+ * where a `..` follows a linked directory. The kernel follows the link before
+ * it climbs, so with `link` pointing at `/out/sub`, `cat link/../x` reads
+ * `/out/x`, not `x` beside the link. Not for a `cd` target: bash resolves the
+ * `..` of `cd link/..` by name.
+ */
+export function bashOperandPath(cwd: string, word: string, home: string): string {
+	const byName = toAbsoluteBash(cwd, word, home);
+	if (!/(?:^|\/)\.\.(?:\/|$)/.test(word)) return byName;
+	const { at, resolved } = gitDirectoryStep(cwd, word, home);
+	return resolved === resolveForContainment(byName) ? byName : at;
 }
 
 /** The directory git runs in: `cwd`, then each leading `-C <dir>` in turn, as git applies them ({@link gitDirectoryStep}). */
@@ -1242,10 +1286,9 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 		if (!evidence.notes.includes(note)) evidence.notes.push(note);
 	};
 
-	const trimmed = command.trim();
-	if (!trimmed) return { ...evidence, verdict: "escalate", notes: ["empty command"] };
+	if (!command.trim()) return { ...evidence, verdict: "escalate", notes: ["empty command"] };
 
-	const { segments, parseFailed, unavailable, unknownQuoting, complex } = parseCommand(trimmed);
+	const { segments, parseFailed, unavailable, unknownQuoting, complex } = parseCommand(command);
 	if (parseFailed) {
 		escalate(unavailable ? `could not be parsed: ${unavailable}` : "could not be parsed as bash, so nothing about it is known");
 		return evidence;
@@ -1273,7 +1316,7 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 		evidence.globWrites.push({
 			token,
 			matches: words?.map((word) => {
-				const absolute = toAbsoluteBash(effectiveCwd, word, home);
+				const absolute = bashOperandPath(effectiveCwd, word, home);
 				return { absolute, resolved: resolveForContainment(absolute) };
 			}),
 		});
@@ -1306,7 +1349,7 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 		// it and a rule on a file the pattern would match does not. It still
 		// escalates, as every name with glob characters did before.
 		if (globCharacters) escalate(`writes to ${token}, a quoted file name with glob characters`);
-		const absolute = toAbsoluteBash(effectiveCwd, token, home);
+		const absolute = bashOperandPath(effectiveCwd, token, home);
 		const resolved = resolveForContainment(absolute);
 		const outsideCwd = resolved === undefined || !(isWithin(containmentRoot, resolved) || writableRoots.some((root) => isWithin(root, resolved)));
 		evidence.writes.push({ token, absolute, resolved, outsideCwd });
@@ -1366,7 +1409,7 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 			return;
 		}
 		for (const target of targets) {
-			const absolute = toAbsoluteBash(base, target, home);
+			const absolute = bashOperandPath(base, target, home);
 			if (!looksLikePath(target) && !entryExists(absolute)) continue;
 			const resolved = resolveForContainment(absolute);
 			if (resolved !== undefined && isSensitivePath(resolved) && !isSensitivePath(absolute)) {
@@ -1392,7 +1435,7 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 		// catches one reached through a symlink, leaving the literal name to the
 		// operand scan below, which never sees `inputs` (`cat < .env`).
 		for (const word of segment.inputs) {
-			if (isSensitivePath(word.value) || isSensitivePath(toAbsoluteBash(effectiveCwd, word.value, home))) {
+			if (isSensitivePath(word.value) || isSensitivePath(bashOperandPath(effectiveCwd, word.value, home))) {
 				if (!evidence.sensitivePaths.includes(word.value)) evidence.sensitivePaths.push(word.value);
 				escalate(`reads ${word.value} on stdin, which is a credential or secret path`, { namedRead: true });
 			}
@@ -1422,8 +1465,8 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 		// a bare `PATH=./bin` segment changes which program every later word runs.
 		// Only locale and display variables are inert (SECURITY-REVIEW-2026-09-23 H2).
 		for (const token of segment.tokens) {
-			const assigned = /^([A-Za-z_][A-Za-z0-9_]*)=/.exec(token.value)?.[1];
-			if (!assigned) break;
+			const assigned = assignedName(token.value);
+			if (assigned === undefined) break;
 			if (!isInertAssignment(token.value)) escalate(`sets ${assigned}, which can change what the command runs or reads`);
 		}
 
@@ -1473,7 +1516,7 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 		// `~/.kube/config` through two tokens that each look harmless (N12).
 		for (const { value } of args) {
 			if (!value || value.startsWith("-")) continue;
-			const absolute = toAbsoluteBash(effectiveCwd, value, home);
+			const absolute = bashOperandPath(effectiveCwd, value, home);
 			if (isSensitivePath(value) || isSensitivePath(absolute)) {
 				// The *original* token, never the resolved/expanded form (N18).
 				if (!evidence.sensitivePaths.includes(value)) evidence.sensitivePaths.push(value);
@@ -1550,7 +1593,7 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 		const fileOperands = acceptEditsOperands(name, args);
 		if (isMutation) escalate(`runs ${name}, which modifies the filesystem`, { contained: fileOperands !== undefined });
 		// A source that is a symbolic link, or a directory or glob that may hold one, carries the link to its new place.
-		if (fileOperands !== undefined && (name === "mv" || name === "cp") && fileOperands.slice(0, -1).some((source) => mayCarryLink(toAbsoluteBash(effectiveCwd, source.value, home), source.value))) {
+		if (fileOperands !== undefined && (name === "mv" || name === "cp") && fileOperands.slice(0, -1).some((source) => mayCarryLink(bashOperandPath(effectiveCwd, source.value, home), source.value))) {
 			relocating.add(segment);
 		}
 
@@ -1602,7 +1645,7 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 							escalate(`runs ${name} on the glob ${word.value}, which could name a directory that ${FOLLOWS_DIR_ENTRY_SYMLINKS}`);
 							break;
 						}
-						const resolved = resolveForContainment(toAbsoluteBash(effectiveCwd, word.value, home));
+						const resolved = resolveForContainment(bashOperandPath(effectiveCwd, word.value, home));
 						if (resolved !== undefined && isDirectory(resolved)) {
 							escalate(`runs ${name} on the directory ${word.value}, which ${FOLLOWS_DIR_ENTRY_SYMLINKS}`);
 							break;
@@ -1643,7 +1686,7 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 			// Removing or moving away a working root, a `.git`, or a guarded path,
 			// or a directory holding one, is never contained (`removalLoses`).
 			for (const token of name === "mv" ? reads : name === "rm" || name === "rmdir" ? fileOperands : []) {
-				const absolute = toAbsoluteBash(effectiveCwd, token.value, home);
+				const absolute = bashOperandPath(effectiveCwd, token.value, home);
 				const resolved = resolveForContainment(absolute);
 				if (resolved === undefined) continue;
 				if (removalLoses(absolute, resolved, [containmentRoot, ...writableRoots], effectiveCwd, protectedDirs)) {
@@ -1651,7 +1694,7 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 				}
 			}
 			for (const token of reads) {
-				if (isSensitivePath(toAbsoluteBash(effectiveCwd, token.value, home))) {
+				if (isSensitivePath(bashOperandPath(effectiveCwd, token.value, home))) {
 					if (!evidence.sensitivePaths.includes(token.value)) evidence.sensitivePaths.push(token.value);
 					escalate(`copies or moves ${token.value}, a credential or secret path`);
 				}
@@ -1669,14 +1712,18 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 				// Into an existing directory, each source lands beneath it (`cp
 				// settings.json .claude` writes `.claude/settings.json`), and a
 				// directory source brings its whole tree along.
-				const intoDirectory = destination.value.endsWith("/") || isDirectory(toAbsoluteBash(effectiveCwd, destination.value, home));
+				const intoDirectory = destination.value.endsWith("/") || isDirectory(bashOperandPath(effectiveCwd, destination.value, home));
 				for (const source of reads) {
 					const landing = intoDirectory ? landingBeneath(destination, source) : destination;
 					writeTokens.push(landing);
 					const target = landing.value;
-					const sourceResolved = resolveForContainment(toAbsoluteBash(effectiveCwd, source.value, home));
-					if (sourceResolved !== undefined && touchesGuardedPath(sourceResolved, toAbsoluteBash(effectiveCwd, target, home), guarded)) {
+					const sourceResolved = resolveForContainment(bashOperandPath(effectiveCwd, source.value, home));
+					if (sourceResolved !== undefined && touchesGuardedPath(sourceResolved, bashOperandPath(effectiveCwd, target, home), guarded)) {
 						escalate(`${name === "cp" ? "copies" : "moves"} ${source.value} to ${target}, which puts files on a protected, credential or execution-primitive path`);
+					}
+					// macOS's `cp -r` follows the links inside the directory it copies (`-R` and GNU's `-r` copy the links).
+					if (name === "cp" && process.platform === "darwin" && args.some((token) => /^-[A-Za-z]*r/.test(token.value)) && (expandsAsGlob(source) || (sourceResolved !== undefined && touchesGuardedPath(sourceResolved, sourceResolved, (_path, entry) => entry.isSymbolicLink())))) {
+						escalate(`copies ${source.value} with -r, which reads through the links inside it`);
 					}
 				}
 			}
@@ -1722,7 +1769,7 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 			if (into !== undefined && into.dir === undefined && operands.length > 1) {
 				// `mv --backup=numbered notes.md archive/` writes `archive/notes.md`.
 				const destination = operands[operands.length - 1];
-				if (destination.value.endsWith("/") || isDirectory(toAbsoluteBash(effectiveCwd, destination.value, home))) {
+				if (destination.value.endsWith("/") || isDirectory(bashOperandPath(effectiveCwd, destination.value, home))) {
 					for (const source of operands.slice(0, -1)) writeTokens.push(landingBeneath(destination, source));
 				}
 			}

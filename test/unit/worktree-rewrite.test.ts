@@ -56,6 +56,16 @@ describe("rewriteToolInput", () => {
 		expect(abs.notebook_path).toBe("/tmp/x.ipynb");
 	});
 
+	it("publishes the worktree's copy of a page named by a relative path", () => {
+		const publish: Record<string, unknown> = { action: "publish", file_path: "report.html" };
+		rewriteToolInput("artifact", publish, WT);
+		expect(publish.file_path).toBe(resolve(WT, "report.html"));
+
+		const list: Record<string, unknown> = { action: "list" };
+		rewriteToolInput("artifact", list, WT);
+		expect(list).toEqual({ action: "list" });
+	});
+
 	it("defaults a missing path to the worktree for cwd-scoped tools only", () => {
 		const ls: Record<string, unknown> = {};
 		rewriteToolInput("ls", ls, WT);

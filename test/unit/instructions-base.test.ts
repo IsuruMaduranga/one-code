@@ -54,6 +54,44 @@ describe("the base's instruction files without a provider", () => {
 		expect(openInstructions(home, undefined).paths({ cwd, homeProductDir: state }).map((entry) => entry.path)).toEqual([outer, inner, product]);
 	});
 
+	it("leaves an import of a binary file as text", () => {
+		writeFileSync(join(cwd, "logo.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d]));
+		write(join(cwd, "inside.md"), "INSIDE\n");
+		write(join(cwd, "AGENTS.md"), "The logo is @logo.png.\n@inside.md\n");
+		const { contextFiles } = openInstructions(home, undefined).sections({ cwd, homeProductDir: state, includeExternal: false });
+		expect(contextFiles[0]?.content).toBe("The logo is @logo.png.\nINSIDE\n\n");
+		expect(contextFiles[0]?.imported).toEqual([join(cwd, "inside.md")]);
+	});
+
+	it("inlines a file once when imported documents link to each other", () => {
+		const names = ["a.md", "b.md", "c.md", "d.md"];
+		for (const name of names) write(join(cwd, name), `BODY-${name}\nSee ${names.filter((other) => other !== name).map((other) => `@${other}`).join(" ")}\n`);
+		write(join(cwd, "AGENTS.md"), names.map((name) => `@${name}\n`).join(""));
+		const { contextFiles } = openInstructions(home, undefined).sections({ cwd, homeProductDir: state, includeExternal: false });
+		for (const name of names) expect(contextFiles[0]?.content.split(`BODY-${name}`)).toHaveLength(2);
+		// A later reference stays as written, so the model still sees the link.
+		expect(contextFiles[0]?.content.endsWith("@b.md\n@c.md\n@d.md\n")).toBe(true);
+		expect([...(contextFiles[0]?.imported ?? [])].sort()).toEqual(names.map((name) => join(cwd, name)));
+	});
+
+	it("keeps the imports of a file first reached at the last hop", () => {
+		const chain = ["a.md", "b.md", "c.md", "d.md", "e.md", "f.md"];
+		chain.forEach((name, i) => write(join(cwd, name), `BODY-${name}\n${chain[i + 1] ? `@${chain[i + 1]}\n` : ""}`));
+		write(join(cwd, "AGENTS.md"), "@a.md\n@e.md\n");
+		const content = openInstructions(home, undefined).sections({ cwd, homeProductDir: state, includeExternal: false }).contextFiles[0]?.content ?? "";
+		expect(content.split("BODY-f.md")).toHaveLength(2);
+	});
+
+	it("leaves a second reference as written when a file with a shorter name exists", () => {
+		write(join(cwd, "notes!"), "FIRST\n");
+		write(join(cwd, "notes"), "OTHER\n");
+		write(join(cwd, "AGENTS.md"), "@notes! then @notes!\n");
+		const content = openInstructions(home, undefined).sections({ cwd, homeProductDir: state, includeExternal: false }).contextFiles[0]?.content;
+		expect(content).toContain("FIRST");
+		expect(content).toContain("then @notes!");
+		expect(content).not.toContain("OTHER");
+	});
+
 	it("confines an AGENTS.md import to the project", () => {
 		write(join(root, "outside.md"), "OUTSIDE\n");
 		write(join(cwd, "inside.md"), "INSIDE\n");
@@ -101,11 +139,14 @@ describe("the base's instruction files without a provider", () => {
 			"Show \\\\`` @example.md \\`` then @rule.md",
 			"Unmatched ` @rule.md ``",
 			"Unmatched `` @rule.md `",
-		].join("\n\n");
-		write(join(cwd, "AGENTS.md"), examples);
-		const [file] = openInstructions(home, undefined).sections({ cwd, homeProductDir: state, includeExternal: false }).contextFiles;
-		expect(file.content).toBe(examples.replaceAll("@rule.md", "Use integer cents."));
-		expect(file.imported).toEqual([rule]);
+		];
+		// One example per file: a document inlines each import once.
+		for (const example of examples) {
+			write(join(cwd, "AGENTS.md"), example);
+			const [file] = openInstructions(home, undefined).sections({ cwd, homeProductDir: state, includeExternal: false }).contextFiles;
+			expect(file.content).toBe(example.replace("@rule.md", "Use integer cents."));
+			expect(file.imported).toEqual([rule]);
+		}
 	});
 
 	it("attaches the AGENTS.md and product file between cwd and a read file, never cwd's own", () => {

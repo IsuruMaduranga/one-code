@@ -14,7 +14,7 @@ import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, relative, resolve } from "node:path";
 import { domainToASCII } from "node:url";
-import { analyzeShellCommand, gateKnowsCommand, INLINE_SCRIPT_SHELLS, inlineShellScripts, isUnknownTilde, leadTokens, movesDirectory, namesWrite, parseCommand, programName, resolvePayload, type ShellEvidence } from "../shell/shell-analysis.ts";
+import { analyzeShellCommand, bashOperandPath, fileArguments, gateKnowsCommand, INLINE_SCRIPT_SHELLS, inlineShellScripts, isUnknownTilde, leadTokens, movesDirectory, namesWrite, parseCommand, programName, resolvePayload, scopedTracker, type ShellEvidence } from "../shell/shell-analysis.ts";
 import { pathArgument, resolveForContainment, toAbsolute, toAbsoluteBash } from "../shell/paths.ts";
 import { isSensitivePath } from "../shell/sensitive.ts";
 import { isPreapprovedUrl } from "./preapproved-hosts.ts";
@@ -211,7 +211,8 @@ function globToRegex(glob: string, pathMode: boolean, ignoreCase = false): RegEx
 			out += ch;
 		}
 	}
-	return new RegExp(`^${out}$`, ignoreCase ? "i" : "");
+	// A command's `*` also spans lines: an argument may hold a newline (`git commit -m "…"`).
+	return new RegExp(`^${out}$`, `${pathMode ? "" : "s"}${ignoreCase ? "i" : ""}`);
 }
 
 /**
@@ -251,7 +252,7 @@ export function matchesBashPattern(pattern: string, command: string): boolean {
 		const stars = pattern.split("*").length - 1;
 		if (stars === 1 && pattern.endsWith(" *")) {
 			const source = regex.source.slice(0, -" .*$".length);
-			regex = new RegExp(`${source}( .*)?$`);
+			regex = new RegExp(`${source}( .*)?$`, "s");
 		}
 		return regex.test(cmd);
 	}
@@ -268,7 +269,7 @@ export function matchesBashPattern(pattern: string, command: string): boolean {
  * part of the subcommand whose word they compute ({@link findBashAllowRule}).
  */
 export function bashSubcommands(command: string): string[] | undefined {
-	const { segments, parseFailed, complex } = parseCommand(command.trim());
+	const { segments, parseFailed, complex } = parseCommand(command);
 	if (parseFailed || complex) return undefined;
 	return segments.filter((seg) => seg.substitution === undefined).map((seg) => seg.raw).filter((raw) => raw.length > 0);
 }
@@ -390,7 +391,7 @@ function braceExpansions(line: string, walk: FormsWalk): string[] {
  */
 function roughPieces(line: string): string[] {
 	return line
-		.split(/[;&|\n()`]|\$\(|[<>]\(/)
+		.split(/[;&|\n()`]|\$\(|\$\{(?=\s)|[<>]\(/)
 		.map((piece) => piece.trim())
 		.filter((piece) => piece && piece !== line);
 }
@@ -440,7 +441,9 @@ function expandForms(command: string, walk: FormsWalk): string[] {
 	// The commands inside `$(…)`, backticks and `<(…)` are segments of their
 	// own. A line that did not parse still gives its best-effort segments, and
 	// its rough pieces besides.
-	const { segments, parseFailed } = parseCommand(trimmed);
+	// Untrimmed: JavaScript trims a vertical tab or a no-break space, which bash
+	// keeps in the word it starts (`<vt># ; rm x` is no comment).
+	const { segments, parseFailed } = parseCommand(command);
 	if (parseFailed) nested.push(...roughPieces(trimmed));
 	nested.push(...braceExpansions(trimmed, walk));
 	// A shell on the line may run its input, a `-c` script included (`sh -c
@@ -474,7 +477,7 @@ function expandForms(command: string, walk: FormsWalk): string[] {
 			nested.push(...(inlineShellScripts(args, "wide") ?? []).filter(Boolean));
 		}
 		// `eval` runs its arguments joined into one command line.
-		if (payload.command === "eval") nested.push(args.join(" "));
+		if (payload.command === "eval") nested.push((args[0] === "--" ? args.slice(1) : args).join(" "));
 		// `trap 'cmd' EXIT` runs its first argument later, as a command line.
 		if (payload.command === "trap") {
 			const handler = args[args[0] === "--" ? 1 : 0];
@@ -604,7 +607,7 @@ export function findBashAllowRule(
 		}
 		return first;
 	}
-	const parsed = parseCommand(cmd);
+	const parsed = parseCommand(command);
 	if (parsed.parseFailed || parsed.complex) return undefined;
 	const ruleFor = (raw: string) => bashRules.find((r) => r.pattern !== undefined && matchesBashPattern(r.pattern, raw));
 	const topLevel = parsed.segments.filter((seg) => seg.substitution === undefined && seg.raw.length > 0);
@@ -826,6 +829,15 @@ export function writeTargetMeetsPathPattern(pattern: string, target: string, cwd
 			return literal.startsWith(dir) || (cut >= 0 && dir.startsWith(literal));
 		});
 	});
+}
+
+/**
+ * Whether a deny or ask rule on `Read` names `path` for a tool that searches
+ * or lists: the path itself, or the folder of a `folder/**` rule, whose
+ * search reads what the rule names.
+ */
+function readRuleNames(pattern: string, path: string, cwd: string): boolean {
+	return matchesPathPattern(pattern, path, cwd, true) || (pattern.endsWith("/**") && matchesPathPattern(pattern.slice(0, -3), path, cwd, true));
 }
 
 /** A directory, or a path nothing exists at yet. */
@@ -1337,6 +1349,8 @@ export interface Decision {
 		| "mode"
 		| "tier"
 		| "protected-path"
+		/** A shell line that names a path a `Read` deny rule covers: judged or asked about, never cleared by a fast path. */
+		| "read-rule"
 		/** A shell command the read-only check proves reads only inside the working space. */
 		| "read-only"
 		/** A command that will run inside the shell sandbox, in a manual mode (`DecideInput.sandboxed`). */
@@ -1580,21 +1594,33 @@ export function decide(params: DecideInput): Decision {
 		if (named) return { decision: "deny", cause: "secret-file" };
 	}
 
+	/** What a resolved path's relative spellings are taken from: it is realpath'd and case-folded, and the literal cwd may be neither. */
+	const resolvedCwd = params.resolvedCwd ?? cwd;
+	/**
+	 * Whether a deny or ask rule's path names this call's file, as the call
+	 * spells it or where that resolves: `Edit(config/prod.yaml)` must hold
+	 * through an in-project symlink to the file. Never for an allow rule.
+	 */
+	const restrictsSubject = (rule: PermissionRule, names = (pattern: string, path: string, at: string) => matchesPathPattern(pattern, path, at, true)): boolean =>
+		!!rule.pattern && !!subject && (names(rule.pattern, subject, cwd) || (params.resolvedSubject !== undefined && names(rule.pattern, params.resolvedSubject, resolvedCwd)));
 	/**
 	 * The deny or ask rule that binds this call. A rule on one of the
 	 * file-writing tools binds the other two, with a path or bare, as Claude
 	 * Code applies its Edit rules to every tool that edits files:
 	 * `Edit(config/prod.yaml)` denied must not leave `write` or `notebook_edit`
 	 * free to replace the file, nor a bare `Edit` leave them free to write
-	 * anywhere. Allow rules stay exact (`ruleCoversTool`): widening one would be a grant.
+	 * anywhere. A `Read` rule with a path likewise binds the search and list
+	 * tools on that path: `grep` prints what `read` was refused. Allow rules
+	 * stay exact (`ruleCoversTool`): widening one would be a grant.
 	 */
 	const blockingRule = (rules: readonly PermissionRule[]): PermissionRule | undefined =>
-		rules.find(
-			(r) =>
-				ruleMatches(r, toolName, subject, cwd, true) ||
-				// The rule's own tool was just tried; only another tool of the family is read again.
-				(r.tool !== tool && EDIT_TOOLS.has(r.tool) && EDIT_TOOLS.has(tool) && ruleMatches({ ...r, tool }, toolName, subject, cwd, true)),
-		);
+		rules.find((r) => {
+			if (ruleMatches(r, toolName, subject, cwd, true)) return true;
+			const family = EDIT_TOOLS.has(r.tool) && EDIT_TOOLS.has(tool);
+			if (!r.pattern) return family;
+			if (r.tool === "read" && SAFE_TOOLS.has(tool)) return restrictsSubject(r, readRuleNames);
+			return (family || r.tool === tool) && isPathSubjectTool(tool) && restrictsSubject(r);
+		});
 	/**
 	 * A shell line's write targets against the edit-family rules, as Claude
 	 * Code's Bash tool checks its write paths against Edit rules after its own
@@ -1619,7 +1645,7 @@ export function decide(params: DecideInput): Decision {
 	): PermissionRule | undefined =>
 		rules.find((r) =>
 			targets.some((target) =>
-				[target.absolute, ...(target.resolved !== undefined && target.resolved !== target.absolute ? [target.resolved] : [])].some((path) => meets(r.pattern as string, path, cwd)),
+				meets(r.pattern as string, target.absolute, cwd) || (target.resolved !== undefined && target.resolved !== target.absolute && meets(r.pattern as string, target.resolved, resolvedCwd)),
 			),
 		);
 	const runsBashLine = !!subject && (tool === "bash" || tool === "monitor");
@@ -1648,6 +1674,50 @@ export function decide(params: DecideInput): Decision {
 		if (!runsBashLine || denyPathRules.length + askPathRules.length === 0) return false;
 		lineEvidence ??= shellEvidence(subject);
 		return lineEvidence.globWrites.some((glob) => glob.matches === undefined);
+	};
+	/**
+	 * The paths a bash line's words may name to read: each input redirect and
+	 * operand, from the working directory and from the folder the line has moved
+	 * to by then. An operand may be no path at all: a bare one counts only for a
+	 * command known to take files (`cat build`, not `npm run build`).
+	 */
+	const lineReads = (): { absolute: string; resolved?: string }[] => {
+		const home = homedir();
+		const folders = scopedTracker(cwd);
+		const reads: { absolute: string; resolved?: string }[] = [];
+		for (const segment of parseCommand(subject).segments) {
+			const { command, args } = resolvePayload(leadTokens(segment));
+			const folder = folders.get(segment);
+			const takesFiles = gateKnowsCommand(command);
+			// An input redirect is always a file, whatever the command.
+			const words = [
+				...segment.inputs.map(({ value }) => value),
+				...fileArguments(command, args).map(({ value }) => value.replace(/^-[^=]*=/, "")).filter((word) => takesFiles || /[/\\.]/.test(word)),
+			];
+			for (const word of words) {
+				for (const from of new Set([cwd, folder])) {
+					const absolute = bashOperandPath(from, word, home);
+					reads.push({ absolute, resolved: resolveForContainment(absolute) });
+				}
+			}
+			const target = movesDirectory(segment) ? args.findLast((arg) => !arg.value.startsWith("-")) : undefined;
+			if (target) folders.set(segment, toAbsoluteBash(folder, target.value, home));
+		}
+		return reads;
+	};
+	let namedReads: ReturnType<typeof lineReads> | undefined;
+	/**
+	 * The first of the `Read` rules with a path that a bash line names
+	 * ({@link lineReads}). A match refuses nothing by itself: it keeps the line
+	 * from the allow rules, the read-only fast path and the sandbox auto-allow,
+	 * and the classifier or a prompt reads it. A search of a folder that merely
+	 * holds the path is not seen.
+	 */
+	const readPathRule = (rules: readonly PermissionRule[]): PermissionRule | undefined => {
+		const named = rules.filter((r) => !!r.pattern && r.tool === "read");
+		if (!runsBashLine || named.length === 0) return undefined;
+		namedReads ??= lineReads();
+		return pathRuleMet(named, namedReads, readRuleNames);
 	};
 	/**
 	 * Whether a line's write targets meet an edit-family deny or ask rule: a
@@ -1705,7 +1775,7 @@ export function decide(params: DecideInput): Decision {
 	 * a glob, `~user`, or a relative target after a `cd`).
 	 */
 	const redirectEscapes = (command: string): boolean => {
-		const { segments, parseFailed } = parseCommand(command.trim());
+		const { segments, parseFailed } = parseCommand(command);
 		// A line that did not parse may hide a redirect the segments dropped.
 		if (parseFailed) return /[<>]/.test(command);
 		const home = homedir();
@@ -1719,7 +1789,7 @@ export function decide(params: DecideInput): Decision {
 				if (DEVICE_TARGETS.has(target) || target.startsWith("/dev/fd/")) continue;
 				if (isUnknownTilde(target) || /[*?[]/.test(target)) return true;
 				if (moved && !isAbsolute(target) && !target.startsWith("~")) return true;
-				const absolute = toAbsoluteBash(cwd, target, home);
+				const absolute = bashOperandPath(cwd, target, home);
 				const resolved = resolveForContainment(absolute) ?? absolute;
 				// Auto mode's unclassified writes stay in the working directory, a
 				// workspace directory's included (decisions/modes.md).
@@ -1738,7 +1808,7 @@ export function decide(params: DecideInput): Decision {
 	 * stages the pre-gate clears on their own (`gh pr view 1 | head`).
 	 */
 	const pipesIntoUnproven = (command: string): boolean => {
-		const { segments, pipelines, parseFailed } = parseCommand(command.trim());
+		const { segments, pipelines, parseFailed } = parseCommand(command);
 		if (parseFailed) return true;
 		const fed = new Set(pipelines.flatMap((members) => members.slice(1)));
 		return segments.some((segment) => segment.scopes.some((scope) => fed.has(scope)) && !readOnlyShell(segment.raw));
@@ -1812,6 +1882,8 @@ export function decide(params: DecideInput): Decision {
 		const readableRoots = sessionReadableRoots();
 		if (tool === "bash" && subject) {
 			const evidence = shellEvidence(subject);
+			// A line that names a path a `Read` rule covers is the user's to approve, whatever else clears it.
+			if (!namesWrite(evidence) && readPathRule([...deny, ...ask])) return { decision: "ask", cause: "plan-unproven" };
 			return planShellLine({
 				writes: namesWrite(evidence),
 				readOnly: isReadOnly(evidence),
@@ -1854,9 +1926,11 @@ export function decide(params: DecideInput): Decision {
 	// over auto mode too: the classifier never gets to auto-approve a match. A
 	// shell line that writes a path an edit-family ask rule names is asked
 	// before any allow rule, as its deny counterpart is refused above.
-	const askRule = blockingRule(ask) ?? writtenPathRule(askPathRules);
+	const askRule = blockingRule(ask) ?? writtenPathRule(askPathRules) ?? readPathRule(ask);
 	if (askRule) return askOrDeny(askRule);
 	if (removesThroughUnknownGlob()) return mode === "auto" ? { decision: "classify", cause: "mode" } : askOrDeny();
+	const unreadable = readPathRule(deny);
+	if (unreadable) return mode === "dontAsk" ? { decision: "deny", rule: unreadable, cause: "mode" } : { decision: mode === "auto" ? "classify" : "ask", rule: unreadable, cause: "read-rule" };
 
 	/**
 	 * The session's own auto-memory and scratchpad directories are

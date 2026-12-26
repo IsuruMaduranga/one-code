@@ -24,8 +24,8 @@
 
 import { readFileSync } from "node:fs";
 import { extname, isAbsolute, join, resolve } from "node:path";
-import { pathWithinBase, sanitizePathSegment } from "../../lib/plugins/plugin-root.ts";
-import { pluginLspConfigPath } from "../../lib/plugins/plugins.ts";
+import { pathWithinBase } from "../../lib/plugins/plugin-root.ts";
+import { pluginLspConfigPath, pluginVariables } from "../../lib/plugins/plugins.ts";
 import { brandedId } from "../../lib/profile/brand.mjs";
 import { normalizeExtension } from "../../lib/profile/language-servers.ts";
 
@@ -53,10 +53,6 @@ export interface PluginServerSource {
 	path: string;
 	/** Per-origin plugin-data base dir (Plugin.dataRoot from lib/plugins/plugins.ts). */
 	dataRoot: string;
-}
-
-export function pluginDataDir(dataRoot: string, pluginName: string): string {
-	return join(dataRoot, sanitizePathSegment(pluginName));
 }
 
 /** Resolve a manifest-declared relative path, or undefined when it escapes the plugin dir. */
@@ -237,7 +233,8 @@ export function resolveServerConfig(
 		return reject('"env" must be a map of string values');
 	}
 
-	const dataDir = pluginDataDir(plugin.dataRoot, plugin.name);
+	const variables = pluginVariables(plugin);
+	const dataDir = variables.CLAUDE_PLUGIN_DATA;
 	const ctx: SubstitutionContext = { pluginRootDir: plugin.path, dataDir, env };
 	const missing = new Set<string>();
 	let sawUserConfig = false;
@@ -273,7 +270,7 @@ export function resolveServerConfig(
 		languageByExtension,
 		command,
 		args,
-		env: { CLAUDE_PLUGIN_ROOT: plugin.path, CLAUDE_PLUGIN_DATA: dataDir, ...substitutedEnv },
+		env: { ...variables, ...substitutedEnv },
 		dataDir,
 		workspaceFolder,
 		initializationOptions: config.initializationOptions,

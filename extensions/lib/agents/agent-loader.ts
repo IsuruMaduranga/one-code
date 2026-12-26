@@ -25,6 +25,7 @@ import {
 	type ExtensionError,
 	type InlineExtension,
 	ModelRuntime,
+	type PromptOptions,
 } from "@earendil-works/pi-coding-agent";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { HookBridge } from "./hook-bridge.ts";
@@ -223,6 +224,23 @@ export async function openChildSession(options: OpenChildSessionOptions): Promis
 	if (routingId !== undefined) session.agent.sessionId = routingId;
 	await session.bindExtensions({ onError: options.onError });
 	return session;
+}
+
+/**
+ * Prompt a child so that a stop always reaches it. pi awaits input hooks and
+ * the model's auth before the run counts as active, and `abort()` does nothing
+ * until it does: a stop in that window was lost, and the child went on to
+ * request and act. `stopped` is asked again when the run starts, before its
+ * first request. pi before 1.2 calls `preflightResult` too early for that, so
+ * the runners also abort on the `agent_start` event.
+ */
+export async function promptChild(session: AgentSession, text: string, stopped: () => boolean, options?: PromptOptions): Promise<void> {
+	await session.prompt(text, {
+		...options,
+		preflightResult: () => {
+			if (stopped()) void session.abort();
+		},
+	});
 }
 
 /**

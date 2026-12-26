@@ -53,7 +53,7 @@ import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil
 import { DESKTOP_NOTIFICATION_CHANNEL, type DesktopNotification } from "../../lib/notify/desktop.ts";
 import { RunOutcomeLatch } from "../../lib/notify/interrupt.ts";
 import { querySessionWork } from "../../lib/notify/session-work.ts";
-import { defaultDiscoverRoots } from "../../lib/plugins/plugins.ts";
+import { createPluginDataDir, defaultDiscoverRoots } from "../../lib/plugins/plugins.ts";
 import { appendHookLog, formatDebugLine, hooksDebugEnabled, hooksLogPath } from "./debug.ts";
 import { defaultHookShell, runHookCommand } from "./executor.ts";
 import { PRECOMPACT_INSTRUCTIONS_CHANNEL, type PreCompactInstructions } from "../../lib/request/precompact-instructions.ts";
@@ -262,6 +262,7 @@ function hooksExtension(pi: ExtensionAPI) {
 			const stdin = JSON.stringify(payload);
 			const outcomes = await Promise.allSettled(
 				hooks.map(async ({ source, hook }) => {
+					createPluginDataDir(source.env, getAgentDir());
 					const run = await runHookCommand(hook.command, stdin, {
 						// The calling session's worktree or child's directory; settings,
 						// consent and CLAUDE_PROJECT_DIR still belong to the parent project.
@@ -270,6 +271,7 @@ function hooksExtension(pi: ExtensionAPI) {
 						timeoutSeconds: hook.timeout,
 						shell: hook.shell,
 						projectDir: ctx.cwd,
+						env: source.env,
 						// SessionEnd is fire-and-forget at shutdown: it must not hold a
 						// one-shot process open. Every other hook is awaited work that
 						// must (executor.ts, the event-loop drain).

@@ -8,15 +8,17 @@ import { isDeepStrictEqual } from "node:util";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
-import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
+import type { FetchLike, Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 import { unrefAfter } from "../../lib/core/timer-ops.ts";
 import { whenAborted } from "../../lib/core/abort.ts";
 import { childProcessEnv } from "../../lib/app/app-launch.mjs";
+import { createPluginDataDir } from "../../lib/plugins/plugins.ts";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { McpServer } from "./config.ts";
 import { collectPages } from "./discovery.ts";
 import { failureOf, McpFailureError, shownStderr } from "./failure.ts";
-import { McpAuthenticationRequiredError } from "./oauth/provider.ts";
+import { McpAuthenticationRequiredError, type McpOAuthProvider } from "./oauth/provider.ts";
 import { ProcessGroupStdioTransport, STDIO_CLOSE_MAX_MS, type StdioFraming } from "./stdio-transport.ts";
 import { type McpFailure, type McpStep, mcpResultText } from "./text.ts";
 
@@ -164,15 +166,25 @@ export function isUnauthorized(error: unknown): boolean {
 	return error instanceof Error && /\bunauthorized\b/i.test(error.message);
 }
 
+/**
+ * True when an HTTP server answered 404 to a request that carried a session
+ * id: it restarted or expired the session, did not run the request, and
+ * expects a new `initialize` (MCP Streamable HTTP, "Session Management").
+ */
+export function isSessionExpired(connection: Connection, error: unknown): boolean {
+	return httpErrorClass !== undefined && error instanceof httpErrorClass && error.code === 404 && connection.client.transport?.sessionId !== undefined;
+}
+
 /** Build the transport for a server, wiring an OAuth provider for http servers. */
 function buildTransport(
 	server: McpServer,
 	sdk: Awaited<ReturnType<typeof loadSdk>>,
-	authProvider?: OAuthClientProvider,
+	authProvider?: OAuthClientProvider & Partial<Pick<McpOAuthProvider, "watchRefreshes">>,
 	keepOAuthOpen?: () => boolean,
 ): { transport: Transport; stderrTail: () => string } {
 	const tail = createTailBuffer();
 	if (server.kind === "stdio") {
+		createPluginDataDir(server.env, getAgentDir());
 		// Its own process group, ended with this process and on close (stdio-transport.ts).
 		const transport = new ProcessGroupStdioTransport(
 			{
@@ -189,16 +201,17 @@ function buildTransport(
 		return { transport, stderrTail: tail.text };
 	}
 	const lifetime = new AbortController();
+	// The SDK's close signal covers MCP requests, but not the discovery and
+	// token fetches it starts during OAuth. Those must stop with the client too.
+	const send: FetchLike = (input, init) => fetch(input, {
+		...init,
+		signal: init?.signal ? AbortSignal.any([lifetime.signal, init.signal]) : lifetime.signal,
+	});
 	const RemoteTransport = server.transport === "sse" ? sdk.SSEClientTransport : sdk.StreamableHTTPClientTransport;
 	const transport = new RemoteTransport(new URL(server.url), {
 		authProvider,
 		requestInit: server.headers ? { headers: server.headers } : undefined,
-		// The SDK's close signal covers MCP requests, but not the discovery and
-		// token fetches it starts during OAuth. Those must stop with the client too.
-		fetch: (input, init) => fetch(input, {
-			...init,
-			signal: init?.signal ? AbortSignal.any([lifetime.signal, init.signal]) : lifetime.signal,
-		}),
+		fetch: authProvider?.watchRefreshes?.(send) ?? send,
 	});
 	const closeTransport = transport.close.bind(transport);
 	transport.close = async () => {

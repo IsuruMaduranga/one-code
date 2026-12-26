@@ -25,7 +25,8 @@ import { getAgentDir, getMarkdownTheme, UserMessageComponent } from "@earendil-w
 import { Type } from "typebox";
 import { canShowCustomUi, notifyOrPrint, notifyRpcReadOnly, printAnswer } from "../../lib/notify/headless-output.ts";
 import { pluginRoot } from "../../lib/plugins/plugin-root.ts";
-import { defaultDiscoverRoots, discoverPlugins } from "../../lib/plugins/plugins.ts";
+import { isPathAtOrUnder } from "../../lib/profile/paths.ts";
+import { createPluginDataDir, defaultDiscoverRoots, discoverPlugins, expandPluginVariables, pathInText, pluginVariables } from "../../lib/plugins/plugins.ts";
 import { awaitOneShotTurn, sessionOutlivesTurn } from "../../lib/notify/notifications.ts";
 import { PROMPT_OPTIONS_CHANNEL, type PromptOptionsAnnouncement, withoutModelSectionText } from "../../lib/ui/prompt-options.ts";
 import { CONTEXT_ORDER, REMINDER_CHANNEL, RENDER_CHANNEL, type RenderRequest, STACK_QUERY_CHANNEL, type StackQuery } from "../../lib/request/reminders.ts";
@@ -541,12 +542,23 @@ function skillExtension(pi: ExtensionAPI) {
 		},
 	});
 
+	/** The body with the folders it names filled in: `${CLAUDE_SKILL_DIR}`, and a plugin's own variables. */
+	const withPaths = (found: IndexedSkill, body: string, cwd: string): string => {
+		const text = found.kind === "command" ? body : body.replaceAll("${CLAUDE_SKILL_DIR}", () => pathInText(dirname(found.path)));
+		if (found.source !== "plugin") return text;
+		const plugin = discoverPlugins(defaultDiscoverRoots(getAgentDir(), cwd)).enabledPlugins.find((entry) => entry.name === found.pluginName && isPathAtOrUnder(found.path, entry.path));
+		if (!plugin) return text;
+		createPluginDataDir(pluginVariables(plugin), getAgentDir());
+		return expandPluginVariables(text, plugin);
+	};
+
 	/**
 	 * A skill's body and the arguments still to append: a generated body
 	 * (lib/plugins/skill-body.ts, `/loop`) carries its arguments, a file's does not.
 	 * The bundled code-review picks its body by tier and effort (code-review.ts).
 	 */
-	const skillBody = (found: IndexedSkill, fileBody: string, args: string, cwd: string): { body: string; args: string } => {
+	const skillBody = (found: IndexedSkill, written: string, args: string, cwd: string): { body: string; args: string } => {
+		const fileBody = withPaths(found, written, cwd);
 		if (found.kind === "command") return { body: fileBody, args };
 		if (resolve(found.path) === CODE_REVIEW_PATH) {
 			try {

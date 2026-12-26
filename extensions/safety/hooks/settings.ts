@@ -48,6 +48,8 @@ export interface HooksSource {
 	scope: HookScope;
 	path: string;
 	pluginName?: string;
+	/** Added to its hooks' environment: a plugin's own variables. */
+	env?: Record<string, string>;
 	config: HooksFileConfig;
 }
 

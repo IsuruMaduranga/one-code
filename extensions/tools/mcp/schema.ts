@@ -160,6 +160,8 @@ export interface McpContentBlock {
 	data?: string;
 	mimeType?: string;
 	resource?: { text?: string; uri?: string };
+	/** A `resource_link`'s target, which `read_mcp_resource` takes. */
+	uri?: string;
 }
 
 /**
@@ -343,6 +345,8 @@ export function describeContent(
 			else texts.push(mcpResultText.content.imageUndecodable({ server: serverName, problem: checked.problem, bytes: checked.bytes }));
 		} else if (block.type === "resource" && block.resource) {
 			texts.push(block.resource.text ?? mcpResultText.content.resource(block.resource.uri));
+		} else if (block.type === "resource_link") {
+			texts.push(mcpResultText.content.resource(block.uri));
 		} else {
 			texts.push(mcpResultText.content.other(block.type));
 		}

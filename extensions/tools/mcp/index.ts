@@ -32,6 +32,7 @@ import {
 	type Connection,
 	connect,
 	type FailedConnection,
+	isSessionExpired,
 	isUnauthorized,
 	mcpFailuresReminder,
 	mcpInstructionsReminder,
@@ -56,6 +57,7 @@ import { decodeMcpKey } from "./panel/keys.ts";
 import { type McpEntry, type McpEntryStatus } from "./panel/model.ts";
 import { renderMcpPanel, type McpPaint } from "./panel/render.ts";
 import { applyMcpKey, initialMcpState, type McpEffect } from "./panel/state.ts";
+import { whenAborted } from "../../lib/core/abort.ts";
 import { sessionAlive } from "../../lib/notify/session-lifecycle.ts";
 import { loadServers, mcpConfigFiles, mcpConfigWhere, type McpServer, noMcpServersMessage, piMcpConfigPaths, registeredMcpServers } from "./config.ts";
 import { type McpFile, openSources, otherToolSettings } from "../../lib/profile/sources.ts";
@@ -201,16 +203,14 @@ function mcpExtension(pi: ExtensionAPI) {
 							isError: true,
 						};
 					}
-					const current = live.tools.find((candidate) => candidate.name === tool.name);
-					if (!current || !isDeepStrictEqual(current.inputSchema, tool.inputSchema)) {
-						return {
-							content: [{ type: "text", text: !current ? mcpResultText.tool.gone({ server: connection.server.name, tool: tool.name }) : mcpResultText.tool.schemaChanged(name) }],
-							details: {} as Record<string, unknown>,
-							isError: true,
-						};
-					}
 					try {
-						const result = await callTool(live, tool.name, (params ?? {}) as Record<string, unknown>, signal);
+						// Checked on each connection the call goes to: a server that restarted may have changed the tool.
+						const result = await onSession(live, signal, async (session) => {
+							const current = session.tools.find((candidate) => candidate.name === tool.name);
+							if (current && isDeepStrictEqual(current.inputSchema, tool.inputSchema)) return callTool(session, tool.name, (params ?? {}) as Record<string, unknown>, signal);
+							return current ? mcpResultText.tool.schemaChanged(name) : mcpResultText.tool.gone({ server: connection.server.name, tool: tool.name });
+						});
+						if (typeof result === "string") return { content: [{ type: "text", text: result }], details: {} as Record<string, unknown>, isError: true };
 						const { text: contentText, images } = describeContent(result.content as McpContentBlock[] | undefined, connection.server.name);
 						const structuredText = result.structuredContent !== undefined ? JSON.stringify(result.structuredContent, null, 2) : "";
 						const body = [contentText, structuredText].filter(Boolean).join("\n");
@@ -248,6 +248,25 @@ function mcpExtension(pi: ExtensionAPI) {
 	// False after session_shutdown: every pi.* call throws from then on (lib/notify/session-lifecycle.ts).
 	const alive = sessionAlive(pi);
 
+	/** The calls each connection is still answering. */
+	const running = new WeakMap<Connection, Set<Promise<unknown>>>();
+	const tracked = <T>(connection: Connection, call: Promise<T>): Promise<T> => {
+		const calls = running.get(connection) ?? new Set();
+		running.set(connection, calls.add(call));
+		const done = () => void calls.delete(call);
+		call.then(done, done);
+		return call;
+	};
+	/** Close a replaced connection once the calls it is still answering have ended: closing it fails them, and a call may not be safe to repeat. */
+	const retire = async (connection: Connection): Promise<void> => {
+		connection.closing = true;
+		const end = () => close(connection);
+		pendingCloses.add(end);
+		await Promise.allSettled(running.get(connection) ?? []);
+		pendingCloses.delete(end);
+		await end();
+	};
+
 	/**
 	 * Connect one server, updating the live maps. Prior failure/authNeeded state
 	 * for the server is cleared first, so this doubles as the reconnect path.
@@ -271,7 +290,7 @@ function mcpExtension(pi: ExtensionAPI) {
 		// while the startup connect is still answering): the one replaced here is
 		// closed, or its server would run until the process exits.
 		const replaced = connections.get(server.name);
-		if (replaced && replaced !== connection) void close(replaced);
+		if (replaced && replaced !== connection) void retire(replaced);
 		connections.set(server.name, connection);
 		// A server that dies (or drops the HTTP session) mid-session must not keep
 		// reading "connected" with a stale tool count; its tools stay registered
@@ -405,6 +424,39 @@ function mcpExtension(pi: ExtensionAPI) {
 	 */
 	let configNotes: string[] = [];
 
+	/** Servers whose expired HTTP session is being reopened; parallel calls share one reconnect. */
+	const reopening = new Map<string, Promise<void>>();
+	const reopen = async (expired: Connection): Promise<void> => {
+		const { server } = expired;
+		await connectOne(server);
+		if (!alive()) return;
+		if (connections.get(server.name) === expired) {
+			connections.delete(server.name);
+			void retire(expired);
+		}
+		emitInstructions();
+	};
+	/** Send a request on a server's connection, once more on a new session when the server no longer knows this one. */
+	const onSession = async <T>(connection: Connection, signal: AbortSignal | undefined, send: (connection: Connection) => Promise<T>): Promise<T> => {
+		try {
+			return await tracked(connection, send(connection));
+		} catch (error) {
+			const { name } = connection.server;
+			if (!alive() || !isSessionExpired(connection, error)) throw error;
+			if (connections.get(name) === connection) {
+				const work = reopening.get(name) ?? reopen(connection).finally(() => reopening.delete(name));
+				reopening.set(name, work);
+				await new Promise<void>((resolve, reject) => {
+					const detach = whenAborted(signal, () => reject(signal?.reason));
+					work.then(resolve, reject).finally(detach);
+				});
+			}
+			const next = connections.get(name);
+			if (!next || next === connection) throw error;
+			return tracked(next, send(next));
+		}
+	};
+
 	/** How the consent check asks, tells and records a "No", for startup and for Reconnect alike. */
 	const consentDeps = (ctx: ExtensionContext): McpTrustDeps => ({
 		hasUI: ctx.hasUI,
@@ -426,7 +478,7 @@ function mcpExtension(pi: ExtensionAPI) {
 		const configErrors: string[] = [];
 		const notes: string[] = [];
 		servers = loadServers(ctx.cwd, home, process.env, [...pluginConfigPaths], {
-			pluginNames: plugins.mcpConfigPlugins,
+			plugins: plugins.mcpConfigPlugins,
 			onError: (path, message) => configErrors.push(`${path}: ${message}`),
 			piConfigs: piMcpConfigs(ctx.cwd),
 			onNote: (message) => notes.push(message),
@@ -552,7 +604,7 @@ function mcpExtension(pi: ExtensionAPI) {
 				const connection = connections.get(params.server);
 				if (!connection) return unknownServerError(params.server);
 				try {
-					const result = await readResource(connection, params.uri, signal);
+					const result = await onSession(connection, signal, (session) => readResource(session, params.uri, signal));
 					const body = describeResourceContents(result.contents as McpResourceContents[] | undefined) || JSON.stringify({ contents: result.contents ?? [] });
 					return {
 						content: [
@@ -586,7 +638,7 @@ function mcpExtension(pi: ExtensionAPI) {
 				const connection = connections.get(params.server);
 				if (!connection) return unknownServerError(params.server);
 				try {
-					const result = await readResourceDir(connection, params.uri, signal);
+					const result = await onSession(connection, signal, (session) => readResourceDir(session, params.uri, signal));
 					const entries = (result.resources ?? result.entries ?? []) as Array<{ uri?: string; name?: string; mimeType?: string }>;
 					const lines = entries.map((e) => mcpResourcesResultText.directoryEntry({ uri: e.uri, name: e.name, mimeType: e.mimeType }));
 					return {

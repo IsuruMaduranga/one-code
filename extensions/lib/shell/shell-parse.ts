@@ -24,6 +24,8 @@
  *   target belong to the command (`cmd 2>/dev/null arg`), `$"…"` keeps its
  *   `$` only as a separate token, and `{a,b}` is plain words to the grammar
  *   (findings §30).
+ * - Text the grammar skips between two words must be text bash skips too
+ *   ({@link misreadsWords}); a line where it is not is `parseFailed`.
  */
 
 import { bashParserUnavailable, parseBash } from "./bash-parser.ts";
@@ -528,8 +530,9 @@ class Walker {
 			let locale = false;
 			for (const child of node.children) {
 				if (child.type === "$") {
-					// `$"…"`: the grammar leaves the `$` outside the string node.
-					locale = true;
+					// `$"…"`: the grammar leaves the `$` outside the string node. Any other `$` is a word.
+					if (this.source[child.endIndex] === '"') locale = true;
+					else this.addWord(segment, child, { value: "$" });
 					continue;
 				}
 				if (!child.isNamed) {
@@ -615,6 +618,10 @@ class Walker {
 			this.statement(node, ctx);
 			return;
 		}
+		// The grammar takes an option that ends in a digit for the descriptor of
+		// the redirect touching it (`--output=f2>/dev/null`); to bash it is a word.
+		const descriptor = node.childForFieldName("descriptor");
+		if (descriptor && !/^(?:[0-9]+|\{[A-Za-z_][A-Za-z0-9_]*\})$/.test(descriptor.text)) this.addWord(segment, descriptor, unquotedWord(descriptor.text));
 		const operator = node.children.find((child) => !child.isNamed)?.type ?? "";
 		const destinations = node.childrenForFieldName("destination");
 		const [target, ...rest] = destinations;
@@ -622,8 +629,16 @@ class Walker {
 		// they are the command's own arguments (`cmd 2>/dev/null arg`).
 		for (const word of rest) this.addWord(segment, word, this.word(word, ctx));
 		if (!target) return; // `>&-`, `<&-`: close a descriptor.
+		// `2>&-x` closes the descriptor, and `x` is an argument of the command.
+		if (operator === ">&-" || operator === "<&-") {
+			this.addWord(segment, target, this.word(target, ctx));
+			return;
+		}
 		const word = this.word(target, ctx);
 		if (word.dynamic) segment.unknownTarget = true;
+		// bash 3.2, macOS's own, expands the word after `>&` a second time, single
+		// quotes or not: `>&'$(cmd)'` runs cmd, and `>&\"/x` writes `/x`.
+		if (operator === ">&" && /[$`\\'"~*?[]/.test(word.value)) segment.unknownTarget = true;
 		// `>&2`, `<&3`, `>&-`: descriptor duplication, no file involved.
 		const duplication = (operator === ">&" || operator === "<&") && /^[0-9]*-?$/.test(word.value) && word.value !== "";
 		if (duplication) return;
@@ -634,32 +649,72 @@ class Walker {
 	private heredoc(node: SyntaxNode, segment: Segment, ctx: Context): void {
 		// A quoted delimiter (`<<'EOF'`, `<<"EOF"`, `<<E\OF`) makes the body literal.
 		const start = node.namedChildren.find((child) => child.type === "heredoc_start");
-		const literal = !start || /['"\\]/.test(start.text);
+		const literal = !start || QUOTED_DELIMITER.test(start.text);
+		if (!start || !this.bodyIsBashs(node, start)) this.failed = true;
+		// The grammar takes a first body line that starts with a backslash for
+		// more words of the command (`\section{…}`), so a literal body is read
+		// from the text: everything past the operator's line.
+		const lineEnd = literalBodyStart(node, this.source);
+		const end = node.namedChildren.find((child) => child.type === "heredoc_end");
+		const literalBody = lineEnd !== undefined && end ? this.source.slice(lineEnd + 1, end.startIndex) : undefined;
+		if (literalBody !== undefined) (segment.stdin ??= []).push(literalBody);
 		for (const child of node.namedChildren) {
 			if (child.type === "heredoc_start" || child.type === "heredoc_end") continue;
+			if (literalBody !== undefined && child.startIndex >= (lineEnd as number)) continue;
 			if (child.type === "heredoc_body") {
 				(segment.stdin ??= []).push(child.text);
 				if (literal) continue;
 				for (const part of child.namedChildren) {
 					if (part.type !== "heredoc_content" && this.word(part, ctx).dynamic === "variable") segment.expandsIntoInput = true;
 				}
-				this.heredocBackticks(child, ctx);
+				this.heredocExpansions(child, segment, ctx);
 				continue;
 			}
 			// `cat <<EOF > out`, `cat <<EOF | sh`: the grammar nests the rest of the
 			// line inside the heredoc redirect.
 			if (child.type === "file_redirect" || child.type === "herestring_redirect") this.redirect(child, segment, ctx);
-			else this.statement(child, ctx);
+			else if (STATEMENTS.has(child.type) || child.type === "comment" || child.type === "ERROR") this.statement(child, ctx);
+			// `cat <<EOF ../x`: a word after the delimiter is the command's own argument.
+			else this.addWord(segment, child, this.word(child, ctx));
 		}
 	}
 
 	/**
-	 * The grammar parses `$(…)` in an unquoted heredoc body but leaves
-	 * backticks as plain text (findings §30), though bash runs them. The body's
-	 * text outside its parsed expansions is scanned, each backtick body parsed
-	 * on its own, and its commands join the segments.
+	 * Whether the grammar takes the lines bash does for a heredoc's body: from
+	 * the line after the operator's to the one that is exactly the delimiter,
+	 * after leading tabs for `<<-`. The grammar takes a first line that starts
+	 * with a backslash for words of the command (a literal body is then checked
+	 * by its text), reads the delimiter up to the next blank (`<<EOF;ls` waits
+	 * for `EOF;ls`), accepts an indented one, and can end the body at other
+	 * text. Commands past bash's end of the body are then body text to it.
 	 */
-	private heredocBackticks(body: SyntaxNode, ctx: Context): void {
+	private bodyIsBashs(node: SyntaxNode, start: SyntaxNode): boolean {
+		const end = node.namedChildren.find((child) => child.type === "heredoc_end");
+		const quoted = /\\([^])|'([^']*)'|"([^"]*)"/g;
+		if (!end || /[;&|()<>\s]/.test(start.text.replace(quoted, ""))) return false;
+		const delimiter = start.text.replace(quoted, (_, escaped, single, double) => escaped ?? single ?? double);
+		const stripsTabs = node.children.some((child) => !child.isNamed && child.type.endsWith("<<-"));
+		const ends = (line: string) => (stripsTabs ? line.replace(/^\t+/, "") : line) === delimiter;
+		const endLineStart = this.source.lastIndexOf("\n", end.startIndex - 1) + 1;
+		const body = node.namedChildren.find((child) => child.type === "heredoc_body") ?? end;
+		if (!/^[^\n]*\n[ \t\n]*$/.test(this.source.slice(start.endIndex, body.startIndex))) {
+			const operatorLineEnd = literalBodyStart(node, this.source);
+			// A word that goes on past the operator's line (`<<'EOF' 'a<nl>b'`) moves the body.
+			if (operatorLineEnd === undefined || node.children.some((child) => child.startIndex < operatorLineEnd && child.endIndex > operatorLineEnd)) return false;
+			if (this.source.slice(operatorLineEnd + 1, Math.max(operatorLineEnd + 1, endLineStart - 1)).split("\n").some(ends)) return false;
+		}
+		const lineEnd = this.source.indexOf("\n", end.endIndex - 1);
+		return ends(this.source.slice(endLineStart, lineEnd < 0 ? undefined : lineEnd));
+	}
+
+	/**
+	 * The grammar parses `$(…)` in an unquoted heredoc body but leaves
+	 * backticks as plain text (findings §30), and every expansion that only
+	 * blanks separate from the start of a line, though bash runs them all. The
+	 * body's text outside its parsed expansions is scanned, each expansion found
+	 * is parsed on its own, and its commands join the segments.
+	 */
+	private heredocExpansions(body: SyntaxNode, segment: Segment, ctx: Context): void {
 		let text = "";
 		let at = body.startIndex;
 		for (const part of body.namedChildren) {
@@ -674,27 +729,40 @@ class Walker {
 				i++;
 				continue;
 			}
-			if (text[i] !== "`") continue;
+			let inner: ParseResult | undefined;
 			let end = i + 1;
-			while (end < text.length && text[end] !== "`") end += text[end] === "\\" ? 2 : 1;
-			if (end >= text.length) {
-				// An unterminated backtick: bash reports a syntax error.
+			if (text[i] === "`") {
+				while (end < text.length && text[end] !== "`") end += text[end] === "\\" ? 2 : 1;
+				if (end < text.length) inner = parseCommand(text.slice(i + 1, end));
+			} else if (text[i] === "$" && /[({[]/.test(text[end] ?? "")) {
+				if (text[end] !== "(") segment.expandsIntoInput = true;
+				const close = { "(": ")", "{": "}", "[": "]" }[text[end]] as string;
+				// The expansion ends at the first closer that makes it parse, as an argument of `:`.
+				for (let tries = 0; !inner && tries < 10 && (end = text.indexOf(close, end + 1)) > 0; tries++) {
+					const parsed = parseCommand(`: ${text.slice(i, end + 1)}`);
+					if (!parsed.parseFailed) inner = { ...parsed, segments: parsed.segments.slice(1) };
+				}
+			} else {
+				if (text[i] === "$" && /[\w@*#?$!-]/.test(text[end] ?? "")) segment.expandsIntoInput = true;
+				continue;
+			}
+			if (!inner) {
+				// An unterminated expansion (bash reports a syntax error), or one that does not parse.
 				this.failed = true;
 				return;
 			}
-			const inner = parseCommand(text.slice(i + 1, end));
-			const scope = this.enterSubstitution(ctx, "command_substitution", text.slice(i + 1, end));
+			const scope = this.enterSubstitution(ctx, "command_substitution", text.slice(text[i] === "`" ? i + 1 : i + 2, end));
 			// The body's `&&` lists are numbered by its own parse, not this one: dropped.
-			for (const { andList: _andList, ...segment } of inner.segments) {
+			for (const { andList: _andList, ...parsed } of inner.segments) {
 				this.segments.push({
-					...segment,
-					// These words were parsed from a backtick body, not from this line.
+					...parsed,
+					// These words were parsed from the expansion's text, not from this line.
 					wordRanges: undefined,
-					enclosing: [...scope.enclosing, ...segment.enclosing],
-					scopes: [...scope.scopes, ...segment.scopes],
+					enclosing: [...scope.enclosing, ...parsed.enclosing],
+					scopes: [...scope.scopes, ...parsed.scopes],
 					substitution: scope.substitution,
-					...(segment.pipelineShell ? { pipelineShell: [...scope.scopes, ...segment.pipelineShell] } : {}),
-					...(scope.conditional || segment.conditional ? { conditional: true } : {}),
+					...(parsed.pipelineShell ? { pipelineShell: [...scope.scopes, ...parsed.pipelineShell] } : {}),
+					...(scope.conditional || parsed.conditional ? { conditional: true } : {}),
 					start: body.startIndex + i,
 				});
 			}
@@ -712,8 +780,9 @@ class Walker {
 	/** Read a word node: its value, and the commands it substitutes. */
 	word(node: SyntaxNode, ctx: Context): Token {
 		// Punctuation the grammar keeps as its own node (a `$` before a closing
-		// quote) is literal text.
-		if (!node.isNamed) return { value: node.text };
+		// quote) is literal text. An empty backtick pair is one too, and runs
+		// nothing: bash replaces it with nothing (`r``m x` runs `rm`).
+		if (!node.isNamed) return { value: node.type === "``" ? "" : node.text };
 		switch (node.type) {
 			case "word":
 				return unquotedWord(node.text);
@@ -729,8 +798,16 @@ class Walker {
 			case "string": {
 				let value = "";
 				let dynamic: Dynamic | undefined;
+				let at = node.startIndex;
 				for (const child of node.children) {
-					if (child.type === '"') continue;
+					// Blank text beside an expansion, or alone in the quotes, has no node of its own.
+					value += this.source.slice(at, child.startIndex);
+					at = child.endIndex;
+					if (child.type === '"') {
+						// The closing quote's node takes the blanks before it.
+						value += child.text.slice(0, -1);
+						continue;
+					}
 					if (child.type === "string_content") {
 						value += doubleQuoted(child.text);
 						continue;
@@ -828,6 +905,66 @@ function doubleQuoted(text: string): string {
 	return text.replace(/\\([$`"\\\n])/g, (_, ch: string) => (ch === "\n" ? "" : ch));
 }
 
+/** A heredoc delimiter that makes the body literal (`<<'EOF'`, `<<"EOF"`, `<<E\OF`). */
+const QUOTED_DELIMITER = /['"\\]/;
+
+/** Where the operator's line of a heredoc with a literal body ends, and the body begins; undefined for any other heredoc. */
+function literalBodyStart(node: SyntaxNode, source: string): number | undefined {
+	const start = node.namedChildren.find((child) => child.type === "heredoc_start");
+	const lineEnd = start && QUOTED_DELIMITER.test(start.text) ? source.indexOf("\n", start.endIndex) : -1;
+	return lineEnd < 0 ? undefined : lineEnd;
+}
+
+/** What bash skips between two tokens: blanks, line ends and line continuations. */
+const SKIPPED_BY_BASH = /^(?:[ \t\n]|\\\n)*$/;
+/** The same inside one simple command, which a line end finishes. */
+const SKIPPED_IN_COMMAND = /^(?:[ \t]|\\\n)*$/;
+/** The same inside one word. */
+const NOTHING = /^$/;
+const ONE_COMMAND = new Set(["command", "declaration_command", "unset_command", "variable_assignments", "file_redirect", "simple_expansion"]);
+
+/** The nodes whose uncovered text is content, not blank space between words. */
+const HOLDS_TEXT = new Set(["string", "heredoc_body", "heredoc_redirect"]);
+
+/**
+ * Whether the grammar splits the line where bash does not. The grammar skips
+ * every kind of white space and an escaped blank, lets a word start with the
+ * newline before it, and ends a word early in a few places:
+ *
+ * - `ls<nl>\rm x` is `ls` with the arguments `<nl>\rm` and `x` to the grammar,
+ *   and two commands to bash;
+ * - in `echo a \ # ; rm x`, and in `echo a<vt># ; rm x` (a form feed, a vertical
+ *   tab or a carriage return), the `#` starts a comment to the grammar, and
+ *   belongs to a word in bash, which then runs `rm`;
+ * - `>&1'x y'` is `>&1` and an argument to the grammar, and writes the file
+ *   `1x y` in bash.
+ */
+function misreadsWords(root: SyntaxNode, source: string): boolean {
+	const misread = (node: SyntaxNode): boolean => {
+		if (node.childCount === 0) return node.type === "word" && /^(?:\\\n|\s)/.test(node.text);
+		const oneCommand = ONE_COMMAND.has(node.type);
+		const skipped = node.type === "concatenation" ? NOTHING : oneCommand ? SKIPPED_IN_COMMAND : SKIPPED_BY_BASH;
+		let previous: SyntaxNode | undefined;
+		// The words the grammar makes of a literal body's first line are text (`Walker.heredoc`).
+		const textFrom = node.type === "heredoc_redirect" ? literalBodyStart(node, source) : undefined;
+		for (const child of node.children) {
+			if (textFrom !== undefined && child.startIndex >= textFrom) break;
+			if (previous && !HOLDS_TEXT.has(node.type)) {
+				let gap = source.slice(previous.endIndex, child.startIndex);
+				// The grammar has no node for a lone `-` before a heredoc (`git commit -F - <<EOF`).
+				if (child.type === "heredoc_redirect") gap = gap.replace(/(^|[ \t])-(?=[ \t]|$)/, "$1");
+				if (!skipped.test(gap)) return true;
+				// Two words with nothing between them are one word to bash.
+				if (oneCommand && gap === "" && previous.isNamed && child.isNamed && previous.type !== "file_descriptor" && !child.type.endsWith("_redirect")) return true;
+			}
+			if (misread(child)) return true;
+			previous = child;
+		}
+		return false;
+	};
+	return !SKIPPED_BY_BASH.test(source.slice(0, root.startIndex)) || !SKIPPED_BY_BASH.test(source.slice(root.endIndex)) || misread(root);
+}
+
 /**
  * A value tracked per subshell scope (`Segment.scopes`), such as the
  * directory a `cd` sets. A scope starts with its parent's current value, and
@@ -876,6 +1013,8 @@ function continuationReading(command: string): string | undefined {
 	if (!command.includes("\\\n") && !command.includes("\\\r")) return undefined;
 	let suspicious = false;
 	let text = "";
+	/** Just past the last escaped pair: the character before it is no blank or operator (`a\ \<nl>b`). */
+	let escapedEnd = -1;
 	for (let i = 0; i < command.length; i++) {
 		const ch = command[i];
 		if (ch !== "\\") {
@@ -890,7 +1029,7 @@ function continuationReading(command: string): string | undefined {
 			continue;
 		}
 		if (next === "\n") {
-			const before = command[i - 1];
+			const before = escapedEnd === i ? "\\" : command[i - 1];
 			const after = command[i + 2];
 			const blank = (c: string | undefined) => c === undefined || c === " " || c === "\t" || c === "\n";
 			// A list or pipe operator ends a word as blank space does (`a &&\<nl>b`,
@@ -906,6 +1045,7 @@ function continuationReading(command: string): string | undefined {
 		// An escaped character, a backslash included: keep the pair whole.
 		text += ch + (next ?? "");
 		i++;
+		escapedEnd = i + 1;
 	}
 	return suspicious ? text : undefined;
 }
@@ -928,7 +1068,7 @@ export function parseCommand(raw: string): ParseResult {
 			.map(({ start: _start, ...segment }) => segment);
 		return {
 			segments,
-			parseFailed: joined !== undefined || tree.rootNode.hasError || walker.failed,
+			parseFailed: joined !== undefined || tree.rootNode.hasError || walker.failed || misreadsWords(tree.rootNode, command),
 			unknownQuoting: walker.unknownQuoting,
 			complex: walker.complex,
 			unattributedExpansion: walker.unattributedExpansion,

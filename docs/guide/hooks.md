@@ -93,7 +93,8 @@ The hook's standard input is a JSON object with these fields:
 | `agent_id`, `agent_type` | Inside a subagent | Identify the subagent making the call. |
 
 The hook's environment also carries `CLAUDE_PROJECT_DIR`, the parent project
-root. A worktree-isolated child's hooks run in the child's working directory,
+root. A plugin's hook gets `CLAUDE_PLUGIN_ROOT` (the plugin's folder) and
+`CLAUDE_PLUGIN_DATA` (a folder for its own data) too. A worktree-isolated child's hooks run in the child's working directory,
 while settings and project-hook approval still come from the parent project.
 Cancelling a turn stops its running hooks and their descendant processes.
 

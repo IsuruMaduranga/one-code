@@ -17,6 +17,9 @@
  * `-S -- --output=f` hides nothing: `--` is `-S`'s value and `--output=f` is
  * still parsed as an option. Where the arity is uncertain the tables say
  * "none", which only ever turns a value into an operand that gets read-checked.
+ * An option some version of the program takes only attached is "optional" for
+ * the same reason: `git diff -U --output=f` writes `f`, because `-U` never
+ * takes the next word.
  */
 
 /**
@@ -40,6 +43,11 @@ export interface OptionSpec {
 	lenient?: boolean;
 	/** `-5`-style numeric options (`head -5`, `git log -3`). */
 	numeric?: boolean;
+	/**
+	 * A short option's value is the next word even in the middle of a cluster
+	 * (`tree -Lo 1 out` is `-L 1 -o out`); only digits may be attached (`-L2`).
+	 */
+	valuesFollowCluster?: boolean;
 	/** Options whose value names a file the command reads (checked like an operand). */
 	fileValues?: readonly string[];
 	/** The most operands the command may take and still only read (`uniq in out` writes `out`). */
@@ -195,6 +203,7 @@ export function checkOptions<W extends Word>(spec: OptionSpec, args: readonly W[
 			// The rest of the cluster is the value when there is one; otherwise a
 			// value-taking letter (not `optional`) takes the next word(s).
 			const rest = word.slice(j + 1);
+			if (rest && spec.valuesFollowCluster && !/^[0-9]+$/.test(rest)) return { ok: false, reason: `passes ${word}, whose letters after ${name} are options of their own` };
 			if (rest) takeValue(name, rest);
 			else if (arity !== "optional") i += takeSeparateValue(name, arity, i);
 			break;
@@ -238,9 +247,10 @@ const GREP = table(
 	{
 		none:
 			"-a -b -c -E -F -G -H -h -i -I -l -L -n -o -q -r -s -U -v -w -x -y -z -Z -P -T --count --extended-regexp --fixed-strings --basic-regexp --perl-regexp --with-filename --no-filename --ignore-case --no-ignore-case --files-with-matches --files-without-match --line-number --only-matching --quiet --silent --recursive --no-messages --binary --invert-match --word-regexp --line-regexp --null-data --null --byte-offset --line-buffered --initial-tab",
-		optional: "--color --colour",
+		// BSD grep takes the number of `--context` only attached.
+		optional: "--color --colour --context",
 		required:
-			"-A -B -C -m -e -f -d -D --after-context --before-context --context --max-count --regexp --file --include --exclude --exclude-dir --binary-files --directories --devices --label",
+			"-A -B -C -m -e -f -d -D --after-context --before-context --max-count --regexp --file --include --exclude --exclude-dir --binary-files --directories --devices --label",
 	},
 	{ numeric: true, fileValues: ["-f", "--file"] },
 );
@@ -328,11 +338,14 @@ const FILE = table({
 });
 
 /** tree without `-o` (writes), `-R`/`-H` (together write HTML files), `--fromfile`. */
-const TREE = table({
-	none:
-		"-a -d -f -x -i -q -N -Q -p -u -g -s -h -D -F -v -t -c -U -r -n -C -A -S -J -X -1 --prune --noreport --si --du --dirsfirst --filesfirst --gitignore --matchdirs --ignore-case --info --inodes --device --help --version",
-	required: "-L -P -I --charset --filelimit --timefmt --sort",
-});
+const TREE = table(
+	{
+		none:
+			"-a -d -f -x -i -q -N -Q -p -u -g -s -h -D -F -v -t -c -U -r -n -C -A -S -J -X -1 --prune --noreport --si --du --dirsfirst --filesfirst --gitignore --matchdirs --ignore-case --info --inodes --device --help --version",
+		required: "-L -P -I --charset --filelimit --timefmt --sort",
+	},
+	{ valuesFollowCluster: true },
+);
 
 /** diff without `--from-file`/`--to-file`/`-X` (their values are checked as reads) and `--paginate` (runs pr). */
 const DIFF = table(
@@ -614,9 +627,9 @@ const GIT_DIFF = merge(
 		none:
 			"-p -u -s -D -R -a -b -w -W -z -t -m -c --patch --no-patch --raw --patch-with-raw --patch-with-stat --numstat --shortstat --cumulative --summary --name-only --name-status --no-color-moved --no-renames --rename-empty --no-rename-empty --check --full-index --binary --find-copies-harder --irreversible-delete --pickaxe-all --pickaxe-regex --no-relative --text --ignore-cr-at-eol --ignore-space-at-eol --ignore-space-change --ignore-all-space --ignore-blank-lines --function-context --exit-code --quiet --no-ext-diff --no-textconv --no-prefix --default-prefix --ita-invisible-in-index --ita-visible-in-index --minimal --patience --histogram --compact-summary --indent-heuristic --no-indent-heuristic --cc --dd --no-diff-merges --combined-all-paths --no-abbrev",
 		optional:
-			"--stat --dirstat --submodule --color-moved --word-diff --color-words --abbrev -B --break-rewrites -M --find-renames -C --find-copies --relative --ignore-submodules",
+			"--stat --dirstat --submodule --color-moved --word-diff --color-words --abbrev -B --break-rewrites -M --find-renames -C --find-copies --relative --ignore-submodules -U --unified",
 		required:
-			"-U -l -S -G -I --unified --color-moved-ws --word-diff-regex --ws-error-highlight --diff-filter --find-object --ignore-matching-lines --inter-hunk-context --src-prefix --dst-prefix --line-prefix --anchored --diff-algorithm --stat-width --stat-name-width --stat-count --stat-graph-width --output-indicator-new --output-indicator-old --output-indicator-context --diff-merges",
+			"-l -S -G -I --color-moved-ws --word-diff-regex --ws-error-highlight --diff-filter --find-object --ignore-matching-lines --inter-hunk-context --src-prefix --dst-prefix --line-prefix --anchored --diff-algorithm --stat-width --stat-name-width --stat-count --stat-graph-width --output-indicator-new --output-indicator-old --output-indicator-context --diff-merges",
 	}),
 );
 
@@ -625,9 +638,9 @@ const GIT_REVS = table(
 	{
 		none:
 			"-i -E -F -P -g --all --not --all-match --invert-grep --regexp-ignore-case --extended-regexp --fixed-strings --perl-regexp --basic-regexp --merges --no-merges --no-min-parents --no-max-parents --first-parent --reverse --topo-order --date-order --author-date-order --follow --full-history --simplify-merges --simplify-by-decoration --dense --sparse --left-right --left-only --right-only --cherry-pick --cherry-mark --cherry --boundary --do-walk --walk-reflogs --reflog --bisect --stdin --ignore-missing",
-		optional: "--branches --tags --remotes --ancestry-path --no-walk",
+		optional: "--branches --tags --remotes --ancestry-path --no-walk --min-parents --max-parents",
 		required:
-			"-n --max-count --skip --since --after --until --before --since-as-filter --author --committer --grep --grep-reflog --min-parents --max-parents --glob --exclude",
+			"-n --max-count --skip --since --after --until --before --since-as-filter --author --committer --grep --grep-reflog --glob --exclude",
 	},
 	{ numeric: true },
 );
@@ -636,8 +649,8 @@ const GIT_REVS = table(
 const GIT_LOG_FORMAT = table({
 	none:
 		"--oneline --abbrev-commit --no-abbrev-commit --no-decorate --source --graph --relative-date --parents --children --no-notes --no-expand-tabs --log-size --mailmap --no-mailmap --use-mailmap --no-use-mailmap --clear-decorations --no-standard-notes --standard-notes --show-pulls",
-	optional: "--pretty --decorate --notes --expand-tabs --show-linear-break",
-	required: "--format --date --encoding --decorate-refs --decorate-refs-exclude",
+	optional: "--pretty --format --decorate --notes --expand-tabs --show-linear-break",
+	required: "--date --encoding --decorate-refs --decorate-refs-exclude",
 });
 
 /** List options of `git branch`; operands are allowed only with `-l`/`--list`, since a bare operand creates a branch. */

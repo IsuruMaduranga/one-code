@@ -20,8 +20,9 @@ import type {
 	OAuthTokens,
 } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { randomBytes } from "node:crypto";
+import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { OAuthClientProvider, OAuthDiscoveryState } from "@modelcontextprotocol/sdk/client/auth.js";
-import { type OAuthServer, readAuth, type StoredAuth, writeAuth } from "./store.ts";
+import { type OAuthServer, readAuth, type StoredAuth, updateAuth } from "./store.ts";
 import { mcpResultText } from "../text.ts";
 
 export class McpAuthenticationRequiredError extends Error {}
@@ -47,12 +48,12 @@ export class McpOAuthProvider implements OAuthClientProvider {
 	private readonly home?: string;
 	private readonly env?: NodeJS.ProcessEnv;
 
-	// The SDK calls tokens() on every request it sends, so the parsed store is
-	// cached in-instance and re-read only after this provider's own writes,
-	// instead of a readFileSync + JSON.parse per getter.
-	private cache?: StoredAuth;
+	/** Refresh tokens the server refused, to tell a spent one from one another call or session stored since. */
+	private readonly refusedRefreshTokens = new Set<string>();
 	/** The `state` issued for this flow's authorization request; the callback must echo it (RFC 8252 §8.9). */
 	private issuedState?: string;
+	/** The PKCE verifier of this flow: another session signing in to the server stores its own in the shared record. */
+	private issuedVerifier?: string;
 
 	constructor(options: McpOAuthProviderOptions) {
 		this.server = options.server;
@@ -63,15 +64,19 @@ export class McpOAuthProvider implements OAuthClientProvider {
 		this.env = options.env;
 	}
 
+	/**
+	 * Read from disk each time: every running session shares the record, and a
+	 * server that rotates refresh tokens leaves a kept copy useless once
+	 * another session has refreshed.
+	 */
 	private load(): StoredAuth {
-		return (this.cache ??= readAuth(this.server, this.home, this.env));
+		return readAuth(this.server, this.home, this.env);
 	}
 
-	/** Merge a patch into the cached store and persist it. */
+	/** Merge a patch into the stored record. */
 	private save(patch: Partial<StoredAuth>): void {
 		this.signal?.throwIfAborted();
-		this.cache = { ...this.load(), ...patch };
-		writeAuth(this.server, this.cache, this.home, this.env);
+		updateAuth(this.server, patch, this.home, this.env);
 	}
 
 	get redirectUrl(): string | URL | undefined {
@@ -108,6 +113,16 @@ export class McpOAuthProvider implements OAuthClientProvider {
 		return this.load().tokens;
 	}
 
+	/** `fetchFn`, noting each refresh token the server refuses: the SDK does not say which one it sent. */
+	watchRefreshes(fetchFn: FetchLike): FetchLike {
+		return async (input, init) => {
+			const response = await fetchFn(input, init);
+			const sent = init?.body instanceof URLSearchParams ? init.body.get("refresh_token") : null;
+			if (sent && !response.ok) this.refusedRefreshTokens.add(sent);
+			return response;
+		};
+	}
+
 	saveTokens(tokens: OAuthTokens): void {
 		this.save({ tokens });
 	}
@@ -138,10 +153,11 @@ export class McpOAuthProvider implements OAuthClientProvider {
 
 	saveCodeVerifier(codeVerifier: string): void {
 		this.save({ codeVerifier });
+		this.issuedVerifier = codeVerifier;
 	}
 
 	codeVerifier(): string {
-		const verifier = this.load().codeVerifier;
+		const verifier = this.issuedVerifier ?? this.load().codeVerifier;
 		if (!verifier) throw new Error("no PKCE code verifier saved for this authorization");
 		return verifier;
 	}
@@ -155,6 +171,14 @@ export class McpOAuthProvider implements OAuthClientProvider {
 	}
 
 	invalidateCredentials(scope: "all" | "client" | "tokens" | "verifier" | "discovery"): void {
+		// The server refused a refresh token. When a parallel call or another
+		// session refreshed first, the stored one is newer and the SDK's retry uses it.
+		const stored = this.load().tokens?.refresh_token;
+		if (scope === "tokens" && stored && this.refusedRefreshTokens.size > 0 && !this.refusedRefreshTokens.has(stored)) {
+			this.signal?.throwIfAborted();
+			return;
+		}
+		if (scope === "all" || scope === "verifier") this.issuedVerifier = undefined;
 		this.save({
 			clientInformation: scope === "all" || scope === "client" ? undefined : this.load().clientInformation,
 			tokens: scope === "all" || scope === "tokens" ? undefined : this.load().tokens,

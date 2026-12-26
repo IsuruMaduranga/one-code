@@ -3,7 +3,8 @@
  * abort layering, journaling glue, and resume seeding.
  *
  * Each run persists under `<sessionDir>/workflows/<runId>/` — `script.js`
- * (the exact source executed) and `journal.jsonl` (completed agent calls).
+ * (the exact source executed), `args.json` (its args, when it has any) and
+ * `journal.jsonl` (completed agent calls).
  * The directory is keyed by cwd via pi's session dir, so `resumeFromRunId`
  * works across sessions and restarts. Background runs do NOT survive the
  * process: session_shutdown aborts them (index.ts wires that); the journal
@@ -251,6 +252,10 @@ export class WorkflowRunManager {
 		mkdirSync(runDir, { recursive: true });
 		const scriptPath = join(runDir, "script.js");
 		writeFileSync(scriptPath, options.script, "utf8");
+		// The report says to resume with the run id alone: the script then needs the args it started with.
+		const argsPath = join(runDir, "args.json");
+		if (options.args !== undefined) writeFileSync(argsPath, JSON.stringify(options.args), "utf8");
+		else if (resumed && existsSync(argsPath)) options = { ...options, args: JSON.parse(readFileSync(argsPath, "utf8")) };
 
 		const handle = new RunHandle(runId, meta, runDir, scriptPath, resumed);
 		// A resumed run is newest again in the viewer and the status strip.

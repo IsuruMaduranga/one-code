@@ -15,7 +15,7 @@ import { normalizeToolPath } from "../../lib/rules/tool-path.ts";
 import type { WorktreeNameProblem } from "./text.ts";
 
 /** Tools whose `path` argument is relative to the session cwd. */
-const PATH_TOOLS = new Set(["read", "edit", "write", "notebook_edit", "grep", "find", "ls", "lsp_diagnostics"]);
+const PATH_TOOLS = new Set(["read", "edit", "write", "notebook_edit", "grep", "find", "ls", "lsp_diagnostics", "artifact"]);
 /** Of those, the ones where a missing path means "the cwd itself". */
 const DEFAULTS_TO_CWD = new Set(["grep", "find", "ls"]);
 

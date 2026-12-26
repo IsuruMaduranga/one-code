@@ -18,7 +18,7 @@
  */
 
 import { commandNamesSecretFile } from "../profile/secrets.ts";
-import { NO_FILE_OPERANDS, PATTERN_FIRST_COMMANDS, parseCommand, resolvePayload } from "./shell-analysis.ts";
+import { fileArguments, parseCommand, resolvePayload } from "./shell-analysis.ts";
 
 export function commandTouchesSecretFile(command: string, names: ReadonlySet<string>): boolean {
 	const mentions = (text: string): boolean => commandNamesSecretFile(text, names);
@@ -29,10 +29,8 @@ export function commandTouchesSecretFile(command: string, names: ReadonlySet<str
 		if (segment.redirects.some(mentions) || segment.inputs.some((input) => mentions(input.value))) return true;
 		const { command: name, args } = resolvePayload(segment.tokens);
 		if (mentions(name)) return true;
-		if (NO_FILE_OPERANDS.has(name)) continue;
-		const pattern = PATTERN_FIRST_COMMANDS.has(name) ? args.find((arg) => !arg.value.startsWith("-")) : undefined;
-		for (const arg of args) {
-			if (arg === pattern || !mentions(arg.value)) continue;
+		for (const arg of fileArguments(name, args)) {
+			if (!mentions(arg.value)) continue;
 			if (name === "git" && /\s/.test(arg.value)) continue;
 			return true;
 		}

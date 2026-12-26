@@ -17,13 +17,13 @@
 import { childWriteWatcher } from "../../lib/agents/child-writes.ts";
 import { randomBytes } from "node:crypto";
 import os from "node:os";
-import { getAgentDir, type ModelRuntime, SessionManager, type ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { type AgentSession, getAgentDir, type ModelRuntime, SessionManager, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { type Api, type Model, validateToolArguments } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { whenAborted } from "../../lib/core/abort.ts";
 import { persistIfLarge, sessionResultsDir } from "../../lib/request/persisted-output.ts";
-import { createSharedModelRuntime, disposeChildSession, finalAssistantText, openChildSession } from "../../lib/agents/agent-loader.ts";
+import { createSharedModelRuntime, disposeChildSession, finalAssistantText, openChildSession, promptChild } from "../../lib/agents/agent-loader.ts";
 import { modelSpec as modelSpecOf, supportsImageInput } from "../../lib/models/model-policy.ts";
 import { isModelUnavailableError } from "../../lib/models/classifier-model.ts";
 import { agentPromptIdentity, PrefixWarmGate, prefixWarmKey } from "../../lib/side-calls/prefix-warm-gate.ts";
@@ -284,7 +284,7 @@ export class AgentRunner {
 		const customTools: ToolDefinition[] = [
 			...(structuredOutput ? [structuredOutput] : []),
 			// The MCP tools pi's tool flags kept in this session, as the subagent runner gives them.
-			...childMcpTools(mcpTools),
+			...childMcpTools(mcpTools, agentDef),
 		];
 		// An agent file's tool that pi's tool flags removed: the agent still starts, and the script's notices say so once.
 		const removed = toolsRemovedByFlags(agentDef);
@@ -335,6 +335,8 @@ export class AgentRunner {
 		const childWrote = childWriteWatcher(session.sessionManager?.getCwd?.() ?? this.options.cwd);
 		const unsubscribe = session.subscribe((event) => {
 			try {
+				// Before pi 1.2 an abort made while pi prepared the prompt did nothing (promptChild).
+				if (event.type === "agent_start" && signal.aborted) void session.abort();
 				const wrote = childWrote(event as never);
 				if (wrote) this.options.onChildWrite?.(wrote, opts.label);
 				if (event.type === "message_end") {
@@ -372,7 +374,7 @@ export class AgentRunner {
 			// A stop during the waits above (MCP tools still connecting, the warm
 			// gate) aborted a session that was idle: never send the first request.
 			if (signal.aborted) throw new WorkflowScriptError(workflowResultText.runStop({ kind: "agentAborted" }));
-			await session.prompt(this.buildPrompt(prompt, Boolean(opts.schema)));
+			await promptChild(session, this.buildPrompt(prompt, Boolean(opts.schema)), () => signal.aborted);
 			if (signal.aborted) throw new WorkflowScriptError(workflowResultText.runStop({ kind: "agentAborted" }));
 
 			let value: unknown;
@@ -380,6 +382,8 @@ export class AgentRunner {
 				value = await this.resolveStructuredOutput(session, capture, signal, structuredOutput);
 			} else {
 				// The handed-back report, else the agent's last message.
+				const failed = handback?.report === undefined ? failedTurnText(session.messages) : undefined;
+				if (failed) throw new Error(failed);
 				value = handback?.report ?? finalAssistantText(session.messages);
 				if (typeof value !== "string" || !value.trim()) {
 					throw new Error(workflowResultText.agentFailure({ kind: "noOutput" }));
@@ -458,19 +462,19 @@ export class AgentRunner {
 	}
 
 	private async resolveStructuredOutput(
-		session: { prompt(text: string): Promise<void>; messages: AgentMessage[] },
+		session: AgentSession,
 		capture: { called: boolean; value: unknown },
 		signal: AbortSignal,
 		tool: ToolDefinition,
 	): Promise<unknown> {
 		for (let attempt = 0; attempt < MAX_SCHEMA_RETRIES && !capture.called; attempt++) {
 			if (signal.aborted) throw new WorkflowScriptError(workflowResultText.runStop({ kind: "agentAborted" }));
-			await session.prompt(workflowResultText.structuredNudge);
+			await promptChild(session, workflowResultText.structuredNudge, () => signal.aborted);
 		}
 		if (capture.called) return capture.value;
 		const extracted = extractStructuredOutput(finalAssistantText(session.messages), tool);
 		if (extracted !== undefined) return extracted;
-		throw new Error(workflowResultText.agentFailure({ kind: "noStructuredOutput" }));
+		throw new Error(failedTurnText(session.messages) ?? workflowResultText.agentFailure({ kind: "noStructuredOutput" }));
 	}
 
 	dispose(): void {
@@ -478,6 +482,19 @@ export class AgentRunner {
 		// (each agent()'s loader dies with its session); this hook exists so
 		// run-manager can stay correct if that changes.
 	}
+}
+
+/**
+ * Why the agent's last request did not finish, if it did not: pi ends the turn
+ * without throwing on a provider error or a guard's stop, and the text before
+ * it is what the agent said on the way ("Let me read the file first."), not
+ * its answer.
+ */
+function failedTurnText(messages: AgentMessage[]): string | undefined {
+	const last = messages.findLast((message) => message.role === "assistant");
+	if (last?.stopReason === "error") return subagentResultText().failure({ kind: "providerError", error: last.errorMessage || "unknown provider error", output: "" });
+	if (last?.stopReason === "aborted") return subagentResultText().failure({ kind: "aborted", why: "stopped", output: "" });
+	return undefined;
 }
 
 /** Terminating tool capturing schema-validated output (pi validates params pre-execute). */

@@ -8,13 +8,10 @@
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { feature } from "../../lib/profile/feature.ts";
-import { withoutModelSection } from "./idle-turn.ts";
+import { modelSectionStripped } from "./idle-turn.ts";
 
 function childSystemPromptExtension(pi: ExtensionAPI) {
-	pi.on("context_with_system", (event) => {
-		const messages = withoutModelSection(event.messages);
-		return messages === event.messages ? undefined : { messages };
-	});
+	pi.on("context_with_system", (event) => modelSectionStripped(event.messages));
 }
 
 export default feature("system-prompt", childSystemPromptExtension);

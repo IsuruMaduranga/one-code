@@ -31,7 +31,7 @@
 
 import { stateDirPattern } from "../../../lib/profile/brand.mjs";
 import { FIND_PATTERN_TESTS, findNegatedPatterns } from "../../../lib/shell/read-only-options.ts";
-import { analyzeShellCommand, globComponentRegex, hasReadOnlyShellWords, isUnknownTilde, LOOPS, movesDirectory, parseCommand, resolvePayload, scopedTracker } from "../../../lib/shell/shell-analysis.ts";
+import { analyzeShellCommand, bashOperandPath, globComponentRegex, hasReadOnlyShellWords, isUnknownTilde, LOOPS, movesDirectory, parseCommand, resolvePayload, scopedTracker } from "../../../lib/shell/shell-analysis.ts";
 import type { Token } from "../../../lib/shell/shell-parse.ts";
 import { claudeUserSettingsPath, gateControlFiles, managedSettingsPaths } from "../../../lib/profile/settings-files.ts";
 import { CONSENT_STORE_TAIL, consentStorePaths } from "../../../lib/consent/consent-stores.ts";
@@ -497,7 +497,7 @@ export function shellNamesControlFile(
 			const eq = word.indexOf("=");
 			for (const candidate of eq >= 0 ? [word, word.slice(eq + 1)] : [word]) {
 				if (!candidate || isUnknownTilde(candidate)) continue;
-				const resolved = resolveForContainment(toAbsoluteBash(dir, candidate, home));
+				const resolved = resolveForContainment(bashOperandPath(dir, candidate, home));
 				if (resolved && namesControlFile(resolved, forms, true)) return candidate;
 				if (unknownDir && controlNames.has(baseName(candidate))) return candidate;
 				// find matches names beneath its search roots, not the shell's cwd.

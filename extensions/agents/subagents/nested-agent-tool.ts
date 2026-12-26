@@ -124,6 +124,13 @@ export function createNestedAgentTool(
 				};
 				registry.add(record); // SendMessage from main can reach the nested run too
 				parentTaskOf.set(taskId, parentRecord.taskId);
+				/** A refused spawn never ran: no agent to list or message, and its name is free again. */
+				const refuseSpawn = (refusal: Parameters<typeof refuseCall>[0]) => {
+					registry.remove(taskId);
+					parentTaskOf.delete(taskId);
+					const refused = refuseCall(refusal);
+					return { ...refused, details: { ...refused.details, agentRuns: [] as AgentRunRecord[] } };
+				};
 
 				// The main conversation's Agent calls are classified as delegations
 				// (matcher DELEGATION_TOOLS); a child's nested spawn must be judged the
@@ -136,13 +143,10 @@ export function createNestedAgentTool(
 					const verdict = bridge
 						? await bridge({ toolName: "Agent", input: { subagent_type: agentDef.name, prompt: task, description: name }, cwd: parentRecord.cwd, signal, parentToolCallId: mainCallOf(parentRecord.taskId) })
 						: undefined;
-					if (!bridge || verdict?.block) {
-						const refused = refuseCall(verdict?.block ? { kind: "nestedDenied", reason: verdict.reason } : { kind: "nestedNoBridge" });
-						return { ...refused, details: { ...refused.details, agentRuns: [] as AgentRunRecord[] } };
-					}
+					if (verdict?.block) return refuseSpawn({ kind: "nestedDenied", reason: verdict.reason });
+					if (!bridge) return refuseSpawn({ kind: "nestedNoBridge" });
 				} catch (error) {
-					const refused = refuseCall({ kind: "nestedCheckFailed", osMessage: (error as Error).message });
-					return { ...refused, details: { ...refused.details, agentRuns: [] as AgentRunRecord[] } };
+					return refuseSpawn({ kind: "nestedCheckFailed", osMessage: (error as Error).message });
 				}
 
 				const { result } = await executeRun(

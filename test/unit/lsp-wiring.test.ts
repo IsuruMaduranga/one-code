@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LspDiagnostic } from "../../extensions/tools/lsp/format.ts";
 import { pathToUri } from "../../extensions/tools/lsp/client.ts";
+import { LspFailureError } from "../../extensions/tools/lsp/failure.ts";
 import lspExtension from "../../extensions/tools/lsp/index.ts";
 import { TYPESCRIPT_PROJECT_INSTALL } from "../../extensions/tools/lsp/servers.ts";
 import { REMINDER_CHANNEL } from "../../extensions/lib/request/reminders.ts";
@@ -130,6 +131,13 @@ describe("lsp wiring", () => {
 		expect(state.instances[1].getDiagnostics).toHaveBeenCalledWith(join(nested, "other.tsx"), "typescriptreact");
 	});
 
+	it("asks about the file the edit opened, whatever spelling the model used", async () => {
+		installTypeScript(dir);
+		writeFileSync(join(dir, "it\u2019s.ts"), "");
+		await fake.fireOne("tool_result", editEvent("it's.ts"), createFakeCtx({ cwd: dir }));
+		expect(state.instances[0].getDiagnostics).toHaveBeenCalledWith(join(dir, "it\u2019s.ts"), "typescript");
+	});
+
 	it.each(["edit", "write"] as const)("refreshes other open TypeScript documents before %s diagnostics", async (toolName) => {
 		installTypeScript(dir);
 		const ctx = createFakeCtx({ cwd: dir });
@@ -198,6 +206,16 @@ describe("lsp wiring", () => {
 			{ details: { count: 0, languageId: "typescriptreact" } },
 		]);
 		expect(state.instances).toHaveLength(1);
+	});
+
+	it("fails lsp_diagnostics with the server's failure when it exits during the read", async () => {
+		const file = join(dir, "a.py");
+		writeFileSync(file, "x = 1\n");
+		const ctx = createFakeCtx({ cwd: dir });
+		await fake.fireOne("tool_result", editEvent(file), ctx);
+		const failure = { kind: "exited" as const, command: "pyright-langserver", code: 3 };
+		vi.mocked(state.instances[0].getDiagnostics).mockRejectedValueOnce(new LspFailureError(failure));
+		await expect(fake.tools.get("lsp_diagnostics")!.execute("c", { path: file }, undefined, undefined, ctx)).rejects.toThrow(lspResultText.failure(failure));
 	});
 
 	it("respawns a crashed server up to MAX_RESPAWNS, then gives up and reports once", async () => {

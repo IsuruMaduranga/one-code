@@ -79,7 +79,7 @@ import { isShellTool } from "../../lib/rules/matcher.ts";
 import { isPeerSend } from "../../lib/peers/address.ts";
 import { gitStatusOutput } from "../../lib/context/git.ts";
 import { gitStatusMeta, gitStatusMetaArgs, reachesIgnoredFiles, wantsGitStatusMeta } from "./auto-mode/git-status-meta.ts";
-import { actionResolvedPaths } from "./auto-mode/resolved-paths-meta.ts";
+import { actionResolvedPaths, staysInTree } from "./auto-mode/resolved-paths-meta.ts";
 import { autoMemoryEnabled } from "../../lib/context/auto-memory.ts";
 import { projectMemoryDir } from "../../lib/context/memory.ts";
 import { queueNotice } from "../../lib/notify/notices.ts";
@@ -699,14 +699,13 @@ function permissionsExtension(pi: ExtensionAPI) {
 	/**
 	 * Record a rule denial as its own `denied` transcript line, so the classifier
 	 * can see that the user's rules already refused this class of action (it also
-	 * switches on the stage-2 denial addendum). Rule denials only — a plan-mode,
-	 * protected-path, working-dir or dontAsk block is a mode fact, not a standing
-	 * user decision about a class of action, and each already has its own
-	 * model-facing text.
+	 * switches on the stage-2 denial addendum). Rule denials only: any other
+	 * block (a protected path, an outside read under the block setting, a tool
+	 * the profile turned off, a secret file) is no rule of the user's about a
+	 * class of action, and each already has its own model-facing text.
 	 */
 	const recordRuleDenial = (result: { cause?: string; rule?: { raw?: string } }, toolCallId: string, subject: string) => {
-		if (mode !== "auto") return;
-		if (result.cause === "plan-mode" || result.cause === "protected-path" || result.cause === "working-dir" || result.cause === "mode") return;
+		if (mode !== "auto" || result.cause !== "rule") return;
 		pi.appendEntry(CLASSIFIER_TOOL_META, { toolCallId, deniedSubject: subject, rule: result.rule?.raw ?? "deny" });
 	};
 
@@ -786,8 +785,9 @@ function permissionsExtension(pi: ExtensionAPI) {
 		const home = os.homedir();
 		const allow = () => ({ decision: "allow" as const, reason: "", tier: undefined });
 
-		// A call that asks to leave the shell sandbox, or names hosts for itself,
-		// is never cleared by the pre-gate: the classifier reads it.
+		// A call that asks to leave the shell sandbox, names hosts for itself, or
+		// names a path a `Read` deny rule covers is never cleared by the pre-gate:
+		// the classifier reads it.
 		if (opts?.skipPreGate) {
 			// falls through to the classifier
 		} else if (normalizeToolName(toolName) === "bash" && subject) {
@@ -820,7 +820,7 @@ function permissionsExtension(pi: ExtensionAPI) {
 				const absolute = toAbsolute(cwd, subject, home);
 				const resolved = resolveForContainment(absolute);
 				const root = resolveForContainment(cwd) ?? cwd;
-				if (resolved && isWithin(root, resolved) && !isSensitivePath(absolute) && !isExecutionPrimitivePath(absolute)) {
+				if (resolved && isWithin(root, resolved) && ![absolute, resolved].some((path) => isSensitivePath(path) || isExecutionPrimitivePath(path))) {
 					logDecision(ctx, { tool: toolName, subject, outcome: "allow", source: "pre-gate" });
 					return allow();
 				}
@@ -838,7 +838,8 @@ function permissionsExtension(pi: ExtensionAPI) {
 		if (shell && subject && wantsGitStatusMeta(shell, subject)) {
 			const porcelain = await gitStatusOutput(cwd, gitStatusMetaArgs(reachesIgnoredFiles(shell, subject)));
 			const gitStatus = porcelain === undefined ? undefined : gitStatusMeta(porcelain);
-			if (gitStatus) {
+			// "Clean" clears the command of destroying uncommitted work, so it is said only of the tree the command works in.
+			if (gitStatus && !("clean" in gitStatus && !staysInTree(shell, subject, opts?.powershellParse, cwd, home))) {
 				history.push({ kind: "meta", gitStatus });
 				if (opts?.toolCallId) pi.appendEntry(CLASSIFIER_TOOL_META, { toolCallId: opts.toolCallId, gitStatus });
 			}
@@ -1607,7 +1608,7 @@ function permissionsExtension(pi: ExtensionAPI) {
 					// A worktree-wrapped command is analysed as the model wrote it, in the
 					// worktree it runs in (the classifier transcript already holds it).
 					{
-						cwd: callCwd, powershellParse, toolCallId: event.toolCallId, skipPreGate: unsandboxed || hosts.length > 0,
+						cwd: callCwd, powershellParse, toolCallId: event.toolCallId, skipPreGate: unsandboxed || hosts.length > 0 || result.cause === "read-rule",
 						appendEntry: toolCallEntry(normalizedTool, writtenArguments(ctx.sessionManager.getBranch(), event.toolCallId) ?? event.input, original?.command, hosts),
 					},
 				);
@@ -1869,7 +1870,7 @@ function permissionsExtension(pi: ExtensionAPI) {
 				// didn't supply one, so classify() still gets the signal it expects.
 				signal: call.signal ?? new AbortController().signal,
 				powershellParse,
-				skipPreGate: unsandboxed || hosts.length > 0,
+				skipPreGate: unsandboxed || hosts.length > 0 || result.cause === "read-rule",
 			});
 			if (outcome.decision === "allow") {
 				if (call.toolCallId) grantCommandHosts(call.toolCallId, hosts);

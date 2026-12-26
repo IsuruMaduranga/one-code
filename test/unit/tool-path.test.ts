@@ -89,6 +89,14 @@ describe("resolveToolPath", () => {
 		readToolPathsAsPi("1.11.0");
 		expect(resolveToolPath("@config.json", root, { tool: "write" })).toBe(join(root, "@config.json"));
 	});
+
+	it("reads a path as the tested pi does when the running pi cannot say its version", () => {
+		for (const version of ["0.0.0", "0.4.0", "unknown"]) {
+			readToolPathsAsPi("1.10.0");
+			readToolPathsAsPi(version);
+			expect(resolveToolPath("@config.json", root, { tool: "write" }), version).toBe(join(root, "@config.json"));
+		}
+	});
 });
 
 describe("the guards judge the file the tool opens", () => {

@@ -41,6 +41,16 @@ describe("workflow worker lifecycle", () => {
 		expect(manager.list()).toHaveLength(MAX_STATUS_ROWS + 1);
 	});
 
+	it("runs a script resumed by its run id alone with the args it started with", async () => {
+		const run = (args: unknown, resumeFromRunId?: string) =>
+			manager.start({ script: `${META}return args.files.join(' ')`, args, tokenBudget: null, resumeFromRunId, cwd: sessionDir, sessionDir, defaultModel: undefined });
+		const first = await run({ files: ["a.ts", "b.ts"] }).finished;
+		const resumed = await run(undefined, first.runId).finished;
+		expect(resumed).toMatchObject({ status: "completed", result: "a.ts b.ts" });
+		// Args passed with the resume replace them.
+		await expect(run({ files: ["c.ts"] }, first.runId).finished).resolves.toMatchObject({ result: "c.ts" });
+	});
+
 	it("closes the child row when an invalid call fails the script", async () => {
 		vi.mocked(AgentRunner.create).mockResolvedValue({
 			dispose,

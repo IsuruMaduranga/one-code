@@ -25,9 +25,10 @@
 
 import { lstatSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compareVersions } from "../app/pi-version.ts";
+import { compareVersions, TESTED_PI_MIN } from "../app/pi-version.ts";
+import { expandHomeDir } from "../profile/brand.mjs";
 import { processState } from "../profile/process-state.ts";
 
 const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
@@ -38,11 +39,13 @@ const reading = () => processState("tool-path:reading", () => ({ asWritten: true
 /**
  * Set the reading from the running pi's version. The permissions extension
  * does it as it loads: no session runs without it, and child sessions share
- * the process. Unset, the reading is the tested pi's.
+ * the process. Unset, the reading is the tested pi's, and so it is for a
+ * version that cannot be parsed or is below the supported minimum: pi says
+ * `0.0.0` when it cannot read its own package.json.
  */
 export function readToolPathsAsPi(piVersion: string): void {
-	const order = compareVersions(piVersion, "1.11.0");
-	reading().asWritten = order === undefined || order >= 0;
+	const atLeast = (version: string) => (compareVersions(piVersion, version) ?? 0) >= 0;
+	reading().asWritten = atLeast("1.11.0") || !atLeast(TESTED_PI_MIN);
 }
 
 /** pi's `normalizeWindowsShellPath`: `/c/x`, `/mnt/c/x`, `/cygdrive/c/x` to `C:\x`. */
@@ -111,10 +114,7 @@ function spellingOpened(raw: string, cwd: string, options: ToolPathOptions): str
 export interface ToolPathOptions {
 	home?: string;
 	platform?: NodeJS.Platform;
-}
-
-/** The options of a resolution that knows the call: `write` creates the path as written, any other tool looks for the entry. */
-export interface ToolCallPathOptions extends ToolPathOptions {
+	/** The tool of the call: `write` creates the path as written, any other looks for the entry. */
 	tool?: string;
 }
 
@@ -133,8 +133,8 @@ export function normalizeToolPath(raw: string, options: ToolPathOptions = {}): s
 		if (path.startsWith("@")) path = path.slice(1);
 	}
 	if (platform === "win32") path = windowsShellPath(path);
-	if (path === "~") return home;
-	if (path.startsWith("~/") || (platform === "win32" && path.startsWith("~\\"))) return join(home, path.slice(2));
+	const expanded = expandHomeDir(path, home, platform);
+	if (expanded !== path) return expanded;
 	if (/^file:\/\//.test(path)) {
 		// A URL this platform cannot map (`file:///x` on Windows has no drive)
 		// stays as written: pi's tool then fails on it, and a guard must not throw.
@@ -148,12 +148,12 @@ export function normalizeToolPath(raw: string, options: ToolPathOptions = {}): s
 }
 
 /** {@link normalizeToolPath} of the spelling the tool will open from `cwd`: what a rule on the call's path judges. */
-export function openedToolPath(raw: string, cwd: string, options: ToolCallPathOptions = {}): string {
+export function openedToolPath(raw: string, cwd: string, options: ToolPathOptions = {}): string {
 	const spelling = reading().asWritten && options.tool !== "write" ? spellingOpened(raw, cwd, options) : raw;
 	return normalizeToolPath(spelling, options);
 }
 
 /** The absolute path a pi file tool resolves `raw` to from `cwd`. */
-export function resolveToolPath(raw: string, cwd: string, options: ToolCallPathOptions = {}): string {
+export function resolveToolPath(raw: string, cwd: string, options: ToolPathOptions = {}): string {
 	return place(openedToolPath(raw, cwd, options), cwd);
 }

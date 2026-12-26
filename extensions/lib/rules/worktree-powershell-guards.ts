@@ -1,6 +1,6 @@
 /**
  * Worktree-session guards for the `powershell` tool (pure): the same two
- * invariants guards.ts enforces for bash (git must verifiably target this
+ * invariants worktree-guards.ts enforces for bash (git must verifiably target this
  * session's worktree; shared-stash forms that collide with a concurrent
  * session are refused), judged on PowerShell's statement split
  * (lib/shell/powershell-rules.ts). On Windows PowerShell is the primary
@@ -16,11 +16,11 @@
 
 import { homedir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
-import { toAbsolute } from "../../lib/shell/paths.ts";
-import { gitSubcommand } from "../../lib/shell/shell-analysis.ts";
-import { powershellInjectionSyntax, powershellStatements, statementCommand } from "../../lib/shell/powershell-rules.ts";
-import { containsPath, isolated, sharedRepositoryRoots, stashReason, type WorktreeGuardContext } from "../../lib/rules/worktree-guards.ts";
-import type { WorktreeGuardRefusal } from "../../lib/rules/worktree-guard-text.ts";
+import { toAbsolute } from "../shell/paths.ts";
+import { gitSubcommand } from "../shell/shell-analysis.ts";
+import { powershellInjectionSyntax, powershellStatements, statementCommand } from "../shell/powershell-rules.ts";
+import { containsPath, isolated, sharedRepositoryRoots, stashReason, type WorktreeGuardContext } from "./worktree-guards.ts";
+import type { WorktreeGuardRefusal } from "./worktree-guard-text.ts";
 
 /** git as a word (`git`, `GIT`, `git.exe`); PowerShell resolves commands case-insensitively. */
 const mentionsGit = (text: string) => /\bgit(?:\.exe)?\b/i.test(text);

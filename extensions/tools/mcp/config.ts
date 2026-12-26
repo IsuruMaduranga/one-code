@@ -33,6 +33,8 @@ import { dirname, join, resolve } from "node:path";
 import { expandTilde } from "../../lib/profile/paths.ts";
 import { featureEnabled } from "../../lib/profile/profile.ts";
 import { type McpFile, openSources } from "../../lib/profile/sources.ts";
+import { type PluginPaths, pluginVariables } from "../../lib/plugins/plugins.ts";
+import { pluginServerName } from "./schema.ts";
 import { hashServerConfig } from "./trust.ts";
 import { isPlainObject } from "../../lib/core/plain-object.ts";
 
@@ -116,39 +118,32 @@ function asStringRecord(value: unknown): Record<string, string> | undefined {
 	return Object.keys(out).length > 0 ? out : undefined;
 }
 
-/** `$VAR` and `${VAR}` references. A string source (not a shared object) so each use gets a fresh, unshared lastIndex. */
-const ENV_VAR_SOURCE = "\\$\\{([A-Za-z_][A-Za-z0-9_]*)\\}|\\$([A-Za-z_][A-Za-z0-9_]*)";
+/** `$VAR`, `${VAR}` and `${VAR:-default}` references. A string source (not a shared object) so each use gets a fresh, unshared lastIndex. */
+const ENV_VAR_SOURCE = "\\$\\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\\}|\\$([A-Za-z_][A-Za-z0-9_]*)";
 
-/** Every env var name a value references, in order (with duplicates). The one scanner the others build on. */
-function envVarNames(value: string): string[] {
-	const names: string[] = [];
-	const pattern = new RegExp(ENV_VAR_SOURCE, "g");
-	let match = pattern.exec(value);
-	while (match) {
-		names.push(match[1] ?? match[2]);
-		match = pattern.exec(value);
-	}
-	return names;
+/** Every env var a value references, in order (with duplicates), and its default. The one scanner the others build on. */
+function envVars(value: string): Array<{ name: string; fallback?: string }> {
+	return Array.from(value.matchAll(new RegExp(ENV_VAR_SOURCE, "g")), (match) => ({ name: match[1] ?? match[3], fallback: match[2] }));
 }
 
-/** Expands $VAR and ${VAR} in a config string, as Claude Code does. */
+/** Expands $VAR, ${VAR} and ${VAR:-default} in a config string, as Claude Code does; a variable set to nothing takes its default. */
 export function expandEnv(value: string, env: Record<string, string | undefined>): string {
-	return value.replace(new RegExp(ENV_VAR_SOURCE, "g"), (_match, braced, bare) => env[braced ?? bare] ?? "");
+	return value.replace(new RegExp(ENV_VAR_SOURCE, "g"), (_match, braced, fallback, bare) => env[braced ?? bare] || (fallback ?? ""));
 }
 
 /**
- * Variables a value references that are not set. Expanding them to "" produces
+ * Variables a value references that are not set and have no default. Expanding them to "" produces
  * configuration that looks valid and fails confusingly at the server — a real
  * example being `Authorization: "Bearer ${GITHUB_PERSONAL_ACCESS_TOKEN}"`
  * becoming `"Bearer "`, which the endpoint rejects as a badly formatted header.
  */
 export function missingEnvVars(value: string, env: Record<string, string | undefined>): string[] {
-	return [...new Set(envVarNames(value).filter((name) => !env[name]))];
+	return [...new Set(envVars(value).filter(({ name, fallback }) => !env[name] && fallback === undefined).map(({ name }) => name))];
 }
 
 /** Every env var a value references, set or not — for the consent dialog (values are gone after expandEnv). */
 export function referencedEnvVars(...values: string[]): string[] {
-	return [...new Set(values.flatMap(envVarNames))];
+	return [...new Set(values.flatMap(envVars).map(({ name }) => name))];
 }
 
 /** The `type` values an entry with a `url` connects by; anything else is tried as Streamable HTTP. */
@@ -307,8 +302,8 @@ function serverMapOf(file: Record<string, unknown> | undefined, bare: boolean): 
 }
 
 export interface LoadServersOptions {
-	/** Plugin `.mcp.json` paths → plugin name; their servers are named `plugin:<plugin>:<server>` (CC's shape). */
-	pluginNames?: ReadonlyMap<string, string>;
+	/** Plugin `.mcp.json` paths → plugin; their servers are named `plugin:<plugin>:<server>` (CC's shape) and read the plugin's variables. */
+	plugins?: ReadonlyMap<string, PluginPaths>;
 	/** Called for a config file that exists but is not valid JSON (review M11: a silent drop read as "no servers configured"). */
 	onError?: (path: string, message: string) => void;
 	/** pi's own `mcp.json` files (user, then project): read in pi's format, below every Claude Code file. */
@@ -367,11 +362,13 @@ export function loadServers(
 		}
 		const servers = serverMapOf(file, extraPaths.includes(path));
 		if (!servers) continue;
-		const plugin = options.pluginNames?.get(path);
+		const plugin = options.plugins?.get(path);
+		const variables = plugin && pluginVariables(plugin);
+		const fileEnv = variables ? { ...env, ...variables } : env;
 		const piOrigin: PiOrigin | undefined =
 			path === options.piConfigs?.user ? "user" : path === options.piConfigs?.project ? "project" : undefined;
 		for (const [rawName, raw] of Object.entries(servers)) {
-			const name = plugin ? `plugin:${plugin}:${rawName}` : rawName;
+			const name = plugin ? pluginServerName(plugin.name, rawName) : rawName;
 			const problem = piOrigin ? piFormatProblem(raw ?? {}) : undefined;
 			if (problem) {
 				options.onNote?.(`MCP server "${name}" in ${path} is skipped: ${problem}.`);
@@ -379,7 +376,9 @@ export function loadServers(
 			}
 			const note = serverEntryNote(raw ?? {}, piOrigin !== undefined);
 			if (note) options.onNote?.(`MCP server "${name}" in ${path} ${note}.`);
-			const server = parseServer(name, raw ?? {}, path, env, piOrigin ? piFormat : undefined);
+			const server = parseServer(name, raw ?? {}, path, fileEnv, piOrigin ? piFormat : undefined);
+			// A plugin's server process reads the variables from its environment too.
+			if (variables && server?.kind === "stdio") server.env = { ...variables, ...server.env };
 			const inherited = byName.get(name);
 			// The same server kept in both (common while moving between the two) is not worth a warning.
 			if (!piOrigin && server && inherited?.piOrigin && hashServerConfig(server) !== hashServerConfig(inherited)) {

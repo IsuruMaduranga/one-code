@@ -54,7 +54,7 @@ import { loadPermissionSettings, normalizePermissionMode } from "../rules/settin
 import { readToolPathsAsPi } from "../rules/tool-path.ts";
 import type { PermissionBridge } from "./subagent-gate.ts";
 import { refusalText, unansweredAskReason } from "../rules/permission-text.ts";
-import { resolveForContainment, toAbsolute } from "../shell/paths.ts";
+import { conflictingPathArguments, resolveForContainment, toAbsolute } from "../shell/paths.ts";
 
 /** A directory's realpath for containment, or the path itself when nothing about it resolves. */
 export const resolvedOrSelf = (dir: string) => resolveForContainment(dir) ?? dir;
@@ -243,6 +243,9 @@ export function permissionGateFactory(
 					if (isPrivateScratchpad(candidate)) scratchpadDirPath = candidate;
 				}
 				const tool = normalizeToolName(event.toolName);
+				// As in the parent's gate: two path fields that disagree would have one judged and the other opened.
+				const conflict = isPathSubjectTool(tool) ? conflictingPathArguments(event.input as Record<string, unknown>) : undefined;
+				if (conflict) return { block: true, reason: refusalText({ kind: "conflictingPaths", fields: conflict }) };
 				const subject = extractSubject(tool, event.input as Record<string, unknown>, runCwd);
 				// Path tools (writers and the read tier) are judged by where the path
 				// resolves; both sides resolved (macOS /var → /private/var) so a real

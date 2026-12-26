@@ -7,6 +7,7 @@ import { ccToolName, matcherApplies, toolMatchCandidates, ccToolInput, nativeToo
 import { loadPluginHooks } from "../../extensions/safety/hooks/plugin-hooks.ts";
 import { applyPostToolUseOutcome, type FinishedRun, interpretHookResult, parseEnvelope } from "../../extensions/lib/rules/hook-protocol.ts";
 import { hookSettingsPaths, loadHookSettings, parseHooksBlock, resetHookSettingsCache } from "../../extensions/safety/hooks/settings.ts";
+import { pathInText } from "../../extensions/lib/plugins/plugins.ts";
 
 const ok = (stdout: string): FinishedRun => ({ exitCode: 0, timedOut: false, stdout, stderr: "" });
 
@@ -276,7 +277,7 @@ describe("plugin hooks", () => {
 		const sources = loadPluginHooks(pluginRoots(), diags);
 		expect(sources).toHaveLength(1);
 		expect(sources[0]).toMatchObject({ scope: "plugin", pluginName: "demo" });
-		expect(sources[0].config.PostToolUse?.[0]?.hooks[0]?.command).toBe(`${installPath}/bin/lint.sh`);
+		expect(sources[0].config.PostToolUse?.[0]?.hooks[0]?.command).toBe(`${pathInText(installPath)}/bin/lint.sh`);
 		expect(diags).toEqual([]);
 	});
 

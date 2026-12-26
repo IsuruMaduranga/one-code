@@ -23,7 +23,7 @@ import type { PowerShellParse } from "../../../lib/shell/powershell-parser.ts";
 import { isPathSubjectTool } from "../../../lib/rules/matcher.ts";
 import { powershellSeparators, powershellUnescaped } from "../../../lib/shell/powershell-paths.ts";
 import { isWithin, resolveForContainment, resolveThroughLinks, toAbsolute, toAbsoluteBash } from "../../../lib/shell/paths.ts";
-import { parseCommand } from "../../../lib/shell/shell-parse.ts";
+import { bashOperandPath, parseCommand } from "../../../lib/shell/shell-analysis.ts";
 
 /** One path the action names that resolves outside every working directory. */
 export interface ResolvedPathFact {
@@ -108,6 +108,21 @@ export function resolvedPathFacts(words: readonly string[], opts: ResolvedPathsO
 		facts.push({ path: word, resolvesTo });
 	}
 	return facts.length > 0 ? facts : undefined;
+}
+
+/**
+ * Whether every constant word of a shell command stays in `cwd`, as spelled
+ * and where it resolves: the gate's `git status` ran there, so a tree it found
+ * clean says nothing of `cd ../other && git reset --hard` or `rm -rf ~/other`.
+ */
+export function staysInTree(tool: "bash" | "powershell", command: string, powershellParse: PowerShellParse | undefined, cwd: string, home: string): boolean {
+	const root = resolveForContainment(cwd) ?? cwd;
+	const words = tool === "bash" ? bashPathCandidates(command) : powershellParse ? powershellPathCandidates(powershellParse) : [];
+	return words.every((word) => {
+		if (!word || word.includes("\0") || word.startsWith("/dev/")) return true;
+		const target = resolveForContainment(tool === "bash" ? bashOperandPath(cwd, word, home) : toAbsolute(cwd, powershellSeparators(word), home));
+		return target !== undefined && isWithin(root, target);
+	});
 }
 
 /**

@@ -9,7 +9,7 @@
  */
 
 import { readFileSync, statSync } from "node:fs";
-import { discoverPlugins, pluginResources, type DiscoverRoots } from "../../lib/plugins/plugins.ts";
+import { discoverPlugins, expandPluginVariables, type PluginPaths, pluginResources, pluginVariables, type DiscoverRoots } from "../../lib/plugins/plugins.ts";
 import { parseHooksBlock, type HooksSource } from "./settings.ts";
 
 interface CacheEntry {
@@ -28,9 +28,10 @@ const cache = new Map<string, CacheEntry>();
 /**
  * Read one plugin hooks.json. CC's format nests events under a "hooks" key;
  * a bare top-level events map is accepted too, defensively. Commands may
- * reference ${CLAUDE_PLUGIN_ROOT}, expanded to the plugin's install path.
+ * reference the plugin's variables, expanded here for either shell; a script
+ * they start reads them from its environment (`HooksSource.env`).
  */
-function readPluginHooksFile(hooksConfig: string, pluginName: string, pluginPath: string, diagnostics: string[]): HooksSource | undefined {
+function readPluginHooksFile(hooksConfig: string, plugin: PluginPaths, diagnostics: string[]): HooksSource | undefined {
 	let mtimeMs: number;
 	try {
 		mtimeMs = statSync(hooksConfig).mtimeMs;
@@ -52,12 +53,12 @@ function readPluginHooksFile(hooksConfig: string, pluginName: string, pluginPath
 		for (const entries of Object.values(config)) {
 			for (const entry of entries) {
 				for (const hook of entry.hooks) {
-					hook.command = hook.command.replaceAll("${CLAUDE_PLUGIN_ROOT}", pluginPath);
+					hook.command = expandPluginVariables(hook.command, plugin);
 				}
 			}
 		}
 		if (Object.keys(config).length > 0) {
-			source = { scope: "plugin", path: hooksConfig, pluginName, config };
+			source = { scope: "plugin", path: hooksConfig, pluginName: plugin.name, env: { ...pluginVariables(plugin) }, config };
 		}
 	} catch (error) {
 		fileDiagnostics.push(`${hooksConfig}: unreadable plugin hooks skipped (${error instanceof Error ? error.message : error})`);
@@ -72,7 +73,7 @@ export function loadPluginHooks(roots: DiscoverRoots, diagnostics: string[]): Ho
 	for (const plugin of discoverPlugins(roots).enabledPlugins) {
 		const { hooksConfig } = pluginResources(plugin);
 		if (!hooksConfig) continue;
-		const source = readPluginHooksFile(hooksConfig, plugin.name, plugin.path, diagnostics);
+		const source = readPluginHooksFile(hooksConfig, plugin, diagnostics);
 		if (source) sources.push(source);
 	}
 	return sources;

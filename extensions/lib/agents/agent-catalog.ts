@@ -146,11 +146,13 @@ export function parseToolList(raw: unknown): string[] | undefined {
 /**
  * An agent file's `tools` allowlist. Claude Code reads a list containing `*`
  * as "all tools", the same as no list; kept as `["*"]` the allowlist matched
- * no tool and every spawn failed.
+ * no tool and every spawn failed. A list that is there but empty (`tools: []`,
+ * `tools:`) grants none; only a file without the key gets them all.
  */
 function parseAllowlist(raw: unknown): string[] | undefined {
-	const tools = parseToolList(raw);
-	return tools?.includes("*") ? undefined : tools;
+	if (raw === undefined) return undefined;
+	const tools = parseToolList(raw) ?? [];
+	return tools.includes("*") ? undefined : tools;
 }
 
 /**
@@ -397,7 +399,9 @@ export function toolsRemovedByFlags(agent: AgentDefinition | undefined): string[
 }
 
 /** The shared MCP tools a child gets: the ones pi's tool flags kept in this session (pi's MCP rule, lib/profile/pi-tool-flags.ts). */
-export function childMcpTools<T extends { name: string }>(tools: readonly T[]): T[] {
+export function childMcpTools<T extends { name: string }>(tools: readonly T[], agent: AgentDefinition | undefined): T[] {
+	// An allowlist keeps the session's MCP tools beside the tools it names; an empty one asks for no tool at all.
+	if (agent?.tools?.length === 0) return [];
 	const flags = childFlags();
 	return flags ? tools.filter((tool) => piRegisters(flags, tool.name)) : [...tools];
 }
@@ -409,7 +413,8 @@ export function childMcpTools<T extends { name: string }>(tools: readonly T[]): 
  * "complete" with an excuse.
  */
 export function unusableAllowlistError(agent: AgentDefinition | undefined, registered: string[]): string | undefined {
-	if (!agent?.tools) return undefined;
+	// No list, or one that is empty on purpose.
+	if (!agent?.tools?.length) return undefined;
 	// A tool pi's flags removed is missing on purpose: an agent left with none of its own still starts.
 	const removed = toolsRemovedByFlags(agent);
 	const wanted = agent.tools.filter((name) => !removed.includes(name));
