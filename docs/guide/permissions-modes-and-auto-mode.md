@@ -107,7 +107,8 @@ files, so it treats the search as one that reaches it. The
 covers and say so.
 
 A wildcard (`cat sec*/key.txt`), `git grep`, a script, or a PowerShell command
-can still reach the file. To close those, turn the
+can still reach the file. So can a search of a file inside `node_modules` or
+`.git`, which One Code doesn't look into unless the rule names the folder. To close those, turn the
 [command sandbox](sandbox.md) on. Path rules in `deny` and `ask` also hold when
 the path goes through a symlink.
 

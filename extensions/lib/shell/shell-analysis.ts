@@ -220,7 +220,7 @@ export function fileArguments(command: string, args: readonly Token[]): readonly
 }
 
 /** Options with which `rg` searches hidden files too. */
-const RG_HIDDEN = /^(?:--hidden|--iglob.*|--unrestricted|-[A-Za-z]*\.[A-Za-z.]*)$/;
+const RG_HIDDEN = /^(?:--hidden|--unrestricted|-[A-Za-z]*\.[A-Za-z.]*)$/;
 
 /** Whether `rg` searches hidden files too: one of those options, or `-u` twice, together or apart. */
 function searchesHidden(words: readonly string[]): boolean {
@@ -229,13 +229,14 @@ function searchesHidden(words: readonly string[]): boolean {
 
 /**
  * A file glob of `grep --include` or `rg -g` as a test on a base name;
- * undefined for one this reads no further (a path, a class, a `?`, and for
- * `grep` a brace, which it takes as a plain character).
+ * undefined for one this reads no further (a path, a class, a `?`, for
+ * `grep` a brace, which it takes as a plain character, and one of many
+ * stars, whose test on a long name could take minutes).
  */
-function nameGlob(glob: string, braces: boolean): RegExp | undefined {
-	if (/[/?[\]\\]/.test(glob) || (!braces && /[{}]/.test(glob))) return undefined;
+function nameGlob(glob: string, braces: boolean, ignoreCase: boolean): RegExp | undefined {
+	if (/[/?[\]\\]/.test(glob) || (!braces && /[{}]/.test(glob)) || (glob.match(/\*+/g) ?? []).length > 3) return undefined;
 	const source = glob.replace(/[.+^$()|]/g, "\\$&").replace(/\*+/g, ".*").replace(/\{([^{}]*)\}/g, (_, words: string) => `(?:${words.replace(/,/g, "|")})`);
-	return /[{}]/.test(source) ? undefined : new RegExp(`^${source}$`);
+	return /[{}]/.test(source) ? undefined : new RegExp(`^${source}$`, ignoreCase ? "i" : "");
 }
 
 /**
@@ -261,17 +262,14 @@ export function searchedFolders(command: string, args: readonly Token[], piped: 
 	const kept: (RegExp | undefined)[] = [];
 	const left: RegExp[] = [];
 	const leftFolders: RegExp[] = [];
-	words.forEach((word, at) => {
-		const [, long, longValue, short, shortValue] = /^(?:(--include|--exclude|--exclude-dir|--glob)(?:=(.+))?|(-g)(.+)?)$/.exec(word) ?? [];
-		const option = long ?? short;
-		const value = longValue ?? shortValue ?? words[at + 1];
-		if (!option || value === undefined || rg !== /^(?:-g|--glob)$/.test(option)) return;
+	for (const { option, value } of check.ok ? check.parsed.values : []) {
+		if (!(rg ? /^(?:-g|--i?glob)$/ : /^--(?:include|exclude|exclude-dir)$/).test(option)) continue;
 		const negated = rg && value.startsWith("!");
-		const glob = nameGlob(negated ? value.slice(1) : value, rg);
+		const glob = nameGlob(negated ? value.slice(1) : value, rg, option === "--iglob" || (check.ok && check.parsed.seen.has("--glob-case-insensitive")));
 		if (!negated && !option.startsWith("--exclude")) kept.push(glob);
 		else if (glob) (option === "--exclude-dir" ? leftFolders : left).push(glob);
-	});
-	const hidden = !rg || searchesHidden(words) || kept.length > 0;
+	}
+	const hidden = !rg || !check.ok || searchesHidden(words) || kept.length > 0;
 	return {
 		folders: operands.length > 0 ? operands.map(({ value }) => (/[*?[{]/.test(value) ? value.replace(/[^/]*[*?[{].*$/s, "") || "." : value)) : ["."],
 		unknown: operands.some((operand) => "dynamic" in operand && operand.dynamic !== undefined),

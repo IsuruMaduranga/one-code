@@ -491,7 +491,6 @@ function backgroundExtension(pi: ExtensionAPI) {
 				stop();
 			});
 			const record = (chunk: string) => {
-				if (!within(Buffer.byteLength(chunk))) return;
 				if (stored.length + chunk.length > STORED_OUTPUT_CAP) overflowed = true;
 				stored = tailCap(`${stored}${chunk}`, STORED_OUTPUT_CAP, text.monitor.earlierTruncated);
 				if (!chunk || spoolFailed) return;
@@ -644,7 +643,9 @@ function backgroundExtension(pi: ExtensionAPI) {
 				// Streaming decoders: a UTF-8 character split across reads stays whole.
 				const stdoutText = new StringDecoder("utf8");
 				const stderrText = new StringDecoder("utf8");
+				// Counted as received: the splitter drops blank lines and overwritten progress.
 				child.stdout?.on("data", (chunk: Buffer) => {
+					if (!within(chunk.length)) return;
 					for (const line of lines.push(stdoutText.write(chunk))) onEvent(line);
 				});
 				const stderrRecord = (text: string) => {
@@ -652,6 +653,7 @@ function backgroundExtension(pi: ExtensionAPI) {
 					record(stopRequested ? withoutJobReport(text) : text);
 				};
 				child.stderr?.on("data", (chunk: Buffer) => {
+					if (!within(chunk.length)) return;
 					stderrRecord(stderrText.write(chunk));
 				});
 				// Exit plus a short stdio grace, not `close` (lib/shell-run/process-tree.ts).
@@ -685,6 +687,7 @@ function backgroundExtension(pi: ExtensionAPI) {
 					return startFailed({ kind: "socketFailed", url: params.ws!.url, osMessage: (error as Error).message });
 				}
 				ws.addEventListener("message", (event) => {
+					if (!within(typeof event.data === "string" ? Buffer.byteLength(event.data) : binaryFrameBytes(event.data))) return;
 					onEvent(typeof event.data === "string" ? event.data : `[binary frame, ${binaryFrameBytes(event.data)} bytes]`);
 				});
 				ws.addEventListener("error", () => end("failed", "websocket error"));

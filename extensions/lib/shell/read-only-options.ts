@@ -81,6 +81,8 @@ export interface ParsedOptions<W extends Word = Word> {
 	positionals: W[];
 	/** Values of `fileValues` options: files the command reads (an attached value is a word of its own). */
 	fileValues: Word[];
+	/** Every value an option took, with the option as written in the table. */
+	values: { option: string; value: string }[];
 	/** Every option seen, as written in the table (`-e`, `--regexp`). */
 	seen: Set<string>;
 }
@@ -126,13 +128,15 @@ const LENIENT: OptionSpec = { options: {}, lenient: true };
  * `maxPositionals`. `--` ends the options; `-` alone is an operand (stdin).
  */
 export function checkOptions<W extends Word>(spec: OptionSpec, args: readonly W[]): OptionCheck<W> {
-	const parsed: ParsedOptions<W> = { positionals: [], fileValues: [], seen: new Set() };
+	const parsed: ParsedOptions<W> = { positionals: [], fileValues: [], values: [], seen: new Set() };
 	const fileValueOptions = new Set(spec.fileValues ?? []);
 	let endOfOptions = false;
 
-	/** Record an option's value when it names a file; a separate word keeps its glob flag. */
+	/** Record an option's value, and the file it names; a separate word keeps its glob flag there. */
 	const takeValue = (option: string, value: string | W | undefined) => {
-		if (value === undefined || !fileValueOptions.has(option)) return;
+		if (value === undefined) return;
+		parsed.values.push({ option, value: typeof value === "string" ? value : value.value });
+		if (!fileValueOptions.has(option)) return;
 		parsed.fileValues.push(typeof value === "string" ? { value } : value);
 	};
 

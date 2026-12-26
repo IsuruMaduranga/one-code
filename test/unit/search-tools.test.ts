@@ -73,6 +73,7 @@ describe("the rows of a denied file, in a worktree", () => {
 		git("commit", "-q", "--allow-empty", "-m", "x");
 		const worktree = join(cwd, "wt");
 		git("worktree", "add", "-q", worktree);
+		for (const root of [cwd, worktree]) writeUnder(root, "secrets/key.txt");
 		// The checkout's own file, which the worktree has no copy of, for a profile that reads one.
 		const settings = settingsSources(cwd, home).findLast(isRepoFile)?.path ?? productSettingsPath(home);
 		writeUnder(dirname(settings), basename(settings), JSON.stringify({ permissions: { deny: ["Read(secrets/**)"] } }));

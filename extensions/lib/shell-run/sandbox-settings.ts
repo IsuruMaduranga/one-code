@@ -800,8 +800,12 @@ export function sandboxFilesystem(settings: SandboxSettings, scope: SandboxScope
 export function sandboxCommandFilesystem(settings: SandboxSettings, scope: SandboxScope, host: SandboxHost = {}): SandboxFilesystem<SandboxPathEntry> {
 	const rules = filesystemRules(settings, scope, host);
 	const linux = (host.platform ?? process.platform) === "linux";
-	const globs = [...rules.denyWrite, ...rules.denyRead].flatMap((entry) => (typeof entry !== "string" && entry.kind === "expand" ? [entry.glob] : []));
-	const expanded = globs.length > 0 ? expandDenyGlobs(globs, host.walkBudget) : new Map<string, SandboxPathEntry[]>();
+	// Each list walks apart: a folder one denies whole ends its walk there, and the other may name a file inside.
+	const expanded = new Map<string, SandboxPathEntry[]>();
+	for (const list of [rules.denyWrite, rules.denyRead]) {
+		const globs = list.flatMap((entry) => (typeof entry !== "string" && entry.kind === "expand" ? [entry.glob] : []));
+		for (const [glob, found] of globs.length > 0 ? expandDenyGlobs(globs, host.walkBudget) : []) expanded.set(glob, [...(expanded.get(glob) ?? []), ...found]);
+	}
 	const entries = (entry: string | RuleDenyPath | ProtectedPath): SandboxPathEntry[] => {
 		if (typeof entry === "string") return [entry];
 		if (entry.kind === "protected") return linux ? linuxProtectedEntries(entry.path, host.exists) : [entry.path];

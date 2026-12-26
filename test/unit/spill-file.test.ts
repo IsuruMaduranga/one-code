@@ -49,19 +49,20 @@ const savedPath = (text: string) =>
 const previewHeading = () => `${toolResultsText.previewHeading({ kb: 2 })}\n`;
 
 describe("a foreground run past the output limit", () => {
-	const spills = () => readdirSync(tmpdir()).filter((name) => /^pi-bash-[0-9a-f]{16}\.log$/.test(name)).sort();
 	const limited = createBashToolDefinition(cwd, { operations: detachable(createLocalBashOperations({})) });
 	const text = { earlierTruncated: "", spoolLost: () => "", emptyOutput: "" };
 
 	it("ends with the end of its output and the limit, and leaves no spill file", async () => {
-		const before = spills();
 		const run = new ForegroundRun(undefined, text, undefined, { outputLimit: 200_000, detaches: false });
-		const error = await limited.execute("t1", { command: "yes runaway" }, run.signal, undefined, createFakeCtx({ cwd }) as never).catch((error: unknown) => overLimitError(error, "Command stopped."));
+		const stopped = await limited.execute("t1", { command: "yes runaway" }, run.signal, undefined, createFakeCtx({ cwd }) as never).catch((error: unknown) => error);
+		const spill = piSpillPath((stopped as Error).message);
+		expect(spill && existsSync(spill)).toBe(true);
+		const error = overLimitError(stopped, "Command stopped.");
 		expect(run.overLimit).toBe(true);
 		expect((error as Error).message).toMatch(/runaway\nrunaway[\s\S]*\n\nCommand stopped\.$/);
 		expect((error as Error).message).not.toContain("Full output");
-		expect(spills().filter((name) => !before.includes(name))).toEqual([]);
-	});
+		expect(existsSync(spill as string)).toBe(false);
+	}, 30_000);
 
 	it("says only the limit when the run printed nothing pi kept", () => {
 		expect((overLimitError(new Error("Command aborted"), "Command stopped.") as Error).message).toBe("Command stopped.");

@@ -227,6 +227,20 @@ describe.skipIf(process.platform === "win32")("the permission deny rules in the 
 		}
 	});
 
+	it("still denies a write inside a folder another rule denies reading whole", () => {
+		const root = mkdtempSync(join(tmpdir(), "sandbox-lists-"));
+		try {
+			writeUnder(root, "a/keys/prod.yaml");
+			const settings: SandboxSettings = { ...ON, denyRulePaths: { write: ["**/prod.yaml", "keys"], read: ["keys"] } };
+			const lists = sandboxCommandFilesystem(settings, { cwd: root, writableDirs: [], protectedFiles: [] }, { home, platform: "linux" });
+			const at = (...parts: string[]) => ({ path: join(root, ...parts), literal: true });
+			expect(sandboxCommandFilesystem({ ...settings, denyRulePaths: { write: ["**/prod.yaml"], read: ["keys"] } }, { cwd: root, writableDirs: [], protectedFiles: [] }, { home, platform: "linux" }).denyWrite).toEqual([at("a", "keys", "prod.yaml")]);
+			expect(lists.denyRead.filter((entry) => typeof entry !== "string")).toEqual([at("a", "keys")]);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
 	describe("a glob expanded per command", () => {
 		let root: string;
 		const put = (...parts: string[]) => {

@@ -8,7 +8,7 @@ import { writeUnder } from "./helpers/memory-entries.ts";
 
 let cwd: string;
 beforeAll(() => {
-	cwd = realpathSync(mkdtempSync(join(tmpdir(), "read-rules-")));
+	cwd = realpathSync.native(mkdtempSync(join(tmpdir(), "read-rules-")));
 	for (const file of [".env", "packages/api/.env", "secrets/key.txt", "src/main.ts", "node_modules/pkg/.env"]) writeUnder(cwd, file);
 	symlinkSync(join(cwd, "secrets"), join(cwd, "link"), "junction");
 });
@@ -53,7 +53,7 @@ describe("a shell search of a folder that holds a file a Read rule names", () =>
 	const verdict = (command: string, rule = "Read(.env)", mode: PermissionMode = "auto", list: "deny" | "ask" = "deny") =>
 		decide({ mode, toolName: "bash", subject: command, cwd, allow: parseRules(["Bash(grep:*)", "Bash(rg:*)", "Bash(cd:*)", "Bash(cat:*)", "Bash(pwd)"]), deny: [], ask: [], [list]: parseRules([rule]) } as Parameters<typeof decide>[0]).decision;
 
-	it.each(["grep -r KEY .", "grep -rn KEY", "grep -R KEY packages", "cd packages && grep -r KEY .", "rg --hidden KEY", "rg -uu KEY .", "rg -g '.e*' KEY", "grep -r --include='.*' KEY .", "grep -2rn KEY .", "rg -u -u KEY", "rg --hidden KEY < /dev/null", "cat x | rg --hidden --files", "cat x | rg --hidden -f -", 'grep -r KEY "$PWD"', "grep -r KEY $(pwd)", "cd src && cd - && grep -r KEY .", "grep -r KEY pack*", "grep -r KEY {packages,src}", "grep -r --exclude='{.env,x}' KEY ."])("is not approved by itself: %s", (command) => {
+	it.each(["grep -r KEY .", "grep -rn KEY", "grep -R KEY packages", "cd packages && grep -r KEY .", "rg --hidden KEY", "rg -uu KEY .", "rg -g '.e*' KEY", "grep -r --include='.*' KEY .", "grep -2rn KEY .", "rg -u -u KEY", "rg --hidden KEY < /dev/null", "cat x | rg --hidden --files", "cat x | rg --hidden -f -", 'grep -r KEY "$PWD"', "grep -r KEY $(pwd)", "cd src && cd - && grep -r KEY .", "grep -r KEY pack*", "grep -r KEY {packages,src}", "grep -r --exclude='{.env,x}' KEY .", "grep -r -e --exclude=.env .", "grep -re --exclude=.env .", "grep -r KEY . -- --exclude=.env", "rg --glob-case-insensitive -g '.E*' KEY", "rg --iglob '.E*' -g '*.ts' KEY", `grep -r --exclude='${"*a".repeat(12)}' KEY .`])("is not approved by itself: %s", (command) => {
 		expect(verdict(command)).toBe("classify");
 		expect(verdict(command, "Read(.env)", "default")).toBe("ask");
 		expect(verdict(command, "Read(.env)", "dontAsk")).toBe("deny");
@@ -105,6 +105,8 @@ describe("deniedRead", () => {
 		expect(deniedRead(["Read(.env)"], join(cwd, "packages"), cwd)?.("api/.env")).toBe(true);
 		expect(deniedRead(["Read(secrets/**)"], join(cwd, "link"), cwd)?.("key.txt")).toBe(true);
 		expect(deniedRead(["Read(secrets/**)"], join(cwd, "src"), cwd)?.("main.ts")).toBe(false);
+		// Matched text that reads like a row of another file.
+		expect(deniedRead(["Read(*.pem)"], cwd, cwd)?.("src/main.ts:1: see server.pem")).toBe(false);
 	});
 });
 
