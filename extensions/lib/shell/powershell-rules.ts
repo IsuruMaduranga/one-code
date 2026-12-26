@@ -399,21 +399,43 @@ export function powershellInjectionSyntax(command: string): string | undefined {
 	return undefined;
 }
 
-/** The `-Command`/`-c` script of a nested `pwsh …` / `powershell …` statement, if any. */
+/** What can stand before the command a statement runs: an assignment, a flow keyword, the call and dot-source operators. */
+const BEFORE_COMMAND = /^(?:(?:\[[^\]]*\]\s*)*\$[\w:{}]+(?:\.\w+|\[[^\]]*\])*\s*(?:[-+*/%]|\?\?)?=\s*|(?:return|throw|exit)\s+|&\s*|\.\s+)+/i;
+
+/**
+ * The statement with only its command left in front: `$x = git push`,
+ * `& 'git' push`, ``g`it push`` and `return git push` all run `git push`, and
+ * `Microsoft.PowerShell.Management\Remove-Item x` runs `Remove-Item x`.
+ */
+function calledCommand(statement: string): string {
+	const line = statement.trim();
+	const called = line.replace(BEFORE_COMMAND, "");
+	// A quoted name is a command after `&` or `.`, or with arguments; alone it is a string.
+	const operator = /[&.]\s*$/.test(line.slice(0, line.length - called.length));
+	const [, quoted, args] = /^['"‘’‚‛“”„]([^'"‘’‚‛“”„]+)['"‘’‚‛“”„](\s[^]*)?$/.exec(called) ?? [];
+	const unquoted = quoted !== undefined && (operator || args) ? `${quoted}${args ?? ""}` : called;
+	return unquoted.replace(/^\S+/, (name) => name.replaceAll("`", "").replace(/^Microsoft\.[\w.]+\\/i, ""));
+}
+
+/** The script a nested `pwsh -Command …`, `cmd /c …` or `Invoke-Expression …` statement runs, if any. */
 function nestedShellScript(statement: string): string | undefined {
 	const cmd = statementCommand(statement);
-	if (cmd !== "pwsh" && cmd !== "powershell") return undefined;
-	const match = /\s-(?:c|command)\s+(.*)$/is.exec(statement);
-	if (!match) return undefined;
-	const raw = match[1].trim();
-	const quoted = /^(['"])([\s\S]*)\1$/.exec(raw);
+	const script =
+		cmd === "invoke-expression"
+			? /^\S+\s+(?:-c\w*\s+)?(.*)$/is
+			: cmd === "pwsh" || cmd === "powershell" || cmd === "cmd"
+				? /\s[-/](?:c|k|co|com|comm|comma|comman|command)\s+(.*)$/is
+				: undefined;
+	const raw = script?.exec(statement.trim())?.[1].trim();
+	const quoted = /^(['"])([\s\S]*)\1$/.exec(raw ?? "");
 	return quoted ? quoted[2] : raw;
 }
 
 /**
  * Every spelling a deny/ask pattern is tested against: the whole line, each
- * statement raw, each statement with its command word canonicalized, and a
- * nested `pwsh -Command '…'` script expanded recursively — so `PowerShell(Remove-Item:*)`
+ * statement raw, each statement from the command it calls with that word
+ * canonicalized, and a nested `pwsh -Command '…'` script expanded
+ * recursively, so `PowerShell(Remove-Item:*)`
  * as a deny catches `ls; rm -r x`, `del x`, and `pwsh -c "rm x"` alike. The
  * bash counterpart is `bashMatchForms`; as there, widening here can only make
  * the gate stricter.
@@ -422,13 +444,14 @@ export function powershellMatchForms(command: string, depth = 0): string[] {
 	const forms = new Set<string>();
 	const trimmed = command.trim();
 	if (!trimmed) return [];
-	forms.add(trimmed);
-	forms.add(canonicalizeStatement(trimmed));
+	const add = (statement: string) => {
+		for (const spelling of [statement, calledCommand(statement)]) forms.add(spelling).add(canonicalizeStatement(spelling));
+	};
+	add(trimmed);
 	if (depth > 4) return [...forms];
 	for (const statement of powershellStatements(trimmed) ?? []) {
-		forms.add(statement);
-		forms.add(canonicalizeStatement(statement));
-		const nested = nestedShellScript(statement);
+		add(statement);
+		const nested = nestedShellScript(calledCommand(statement));
 		if (nested) for (const form of powershellMatchForms(nested, depth + 1)) forms.add(form);
 	}
 	// A rough split on every separator and grouping character, quotes ignored:
@@ -437,9 +460,7 @@ export function powershellMatchForms(command: string, depth = 0): string[] {
 	// the same rough split for an unparseable line).
 	for (const piece of trimmed.split(ROUGH_SEPARATORS)) {
 		const part = piece.trim();
-		if (!part) continue;
-		forms.add(part);
-		forms.add(canonicalizeStatement(part));
+		if (part) add(part);
 	}
 	return [...forms];
 }
