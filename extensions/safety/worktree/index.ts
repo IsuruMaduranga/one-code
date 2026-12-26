@@ -29,7 +29,7 @@ import { REMINDER_CHANNEL } from "../../lib/request/reminders.ts";
 import { absoluteFrom, comparablePath, tryRealpath } from "../../lib/profile/paths.ts";
 import { WORKTREE_CHANNEL, type WorktreeLocation } from "../../lib/agents/worktree-channel.ts";
 import { namesGit, unlistedWorktreesReason, worktreeBashGuardReason } from "../../lib/rules/worktree-guards.ts";
-import { worktreePowershellGuardReason } from "./powershell-guards.ts";
+import { worktreePowershellGuardReason } from "../../lib/rules/worktree-powershell-guards.ts";
 import { bashParserReady } from "../../lib/shell/bash-parser.ts";
 import { ORIGINAL_COMMAND_CHANNEL, type OriginalCommandRecord } from "../../lib/shell/original-command.ts";
 import { requireText } from "../../lib/profile/profile.ts";

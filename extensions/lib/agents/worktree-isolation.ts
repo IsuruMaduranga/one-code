@@ -31,6 +31,7 @@ import { isWithin, isWritingTool, pathArgument, resolveForContainment, toAbsolut
 import { analyzeShellCommand } from "../shell/shell-analysis.ts";
 import { namesGit, unlistedWorktreesReason, worktreeBashGuardReason } from "../rules/worktree-guards.ts";
 import { openedToolPath } from "../rules/tool-path.ts";
+import { worktreePowershellGuardReason } from "../rules/worktree-powershell-guards.ts";
 import type { WorktreeGuardRefusal } from "../rules/worktree-guard-text.ts";
 import { worktreeGuardText } from "../rules/worktree-guard-text.ts";
 
@@ -178,9 +179,11 @@ export function worktreeBashWriteGuardReason(input: { command: string; cwd: stri
  * inline extension so it loads AHEAD of the permission gate — the same
  * guard-before-permissions layering the main session gets from extension load
  * order (worktree before permissions, findings §3). buildAgentLoader places it
- * first in `extensionFactories`; keep it there. Three checks: bash git operations
- * must target the worktree (extensions/lib/rules/worktree-guards.ts), and writes — by file
- * tool or by shell command — must land in it.
+ * first in `extensionFactories`; keep it there. Three checks: git run in bash
+ * or PowerShell must target the worktree (extensions/lib/rules/worktree-guards.ts,
+ * worktree-powershell-guards.ts), and writes, by file tool or by bash command,
+ * must land in it. A PowerShell command's own writes are not modelled: the
+ * permission gate judges them.
  */
 export function worktreeGuardFactory(cwd: string): InlineExtension {
 	return {
@@ -194,13 +197,15 @@ export function worktreeGuardFactory(cwd: string): InlineExtension {
 				const isolation = worktreeIsolationFor(runCwd);
 				if (!isolation) return undefined;
 				const input = (event.input ?? {}) as Record<string, unknown>;
-				if (event.toolName === "bash") {
+				if (event.toolName === "bash" || event.toolName === "powershell") {
 					if (typeof input.command !== "string") return undefined;
 					// Every worktree of the repository, as the main session's guard checks: a linked one may live outside the shared root.
 					const others = namesGit(input.command) ? await repositoryWorktrees(isolation.worktreePath) : [];
 					if (others === undefined) return block(unlistedWorktreesReason(isolation.worktreePath));
+					const git = { command: input.command, worktreePath: isolation.worktreePath, sharedRoot: isolation.sharedRoot, otherWorktrees: others };
+					if (event.toolName === "powershell") return block(worktreePowershellGuardReason(git));
 					return block(
-						worktreeBashGuardReason({ command: input.command, worktreePath: isolation.worktreePath, sharedRoot: isolation.sharedRoot, otherWorktrees: others }) ??
+						worktreeBashGuardReason(git) ??
 							worktreeBashWriteGuardReason({ command: input.command, cwd: runCwd, isolation }),
 					);
 				}

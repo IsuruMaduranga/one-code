@@ -95,6 +95,19 @@ describe("worktreeGuardFactory", () => {
 		}
 	});
 
+	it("refuses PowerShell git aimed at the shared checkout, as in the main session", async () => {
+		const { handler, cwd } = guardedCwd();
+		initTestRepo(cwd);
+		registerWorktreeIsolation(cwd, resolve("/repo"));
+		try {
+			const result = await handler({ toolName: "powershell", input: { command: "Set-Location /repo; git reset --hard" } });
+			expect(result).toEqual({ block: true, reason: worded({ kind: "gitTarget", worktreePath: cwd, problem: { kind: "sharedTarget", target: resolve("/repo") } }) });
+			expect(await handler({ toolName: "powershell", input: { command: "git status" } })).toBeUndefined();
+		} finally {
+			releaseWorktreeIsolation(cwd);
+		}
+	});
+
 	it("does not guard bash in a run with no registered worktree", async () => {
 		const { handler } = guardedCwd();
 		expect(
