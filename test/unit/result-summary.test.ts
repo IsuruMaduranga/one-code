@@ -55,6 +55,10 @@ describe("readSummary", () => {
 		expect(readSummary({ content: [text("Read image file [image/png]\n[Image omitted: could not be resized below the inline image size limit.]")] }, {})).toBeUndefined();
 		// Since pi 1.11 the note names the file.
 		expect(readSummary({ content: [text("Read image file shots/a [1].png [image/png]\n[Image omitted: could not be resized below the inline image size limit.]")] }, {})).toBeUndefined();
+		// A text file that starts like the note is counted as text, and quickly however long its line is.
+		const started = performance.now();
+		expect(readSummary({ content: [text(`Read image file ${"[ ".repeat(24_000)}x`)] }, {})).toEqual({ kind: "lines", count: 1 });
+		expect(performance.now() - started).toBeLessThan(500);
 		expect(readSummary({ content: [text("Read image file [image/bmp]\n[Image omitted: could not be converted to a supported inline image format.]")] }, {})).toBeUndefined();
 	});
 
