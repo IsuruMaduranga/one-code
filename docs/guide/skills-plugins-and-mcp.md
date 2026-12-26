@@ -55,7 +55,7 @@ directory, never in the skill files.
 
 ### Bundled skills
 
-Six of Claude Code's built-in skills ship with One Code:
+Seven of Claude Code's built-in skills ship with One Code:
 
 - `loop`: run a prompt on an interval, or let the model self-pace it. See
   [Scheduled wake-ups and loops](tasks-and-background-work.md#scheduled-wake-ups-and-loops).
@@ -66,6 +66,8 @@ Six of Claude Code's built-in skills ship with One Code:
 - `fewer-permission-prompts`: scan your usage and propose an allowlist.
 - `artifact-design`: the page rules the model follows before publishing an
   artifact. See [Artifacts](tools.md#artifacts).
+- `workflow-authoring`: the script reference the model loads before it writes
+  a workflow. See [Ultracode workflows](subagents-and-workflows.md#ultracode-workflows).
 
 A skill of the same name in your user or project skills folder takes
 precedence over the bundled one.
