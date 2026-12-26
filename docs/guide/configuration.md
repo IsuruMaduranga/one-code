@@ -231,6 +231,14 @@ its files, from the nearest directory that has a project marker such as
 `package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`, or `pom.xml`. A
 server that crashes is restarted twice, then disabled for the session.
 
+`rust-analyzer` and `jdtls` run the project's own build code, so they start
+only in a project you trust. One Code asks the first time and remembers the
+answer in `~/.onecode/lsp/trusted-projects.json`; `/lsp trust` allows the
+current project ahead of time. With the command sandbox on,
+`typescript-language-server` asks too, because it runs the project's own
+TypeScript. In a run with no terminal interface these servers stay off until
+the project is trusted. A server a plugin configures never asks.
+
 If the project's TypeScript installation lacks `lib/tsserver.js`
 (TypeScript 7's native compiler), the server can't start; One Code
 reports this. Install a TypeScript 5.x development dependency in that
