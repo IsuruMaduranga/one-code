@@ -17,13 +17,13 @@
 import { childWriteWatcher } from "../../lib/agents/child-writes.ts";
 import { randomBytes } from "node:crypto";
 import os from "node:os";
-import { getAgentDir, type ModelRuntime, SessionManager, type ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { type AgentSession, getAgentDir, type ModelRuntime, SessionManager, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { type Api, type Model, validateToolArguments } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { whenAborted } from "../../lib/core/abort.ts";
 import { persistIfLarge, sessionResultsDir } from "../../lib/request/persisted-output.ts";
-import { createSharedModelRuntime, disposeChildSession, finalAssistantText, openChildSession } from "../../lib/agents/agent-loader.ts";
+import { createSharedModelRuntime, disposeChildSession, finalAssistantText, openChildSession, promptChild } from "../../lib/agents/agent-loader.ts";
 import { modelSpec as modelSpecOf, supportsImageInput } from "../../lib/models/model-policy.ts";
 import { isModelUnavailableError } from "../../lib/models/classifier-model.ts";
 import { agentPromptIdentity, PrefixWarmGate, prefixWarmKey } from "../../lib/side-calls/prefix-warm-gate.ts";
@@ -372,7 +372,7 @@ export class AgentRunner {
 			// A stop during the waits above (MCP tools still connecting, the warm
 			// gate) aborted a session that was idle: never send the first request.
 			if (signal.aborted) throw new WorkflowScriptError(workflowResultText.runStop({ kind: "agentAborted" }));
-			await session.prompt(this.buildPrompt(prompt, Boolean(opts.schema)));
+			await promptChild(session, this.buildPrompt(prompt, Boolean(opts.schema)), () => signal.aborted);
 			if (signal.aborted) throw new WorkflowScriptError(workflowResultText.runStop({ kind: "agentAborted" }));
 
 			let value: unknown;
@@ -460,14 +460,14 @@ export class AgentRunner {
 	}
 
 	private async resolveStructuredOutput(
-		session: { prompt(text: string): Promise<void>; messages: AgentMessage[] },
+		session: AgentSession,
 		capture: { called: boolean; value: unknown },
 		signal: AbortSignal,
 		tool: ToolDefinition,
 	): Promise<unknown> {
 		for (let attempt = 0; attempt < MAX_SCHEMA_RETRIES && !capture.called; attempt++) {
 			if (signal.aborted) throw new WorkflowScriptError(workflowResultText.runStop({ kind: "agentAborted" }));
-			await session.prompt(workflowResultText.structuredNudge);
+			await promptChild(session, workflowResultText.structuredNudge, () => signal.aborted);
 		}
 		if (capture.called) return capture.value;
 		const extracted = extractStructuredOutput(finalAssistantText(session.messages), tool);

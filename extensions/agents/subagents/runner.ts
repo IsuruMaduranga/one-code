@@ -21,7 +21,7 @@ import { WEB_FETCH_AGENT } from "../../lib/agents/web-fetch-agent.ts";
 import { type AgentSession, type ExtensionAPI, type ExtensionError, getAgentDir, SessionManager, SettingsManager, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { Api, Message, Model } from "@earendil-works/pi-ai";
 import { whenAborted } from "../../lib/core/abort.ts";
-import { type AgentLoaderOptions, buildAgentLoader, createSharedModelRuntime, disposeChildSession, openChildSession } from "../../lib/agents/agent-loader.ts";
+import { type AgentLoaderOptions, buildAgentLoader, createSharedModelRuntime, disposeChildSession, openChildSession, promptChild } from "../../lib/agents/agent-loader.ts";
 import { agentPromptIdentity, PrefixWarmGate, prefixWarmKey, type Release } from "../../lib/side-calls/prefix-warm-gate.ts";
 import type { PermissionBridge } from "../../lib/agents/subagent-gate.ts";
 import type { HookBridge } from "../../lib/agents/hook-bridge.ts";
@@ -659,7 +659,7 @@ export class SubagentRuntime {
 					// including one that landed during construction or the prefix wait.
 					// No template/command expansion: a task starting with "/" is text, not
 					// a command lookup (pi's own sendUserMessage does the same — L2).
-					if (!tracker.aborted) await session.prompt(options.task, { expandPromptTemplates: false });
+					if (!tracker.aborted) await promptChild(session, options.task, () => tracker.aborted !== undefined, { expandPromptTemplates: false });
 				} finally {
 					releasePrefix?.(false);
 				}
@@ -704,6 +704,8 @@ export class SubagentRuntime {
 		let spawnNote = built.note;
 		let exited = false;
 		let exitPromise: Promise<void> | undefined;
+		/** Settles once every prompt handed to pi has. */
+		let running: Promise<unknown> = Promise.resolve();
 		let turnActive = false;
 		const canStartTurn = () => !turnActive && !tracker.runStarted && session.isIdle;
 		let firstTurn = true;
@@ -772,7 +774,11 @@ export class SubagentRuntime {
 				turnTimer.unref?.();
 			};
 			// No template/command expansion: a task starting with "/" is text (L2).
-			const prompt = () => session.prompt(message, { expandPromptTemplates: false });
+			const prompt = () => {
+				const run = promptChild(session, message, () => exited || tracker.aborted !== undefined, { expandPromptTemplates: false });
+				running = Promise.allSettled([running, run]);
+				return run;
+			};
 			// The first turn waits for a sibling with the same prefix to start
 			// streaming (admitPrefix); later turns continue a unique history.
 			let prompting: Promise<void>;
@@ -856,6 +862,9 @@ export class SubagentRuntime {
 				// pi has already ended (its settle event not yet here) finished on its
 				// own, and is reported as it ended: the kill cut nothing short.
 				markInterruptedTurn(tracker, session);
+				// A prompt pi is still preparing stops when its run starts (promptChild):
+				// disposed under it, the session would run the turn with no one listening.
+				const starting = turnActive && !tracker.runStarted ? running : undefined;
 				finishTurn(tracker.turnOutcome());
 				// onExit only after the abort settles: it triggers worktree cleanup,
 				// which must not race an aborting session still writing files. The
@@ -864,6 +873,7 @@ export class SubagentRuntime {
 				return (exitPromise = session
 					.abort()
 					.catch(() => undefined)
+					.then(() => starting)
 					.then(async () => {
 						discard();
 						await Promise.resolve(options.onExit?.()).catch(() => undefined);

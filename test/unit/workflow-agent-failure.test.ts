@@ -8,8 +8,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage, type FauxResponseStep, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
+import { AgentSession } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AgentRunner } from "../../extensions/agents/workflow/agent-session.ts";
+import { workflowResultText } from "../../extensions/agents/workflow/text.ts";
 import { subagentResultText } from "../../extensions/lib/agents/subagent-text.ts";
 import { scriptModel } from "./helpers/scripted-model.ts";
 
@@ -53,4 +55,18 @@ it("names the provider error when no structured output came", async () => {
 
 it("returns the answer of a turn that finished", async () => {
 	await expect(call([readFirst(), fauxAssistantMessage("The file says hello.")])).resolves.toMatchObject({ value: "The file says hello." });
+});
+
+it("sends no request when the run stops while pi prepares the prompt", async () => {
+	const faux = scriptModel([fauxAssistantMessage("Done.")]);
+	const controller = new AbortController();
+	const prompt = AgentSession.prototype.prompt;
+	vi.spyOn(AgentSession.prototype, "prompt").mockImplementation(function (this: AgentSession, ...args) {
+		const run = prompt.apply(this, args);
+		controller.abort();
+		return run;
+	});
+	const runner = await AgentRunner.create({ cwd: dir, defaultModel: faux.getModel() });
+	await expect(runner.run("report the file", {}, controller.signal)).rejects.toThrow(workflowResultText.runStop({ kind: "agentAborted" }));
+	expect(faux.state.callCount).toBe(0);
 });
