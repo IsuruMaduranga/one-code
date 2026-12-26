@@ -161,8 +161,9 @@ Haiku. The content is the same either way; only the placement differs.
   the new session's footer total.
 - `/lsp` diagnostics from a subagent's edits surface in the parent's
   context, not the subagent's. This matches Claude Code.
-- Subagents run in-process. A background subagent that makes no progress
-  for ten minutes is stopped, any subagent turn is stopped after 30 minutes,
+- Subagents run in-process. A background subagent whose model sends nothing
+  for ten minutes is stopped by default (time a tool runs doesn't count, and
+  you can change or turn off the limit), any subagent turn is stopped after 30 minutes,
   and an out-of-memory condition affects the whole process.
 - Local fixtures verify MCP over stdio, HTTP, and server-sent events
   (`type: "sse"`), including OAuth sign-in, token refresh, and cancellation
