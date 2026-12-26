@@ -15,7 +15,7 @@ import { createFakeCtx, createFakePi } from "./helpers/fake-pi.ts";
 import { plainTheme } from "./helpers/plain-theme.ts";
 import { tempHome } from "./helpers/temp-home.ts";
 
-const view = (file: Record<string, unknown>, offBy: Array<[FeatureId, FeatureOffSource]> = [], workflows = true): ConfigView => ({ file, offBy: new Map(offBy), workflows });
+const view = (file: Record<string, unknown>, offBy: Array<[FeatureId, FeatureOffSource]> = [], workflows = true, webFetchAgent = true): ConfigView => ({ file, offBy: new Map(offBy), workflows, webFetchAgent });
 
 type Panel = { render(width: number): string[]; handleInput(data: string): void };
 /** A TUI context whose `ui.custom` hands the panel to `onPanel`; `onClose` runs when the panel closes. */
@@ -51,6 +51,11 @@ describe("/config rows", () => {
 		const rows = configRows(view({}, [["recap", "environment"]], false));
 		expect(rows.find((row) => row.id === "feature:recap")?.description).toContain(`${envName("FEATURES_OFF")} turns it off`);
 		expect(rows.some((row) => row.id === "workflowSizeGuideline")).toBe(false);
+	});
+
+	it("lists the web-fetch agent row only when the profile defines the agent", () => {
+		expect(configRows(view({})).some((row) => row.id === "feature:web-fetch-agent")).toBe(true);
+		expect(configRows(view({}, [], true, false)).some((row) => row.id === "feature:web-fetch-agent")).toBe(false);
 	});
 
 	it("rewrites only its own key and keeps the rest of the file", () => {

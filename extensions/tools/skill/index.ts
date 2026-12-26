@@ -671,10 +671,9 @@ function skillExtension(pi: ExtensionAPI) {
 	// the transcript as a new user turn. Intercept it here, suppress pi's
 	// expansion (return "handled"), and deliver through deliverSkill. An unknown
 	// name, an ambiguous plugin match, or an unreadable file falls through to
-	// pi's native handling. Since pi 0.86.0 (faa9863cb) this also runs for a
-	// message queued mid-turn and for RPC steer/followUp (`streamingBehavior` is
-	// set), so an off skill is refused before it enters the queue. On older pi
-	// those paths skip `input`; the context-hook redaction below covers them.
+	// pi's native handling. This also runs for a message queued mid-turn and for
+	// RPC steer/followUp (`streamingBehavior` is set), so an off skill is refused
+	// before it enters the queue.
 	//
 	// A typed `/<plugin>:<skill>` has no command of its own (plugin skills get
 	// no bare alias), so it reached the model as text and the model called

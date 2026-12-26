@@ -11,8 +11,8 @@
  *
  * The widget mirrors Claude Code's pinned task list (summary line + ✔/◼/◻
  * rows). Claude Code toggles it with ctrl+t, but pi reserves that key for
- * thinking blocks, so alt+t (ctrl+\ on macOS; `taskToggleKey`) and `/tasks
- * hide` / `/tasks show` toggle it here; the key's hint is always on screen.
+ * thinking blocks, so alt+t (ctrl+\ on macOS; `taskToggleKey`) toggles it
+ * here; the key's hint is always on screen.
  */
 
 import { feature } from "../../lib/profile/feature.ts";
