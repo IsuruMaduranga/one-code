@@ -24,6 +24,8 @@
  *   target belong to the command (`cmd 2>/dev/null arg`), `$"…"` keeps its
  *   `$` only as a separate token, and `{a,b}` is plain words to the grammar
  *   (findings §30).
+ * - Text the grammar skips between two words must be text bash skips too
+ *   ({@link misreadsWords}); a line where it is not is `parseFailed`.
  */
 
 import { bashParserUnavailable, parseBash } from "./bash-parser.ts";
@@ -828,6 +830,53 @@ function doubleQuoted(text: string): string {
 	return text.replace(/\\([$`"\\\n])/g, (_, ch: string) => (ch === "\n" ? "" : ch));
 }
 
+/** What bash skips between two tokens: blanks, line ends and line continuations. */
+const SKIPPED_BY_BASH = /^(?:[ \t\n]|\\\n)*$/;
+/** The same inside one simple command, which a line end finishes. */
+const SKIPPED_IN_COMMAND = /^(?:[ \t]|\\\n)*$/;
+/** The same inside one word. */
+const NOTHING = /^$/;
+const ONE_COMMAND = new Set(["command", "declaration_command", "unset_command", "variable_assignments", "file_redirect", "simple_expansion"]);
+
+/** The nodes whose uncovered text is content, not blank space between words. */
+const HOLDS_TEXT = new Set(["string", "heredoc_body", "heredoc_redirect"]);
+
+/**
+ * Whether the grammar splits the line where bash does not. The grammar skips
+ * every kind of white space and an escaped blank, lets a word start with the
+ * newline before it, and ends a word early in a few places:
+ *
+ * - `ls<nl>\rm x` is `ls` with the arguments `<nl>\rm` and `x` to the grammar,
+ *   and two commands to bash;
+ * - in `echo a \ # ; rm x`, and in `echo a<vt># ; rm x` (a form feed, a vertical
+ *   tab or a carriage return), the `#` starts a comment to the grammar, and
+ *   belongs to a word in bash, which then runs `rm`;
+ * - `>&1'x y'` is `>&1` and an argument to the grammar, and writes the file
+ *   `1x y` in bash.
+ */
+function misreadsWords(root: SyntaxNode, source: string): boolean {
+	const misread = (node: SyntaxNode): boolean => {
+		if (node.childCount === 0) return node.type === "word" && /^(?:\\\n|\s)/.test(node.text);
+		const oneCommand = ONE_COMMAND.has(node.type);
+		const skipped = node.type === "concatenation" ? NOTHING : oneCommand ? SKIPPED_IN_COMMAND : SKIPPED_BY_BASH;
+		let previous: SyntaxNode | undefined;
+		for (const child of node.children) {
+			if (previous && !HOLDS_TEXT.has(node.type)) {
+				let gap = source.slice(previous.endIndex, child.startIndex);
+				// The grammar has no node for a lone `-` before a heredoc (`git commit -F - <<EOF`).
+				if (child.type === "heredoc_redirect") gap = gap.replace(/(^|[ \t])-(?=[ \t]|$)/, "$1");
+				if (!skipped.test(gap)) return true;
+				// Two words with nothing between them are one word to bash.
+				if (oneCommand && gap === "" && previous.isNamed && child.isNamed && previous.type !== "file_descriptor" && !child.type.endsWith("_redirect")) return true;
+			}
+			if (misread(child)) return true;
+			previous = child;
+		}
+		return false;
+	};
+	return !SKIPPED_BY_BASH.test(source.slice(0, root.startIndex)) || !SKIPPED_BY_BASH.test(source.slice(root.endIndex)) || misread(root);
+}
+
 /**
  * A value tracked per subshell scope (`Segment.scopes`), such as the
  * directory a `cd` sets. A scope starts with its parent's current value, and
@@ -876,6 +925,8 @@ function continuationReading(command: string): string | undefined {
 	if (!command.includes("\\\n") && !command.includes("\\\r")) return undefined;
 	let suspicious = false;
 	let text = "";
+	/** Just past the last escaped pair: the character before it is no blank or operator (`a\ \<nl>b`). */
+	let escapedEnd = -1;
 	for (let i = 0; i < command.length; i++) {
 		const ch = command[i];
 		if (ch !== "\\") {
@@ -890,7 +941,7 @@ function continuationReading(command: string): string | undefined {
 			continue;
 		}
 		if (next === "\n") {
-			const before = command[i - 1];
+			const before = escapedEnd === i ? "\\" : command[i - 1];
 			const after = command[i + 2];
 			const blank = (c: string | undefined) => c === undefined || c === " " || c === "\t" || c === "\n";
 			// A list or pipe operator ends a word as blank space does (`a &&\<nl>b`,
@@ -906,6 +957,7 @@ function continuationReading(command: string): string | undefined {
 		// An escaped character, a backslash included: keep the pair whole.
 		text += ch + (next ?? "");
 		i++;
+		escapedEnd = i + 1;
 	}
 	return suspicious ? text : undefined;
 }
@@ -928,7 +980,7 @@ export function parseCommand(raw: string): ParseResult {
 			.map(({ start: _start, ...segment }) => segment);
 		return {
 			segments,
-			parseFailed: joined !== undefined || tree.rootNode.hasError || walker.failed,
+			parseFailed: joined !== undefined || tree.rootNode.hasError || walker.failed || misreadsWords(tree.rootNode, command),
 			unknownQuoting: walker.unknownQuoting,
 			complex: walker.complex,
 			unattributedExpansion: walker.unattributedExpansion,

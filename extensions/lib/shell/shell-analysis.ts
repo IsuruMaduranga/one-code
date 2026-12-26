@@ -1242,10 +1242,9 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 		if (!evidence.notes.includes(note)) evidence.notes.push(note);
 	};
 
-	const trimmed = command.trim();
-	if (!trimmed) return { ...evidence, verdict: "escalate", notes: ["empty command"] };
+	if (!command.trim()) return { ...evidence, verdict: "escalate", notes: ["empty command"] };
 
-	const { segments, parseFailed, unavailable, unknownQuoting, complex } = parseCommand(trimmed);
+	const { segments, parseFailed, unavailable, unknownQuoting, complex } = parseCommand(command);
 	if (parseFailed) {
 		escalate(unavailable ? `could not be parsed: ${unavailable}` : "could not be parsed as bash, so nothing about it is known");
 		return evidence;

@@ -1,0 +1,60 @@
+/**
+ * Lines whose words, options or paths the pre-gate once read differently from
+ * the shell and the programs that run them. Each was run for real first: every
+ * one executed, wrote or read something the gate had called safe, or ran `rm`
+ * past a `Bash(rm:*)` deny rule.
+ */
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { beforeAll, describe, expect, it } from "vitest";
+import { bashMatchForms, matchesBashPattern } from "../../extensions/lib/rules/matcher.ts";
+import { bashParserReady } from "../../extensions/lib/shell/bash-parser.ts";
+import { analyzeShellCommand, parseCommand } from "../../extensions/lib/shell/shell-analysis.ts";
+
+let cwd = "";
+beforeAll(async () => {
+	await bashParserReady();
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "shell-regressions-")));
+	cwd = join(root, "proj");
+	mkdirSync(cwd);
+	mkdirSync(join(root, "outside", "sub"), { recursive: true });
+	writeFileSync(join(root, "outside", "secret.txt"), "x");
+	writeFileSync(join(cwd, "a.txt"), "x");
+	symlinkSync(join(root, "outside", "sub"), join(cwd, "link"), process.platform === "win32" ? "junction" : "dir");
+});
+
+const verdict = (command: string) => analyzeShellCommand({ command, cwd, home: "/home/u" }).verdict;
+const denied = (command: string) => bashMatchForms(command).some((form) => matchesBashPattern("rm:*", form));
+
+describe("words the grammar splits where bash does not", () => {
+	it("sees a command that starts with a backslash after a line end", () => {
+		for (const command of ["ls\n\\rm -rf x", "git status\n\n\\rm x", "ls # note\n\\rm x", 'git commit -m "fix "\n\\rm x', "ls\n\\\nrm x"]) {
+			expect(verdict(command), command).toBe("escalate");
+			expect(denied(command), command).toBe(true);
+		}
+	});
+
+	it("does not take a # inside a word for a comment", () => {
+		for (const command of ["echo a \\ # ; rm x", "echo a\v# ; rm x", "echo a\f# ; rm x", "echo a\r# ; rm x", "\v# ; rm x", "\u00a0# ; rm x"]) {
+			expect(verdict(command), JSON.stringify(command)).toBe("escalate");
+			expect(denied(command), JSON.stringify(command)).toBe(true);
+		}
+	});
+
+	it("does not split a redirect target or a word after an escaped blank", () => {
+		expect(verdict("echo x >&1'/../../y z'")).toBe("escalate");
+		expect(parseCommand("cat a\\ \\\nb").parseFailed).toBe(true);
+	});
+
+	it("still proves ordinary lines", () => {
+		for (const command of ["ls\nls a.txt", "ls # note\nls", "ls &&\n\\cat a.txt", "ls \\\n  -la", "cat - <<'EOF'\nhi\nEOF", "\n  ls a.txt\n", "ls >/dev/null 2>&1", "cat <<-EOF\n\thi # there\n\tEOF"]) {
+			expect(verdict(command), command).toBe("safe");
+		}
+	});
+
+	it("keeps an ordinary commit through a heredoc parseable", () => {
+		expect(parseCommand("git commit -F - <<'EOF'\nTitle\n\n\\rm in a body # x\nEOF").parseFailed).toBe(false);
+	});
+});
+

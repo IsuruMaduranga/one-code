@@ -440,7 +440,9 @@ function expandForms(command: string, walk: FormsWalk): string[] {
 	// The commands inside `$(…)`, backticks and `<(…)` are segments of their
 	// own. A line that did not parse still gives its best-effort segments, and
 	// its rough pieces besides.
-	const { segments, parseFailed } = parseCommand(trimmed);
+	// Untrimmed: JavaScript trims a vertical tab or a no-break space, which bash
+	// keeps in the word it starts (`<vt># ; rm x` is no comment).
+	const { segments, parseFailed } = parseCommand(command);
 	if (parseFailed) nested.push(...roughPieces(trimmed));
 	nested.push(...braceExpansions(trimmed, walk));
 	// A shell on the line may run its input, a `-c` script included (`sh -c
