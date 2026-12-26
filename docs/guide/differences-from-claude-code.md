@@ -75,9 +75,9 @@ available through the `commit-commands` plugin when installed.
 
 ## Skills that are not bundled
 
-One Code bundles six of Claude Code's built-in skills: `loop`, `simplify`,
-`code-review`, `security-review`, `fewer-permission-prompts`, and
-`artifact-design` (adapted to local artifacts). It does not bundle the skills
+One Code bundles seven of Claude Code's built-in skills: `loop`, `simplify`,
+`code-review`, `security-review`, `fewer-permission-prompts`, `artifact-design`
+(adapted to local artifacts), and `workflow-authoring`. It does not bundle the skills
 that need Claude Code's hosted or desktop surfaces (`design`, `dataviz`,
 `artifact-capabilities`, `artifact-diagramming`, and the publishers), the
 account and desktop skills (`update-config`, `keybindings-help`,
@@ -161,9 +161,9 @@ Haiku. The content is the same either way; only the placement differs.
   the new session's footer total.
 - `/lsp` diagnostics from a subagent's edits surface in the parent's
   context, not the subagent's. This matches Claude Code.
-- Subagents run in-process. A subagent that stops responding is stopped
-  after 30 minutes, and an out-of-memory condition affects the whole
-  process.
+- Subagents run in-process. A background subagent that makes no progress
+  for ten minutes is stopped, any subagent turn is stopped after 30 minutes,
+  and an out-of-memory condition affects the whole process.
 - Local fixtures verify MCP over stdio, HTTP, and server-sent events
   (`type: "sse"`), including OAuth sign-in, token refresh, and cancellation
   on HTTP transports. Testing with hosted OAuth services is limited.
