@@ -145,6 +145,7 @@ plan mode it is refused. Deleting always asks you first. Deferred.
 | `task_create`, `task_get`, `task_list`, `task_update` | Maintain the structured task list shown in the pinned widget. Deferred, and off unless `ONECODE_ENABLE_TODO_TOOLS=1`. |
 | `monitor` | Watches a long-running command or a WebSocket and reports each output line as an event. Deferred. |
 | `task_stop` | Stops a background task. Deferred. There's no tool to fetch a task's output: a notification brings each result, and the model reads a shell's or monitor's log file with `read`. |
+| `yield` | Pauses the model until a background agent, shell or monitor reports, so it waits in one call instead of polling. Offered to every model except Claude models, which end their turn and wait for the notification. |
 | `schedule_wakeup` | Schedules the next iteration of a self-paced `/loop`. The pending wake-up shows in `cron_list`. |
 | `cron_create`, `cron_list`, `cron_delete` | Schedule a prompt on a cron expression within the session, list the jobs, or cancel one. A fixed-interval `/loop` uses them. Deferred. |
 
