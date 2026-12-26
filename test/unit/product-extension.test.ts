@@ -71,8 +71,9 @@ describe("a product's own extensions", () => {
 	it("announce a prompt section only to the main session: a child has no listener", () => {
 		// A child sends its agent's own prompt, or as a fork the parent's (which
 		// already carries the section), so the system-prompt extension never
-		// loads there and an announcement in a child is ignored.
-		expect([...CHILD_EXTENSIONS, LAST_CHILD_EXTENSION].some((entry) => entry.startsWith("request/system-prompt/"))).toBe(false);
+		// loads there and an announcement in a child is ignored. Its child entry
+		// (child.ts) only keeps pi's `model` section out of the request.
+		expect([...CHILD_EXTENSIONS, LAST_CHILD_EXTENSION]).not.toContain("request/system-prompt/index.ts");
 	});
 
 	it.skipIf(!existsSync(probe))("the fixture's probe reaches the request through the SDK's channels", async () => {

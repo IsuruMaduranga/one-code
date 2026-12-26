@@ -50,7 +50,7 @@ export function webFetchAgentOffered(facts: WebFetchAgentFacts): boolean {
 export function webFetchAgentDenied(cwd: string, home: string = homedir()): boolean {
 	try {
 		const deny = parseRules(loadPermissionSettings(cwd, home).deny);
-		const subject = extractSubject("Agent", { subagent_type: WEB_FETCH_AGENT });
+		const subject = extractSubject("Agent", { subagent_type: WEB_FETCH_AGENT }, cwd);
 		const verdict = decide({ toolName: "Agent", subject, cwd, mode: "default", deny, ask: [], allow: [] });
 		return verdict.decision === "deny" && verdict.cause === "rule";
 	} catch {

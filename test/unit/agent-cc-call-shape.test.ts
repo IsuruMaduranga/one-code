@@ -66,7 +66,7 @@ describe("Agent tool, Claude Code call shape (H1)", () => {
 	it("gives the gate the default agent, so an Agent(general-purpose) deny rule holds", () => {
 		const prepared = prepareAgentArguments({ prompt: "Read the git history." }) as Record<string, unknown>;
 		expect(prepared.subagent_type).toBe("general-purpose");
-		const subject = extractSubject("Agent", prepared);
+		const subject = extractSubject("Agent", prepared, process.cwd());
 		const decision = decide({ toolName: "Agent", subject, cwd: process.cwd(), mode: "default", deny: parseRules(["Agent(general-purpose)"]), ask: [], allow: [] });
 		expect(decision.decision).toBe("deny");
 	});

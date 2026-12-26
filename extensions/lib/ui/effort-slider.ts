@@ -23,6 +23,7 @@ import { THINKING_LEVEL_NAMES } from "../profile/thinking-defaults.ts";
 import { keyId, keyText } from "./key-input.ts";
 import { sanitizeTitle } from "./terminal-text.ts";
 import { sliceColumns, visibleWidth } from "./text-width.ts";
+import { wrapHints } from "./tui-render.ts";
 
 /** The final stop on the track: top reasoning + workflows armed every turn. */
 export const ULTRACODE = "ultracode";
@@ -308,16 +309,16 @@ export function renderEffortSlider(view: SliderView, paint: Paint): string[] {
 	const note = anyDisabled ? `dimmed = unsupported by ${view.modelLabel ?? "this model"}` : "";
 	if (note) rows.push([note, paint("dim", note)]);
 	rows.push([CACHE_NOTE, paint("dim", CACHE_NOTE)]);
-	rows.push(["", ""], [HINTS, paint("dim", HINTS)]);
 
+	// The hint row wraps at its separators, so it never decides the layout either.
 	const fits = rows.every(([plainRow]) => visibleWidth(plainRow) <= view.width);
 	if (fits) {
 		const styled = rows.map(([, row]) => row);
 		if (profileNote) styled.splice(noteAt, 0, paint("dim", profileNote));
-		return styled;
+		return [...styled, "", ...wrapHints(HINTS, view.width).map((line) => paint("dim", line))];
 	}
 
-	// Too narrow for the track (or for the hint line): drop to one stop list and
+	// Too narrow for the track (or a note under it): drop to one stop list and
 	// the shortest usable hint, both clipped, rather than let anything wrap.
 	const list = stops.map((s) => s.label);
 	return [

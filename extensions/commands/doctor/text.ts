@@ -1,6 +1,6 @@
 /**
  * What the doctor extension needs from a profile (types only): the prompt
- * `/doctor fix` sends the model. The report it attaches is the same text the
+ * `/doctor` sends the model. The report it attaches is the same text the
  * panel shows the user (report.ts), passed in rendered; the base runs the
  * checks.
  */

@@ -95,7 +95,7 @@ export const FEATURES = {
 	compaction: { entries: ["context/compaction/index.ts"] },
 	"idle-compact": { entries: ["context/idle-compact/index.ts"] },
 	"cache-marks": { entries: ["request/cache-marks/index.ts"], required: true },
-	"system-prompt": { entries: ["request/system-prompt/index.ts"], required: true },
+	"system-prompt": { entries: ["request/system-prompt/index.ts", "request/system-prompt/child.ts"], required: true },
 } as const satisfies Record<string, FeatureSpec>;
 
 export type FeatureId = keyof typeof FEATURES;

@@ -35,7 +35,7 @@ export function childWriteWatcher(cwd: string) {
 		if (!event.toolCallId || !event.toolName || !isWritingTool(event.toolName)) return undefined;
 		if (event.type === "tool_execution_start") {
 			const path = pathArgument(event.args as Record<string, unknown> | undefined);
-			if (path) started.set(event.toolCallId, resolveToolPath(path, cwd));
+			if (path) started.set(event.toolCallId, resolveToolPath(path, cwd, { tool: event.toolName }));
 			return undefined;
 		}
 		if (event.type !== "tool_execution_end") return undefined;

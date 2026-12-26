@@ -30,6 +30,7 @@ import { WORKTREE_CHANNEL, type WorktreeLocation } from "./worktree-channel.ts";
 import { isWithin, isWritingTool, pathArgument, resolveForContainment, toAbsolute } from "../shell/paths.ts";
 import { analyzeShellCommand } from "../shell/shell-analysis.ts";
 import { namesGit, unlistedWorktreesReason, worktreeBashGuardReason } from "../rules/worktree-guards.ts";
+import { openedToolPath } from "../rules/tool-path.ts";
 import type { WorktreeGuardRefusal } from "../rules/worktree-guard-text.ts";
 import { worktreeGuardText } from "../rules/worktree-guard-text.ts";
 
@@ -146,7 +147,8 @@ export function worktreeWriteGuardReason(input: {
 	home?: string;
 }): WorktreeGuardRefusal | undefined {
 	if (!isWritingTool(input.toolName) || !input.target) return undefined;
-	const mapped = sharedCheckoutWriteTarget(input.target, input.cwd, input.isolation, input.home);
+	const opened = openedToolPath(input.target, input.cwd, { home: input.home, tool: input.toolName });
+	const mapped = sharedCheckoutWriteTarget(opened, input.cwd, input.isolation, input.home);
 	return mapped ? refusal(input.isolation, input.target, false, mapped) : undefined;
 }
 

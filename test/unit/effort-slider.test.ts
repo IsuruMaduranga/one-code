@@ -225,6 +225,17 @@ describe("renderEffortSlider", () => {
 		expect(render(EFFORT_CHOICES.indexOf("high")).join("\n")).not.toContain(subtitle);
 	});
 
+	it("keeps the track, the dimmed-stop note and every hint at 80 columns, the hint row wrapped", () => {
+		const enabled = enabledStops(["high", "max"]);
+		const lines = renderEffortSlider({ index: EFFORT_CHOICES.indexOf("high"), enabled, width: 80, modelLabel: "Test Model" }, plain);
+		const out = lines.join("\n");
+		expect(out).toContain("Smarter");
+		expect(out).toContain("▲");
+		expect(out).toContain("dimmed = unsupported by Test Model");
+		for (const hint of ["←/→ or h/l adjust", "Enter confirm", "s for this session only", "Esc cancel", "shift+tab cycles the plain levels"]) expect(out).toContain(hint);
+		for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(80);
+	});
+
 	it("degrades to a single line rather than wrapping in a narrow pane", () => {
 		const lines = render(2, 20);
 		expect(lines.length).toBeLessThan(6);

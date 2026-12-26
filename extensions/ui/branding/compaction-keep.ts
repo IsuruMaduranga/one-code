@@ -57,7 +57,7 @@ export async function handleCompactionKeep(ctx: ExtensionContext): Promise<void>
 		}
 	} catch (error) {
 		try {
-			ctx.ui.notify(`Could not set pi's compaction keep window: ${(error as Error).message}. Run /doctor for the settings change.`, "warning");
+			ctx.ui.notify(`Could not set pi's compaction keep window: ${(error as Error).message}.${featureEnabled("doctor") ? " Run /doctor for the settings change." : ""}`, "warning");
 		} catch {
 			// The session ended while the dialog was open: nothing is left to tell.
 		}

@@ -152,7 +152,8 @@ describe("collectCompat: content", () => {
 			["CLAUDE.md", true],
 			["CLAUDE.local.md", false],
 		]);
-		expect(compat.findings.some((f) => f.text.includes("over the 40.0k-char limit"))).toBe(true);
+		// The bare command runs the checkup; `/doctor fix` does not exist.
+		expect(compat.findings.find((f) => f.text.includes("over the 40.0k-char limit"))?.fix).toBe("Trim it below 40k chars, or run /doctor to have the model propose what to cut.");
 	});
 
 	it("names a file over half the model's window as not loaded, in place of the 40k warning", () => {

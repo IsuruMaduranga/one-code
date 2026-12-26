@@ -31,6 +31,7 @@ import { brand } from "../../lib/profile/brand.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { expandTilde } from "../../lib/profile/paths.ts";
+import { featureEnabled } from "../../lib/profile/profile.ts";
 import { type McpFile, openSources } from "../../lib/profile/sources.ts";
 import { hashServerConfig } from "./trust.ts";
 import { isPlainObject } from "../../lib/core/plain-object.ts";
@@ -267,7 +268,8 @@ export function mcpConfigWhere(otherFiles: string | undefined): string {
 }
 export function noMcpServersMessage(otherFiles: string | undefined): string {
 	const where = mcpConfigWhere(otherFiles);
-	return `No MCP servers configured. Run /doctor if this is unexpected — it lists MCP config files that failed validation. Otherwise, add servers to ${where}; see ${MCP_GUIDE_URL} to learn more.`;
+	const doctor = featureEnabled("doctor") ? "Run /doctor if this is unexpected — it lists MCP config files that failed validation. Otherwise, add" : "Add";
+	return `No MCP servers configured. ${doctor} servers to ${where}; see ${MCP_GUIDE_URL} to learn more.`;
 }
 
 /**

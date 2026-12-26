@@ -57,7 +57,8 @@ describe("matchers", () => {
 describe("hook shell resolution", () => {
 	it("defaults to bash where one exists (every non-Windows machine)", () => {
 		expect(defaultHookShell()).toBe("bash");
-		expect(hookShellSpawn(undefined).spec?.args).toEqual(["-c"]);
+		// On Windows the command travels in an environment variable, and the argument after -c reads it.
+		expect(hookShellSpawn(undefined).spec?.args.slice(0, 1)).toEqual(["-c"]);
 		expect(hookShellSpawn("bash").spec?.shell).toMatch(/bash|sh/);
 	});
 	it("names the fix when PowerShell is asked for but absent", () => {

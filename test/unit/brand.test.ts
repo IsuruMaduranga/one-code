@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import data from "../../profile/brand.json" with { type: "json" };
-import { type Brand, brand, brandedId, checkBrand, envName, productStateDir, sharedStateDir } from "../../extensions/lib/profile/brand.mjs";
+import { type Brand, brand, brandedId, checkBrand, envName, expandHomeDir, productStateDir, sharedStateDir } from "../../extensions/lib/profile/brand.mjs";
 import { sharedStateDir as sdkSharedStateDir } from "../../extensions/sdk/profile.ts";
 
 // The typecheck's proof that the shipped brand is complete.
@@ -13,6 +13,11 @@ describe("brand", () => {
 		expect(envName("STATE_DIR")).toBe(`${brand.envPrefix}_STATE_DIR`);
 		expect(productStateDir({}, "/home/u")).toBe(join("/home/u", brand.stateDir));
 		expect(productStateDir({ [envName("STATE_DIR")]: "/elsewhere" }, "/home/u")).toBe("/elsewhere");
+		// A ~ the shell left alone is the home folder, never a folder named "~" in the working directory.
+		expect(productStateDir({ [envName("STATE_DIR")]: "~/elsewhere" }, "/home/u")).toBe(join("/home/u", "elsewhere"));
+		expect(expandHomeDir("~", "/home/u")).toBe("/home/u");
+		expect(expandHomeDir("~\\x", "/home/u", "win32")).toBe(join("/home/u", "x"));
+		expect(expandHomeDir("~\\x", "/home/u", "linux")).toBe("~\\x");
 	});
 
 	it("gives a profile's declarations the shared state folder through the SDK, the one rule the base uses", () => {

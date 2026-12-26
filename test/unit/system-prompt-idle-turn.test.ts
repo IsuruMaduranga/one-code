@@ -10,8 +10,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import systemPromptExtension from "../../extensions/request/system-prompt/index.ts";
-import { optionsForIdleTurn, withSystemHead } from "../../extensions/request/system-prompt/idle-turn.ts";
-import { announcePromptOptions, requestSystemPrompt } from "../../extensions/lib/ui/prompt-options.ts";
+import { optionsForIdleTurn, withoutModelSection, withSystemHead } from "../../extensions/request/system-prompt/idle-turn.ts";
+import { announcePromptOptions, requestSystemPrompt, withoutModelSectionText } from "../../extensions/lib/ui/prompt-options.ts";
 import { createFakeCtx, createFakePi } from "./helpers/fake-pi.ts";
 import { cwdLine } from "../../extensions/request/system-prompt/text.ts";
 
@@ -19,6 +19,34 @@ import { cwdLine } from "../../extensions/request/system-prompt/text.ts";
 const profilePromptMark = (cwd: string) => cwdLine(cwd.replace(/\\/g, "/"));
 
 const PI_DEFAULT = "You are an expert coding assistant operating inside pi, a coding agent harness.";
+
+describe("withoutModelSection", () => {
+	const model = "<model>\nYou are powered by the model Sonnet (id: sonnet, provider: anthropic).\n</model>";
+	const user = { role: "user", content: "hi", timestamp: 2 };
+
+	it("drops pi's model section from the leading prompt and keeps the other sections in order", () => {
+		const head = { role: "system", content: "", sections: { preamble: "An agent.", model, cwd: "<cwd>\n/p\n</cwd>" }, timestamp: 1 };
+		expect(withoutModelSection([head, user])).toEqual([{ role: "system", content: "", sections: { preamble: "An agent.", cwd: "<cwd>\n/p\n</cwd>" }, timestamp: 1 }, user]);
+		expect(Object.keys(head.sections)).toEqual(["preamble", "model", "cwd"]);
+	});
+
+	it("drops a model switch's patch whole, and keeps what else a patch carries", () => {
+		const head = { role: "system", content: "", sections: { preamble: "An agent." }, timestamp: 1 };
+		const switched = { role: "system", content: "", sections: { model }, timestamp: 3 };
+		const withTools = { role: "system", content: "", sections: { model: null }, toolsAdded: [{ name: "late" }], timestamp: 4 };
+		expect(withoutModelSection([head, user, switched, withTools])).toEqual([head, user, { role: "system", content: "", toolsAdded: [{ name: "late" }], timestamp: 4 }]);
+	});
+
+	it("drops the section from a prompt held as text, as pi renders it, and leaves another prompt alone", () => {
+		expect(withoutModelSectionText(`An agent.\n\n${model}\n\n<cwd>\n/p\n</cwd>`)).toBe("An agent.\n\n<cwd>\n/p\n</cwd>");
+		expect(withoutModelSectionText("An agent.\n\nYou are powered by the model named Sonnet.")).toBe("An agent.\n\nYou are powered by the model named Sonnet.");
+	});
+
+	it("returns the same array when no system message names the model", () => {
+		const messages = [{ role: "system", content: "Forced prompt.", timestamp: 1 }, user, { role: "assistant", content: [], sections: { model }, timestamp: 3 }];
+		expect(withoutModelSection(messages)).toBe(messages);
+	});
+});
 
 describe("optionsForIdleTurn", () => {
 	it("keeps the old tool order when the live set is the same", () => {

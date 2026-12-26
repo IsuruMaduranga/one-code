@@ -73,6 +73,7 @@ import type { CompactionText, KeptTail, KeptTailLandmark } from "./text.ts";
 import { compactionResultText } from "./text.ts";
 import { type CompactionFallback, fallbackNotice, fallbackReason, replyFallback, thrownFallback } from "./fallback.ts";
 import { logSideCallFailure } from "../../lib/side-calls/side-call-usage.ts";
+import { withoutModelSectionText } from "../../lib/ui/prompt-options.ts";
 
 /** Compaction reads a whole context window; give it more room than the classifier's 30s. */
 const COMPACTION_TIMEOUT_MS = 120_000;
@@ -116,7 +117,7 @@ function compactionExtension(pi: ExtensionAPI) {
 	 */
 	let captured: { messages: AgentMessage[]; systemPrompt: string; model: string | undefined } | undefined;
 	followCoveredMessages(pi, (messages, ctx) => {
-		captured = { messages, systemPrompt: ctx.getSystemPrompt(), model: modelKey(ctx.model) };
+		captured = { messages, systemPrompt: withoutModelSectionText(ctx.getSystemPrompt()), model: modelKey(ctx.model) };
 	});
 
 	/**

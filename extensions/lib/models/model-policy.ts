@@ -45,6 +45,7 @@ export const BUILTIN_PROVIDER_POLICIES: Readonly<Record<string, ProviderPolicy>>
 	anthropic: direct("anthropic"),
 	google: direct("google"),
 	"google-vertex": direct("google"),
+	"google-ai-ultra": direct("google"),
 	openai: direct("openai"),
 	// Also serves Foundry models from other vendors (`deepseek-v4-pro`).
 	azure: { ...direct("openai"), profileFromId: true },

@@ -174,7 +174,7 @@ function builtins(text: ToolStyleText, pi: ExtensionAPI): BuiltinSpec[] {
  * none, null when it is not a readable file or too big to diff.
  */
 const readBefore: WriteRenderDeps["readBefore"] = async (raw, cwd) => {
-	const path = resolveToolPath(raw, cwd);
+	const path = resolveToolPath(raw, cwd, { tool: "write" });
 	try {
 		const info = await stat(path);
 		if (!info.isFile() || info.size > WRITE_DIFF_MAX_BYTES) return null;

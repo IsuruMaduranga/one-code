@@ -4,7 +4,7 @@ import { decide, extractSubject, parseRules, type PermissionMode } from "../../e
 const request = { subagent_type: "explore", prompt: "Inspect the repository", description: "Inspect files" };
 const rules = (mode: PermissionMode, toolName: string, input: Record<string, unknown>, deny: string[], ask: string[] = []) => decide({
 	toolName,
-	subject: extractSubject(toolName, input),
+	subject: extractSubject(toolName, input, process.cwd()),
 	cwd: process.cwd(),
 	mode,
 	deny: parseRules(deny),

@@ -51,7 +51,8 @@ import type { PermissionMode } from "../../lib/rules/matcher.ts";
 import { MODES_NEVER_FROM_PROJECT } from "../../lib/rules/settings.ts";
 import { agentDirs, parseAgentFile } from "../../lib/agents/agent-catalog.ts";
 import type { Finding, ReportLine, ReportSection, SessionView } from "./report.ts";
-import { countNoun, shortenHome } from "./report.ts";
+import { countNoun, doctorAgain, shortenHome } from "./report.ts";
+import { featureEnabled } from "../../lib/profile/profile.ts";
 
 /** A file's role (lib/profile/settings-files.ts sourceId), or another tool's state file. */
 export type SettingsScope = SourceId | "borrowed-state";
@@ -232,7 +233,7 @@ function readReport(scope: SettingsScope, label: string, path: string, home: str
 		findings.push({
 			level: "error",
 			text: `${shortenHome(path, home)} is not valid JSON (${read.error}); everything in it is ignored, so rules you believe are in force are not.`,
-			fix: "Fix the syntax (a trailing comma is the usual cause) and rerun /doctor.",
+			fix: `Fix the syntax (a trailing comma is the usual cause) and rerun ${doctorAgain()}.`,
 		});
 		return { row };
 	}
@@ -409,7 +410,7 @@ export function collectCompat(input: CompatInput): CompatReport {
 		const warning = claudeMdLimitWarning(basename(path), chars);
 		// A skipped file's warning above already names it.
 		if (warning && !skippedPaths.has(path)) {
-			findings.push({ level: "warn", text: `${shortenHome(path, home)}: ${warning}`, fix: `Trim it below ${CLAUDE_MD_CHAR_LIMIT / 1000}k chars, or run /doctor fix to have the model propose what to cut.` });
+			findings.push({ level: "warn", text: `${shortenHome(path, home)}: ${warning}`, fix: `Trim it below ${CLAUDE_MD_CHAR_LIMIT / 1000}k chars${featureEnabled("doctor") ? ", or run /doctor to have the model propose what to cut" : ""}.` });
 		}
 		return { path, descriptor, chars, overLimit: warning !== null };
 	});

@@ -162,16 +162,16 @@ function sha256(text: string): string {
 	return createHash("sha256").update(text).digest("hex");
 }
 
-function pathOf(input: unknown, cwd: string): string | undefined {
+function pathOf(tool: string, input: unknown, cwd: string): string | undefined {
 	// Share the field-name knowledge with the auto-mode gates: `path` for pi's
 	// built-ins, `file_path`/`notebook_path` for Claude Code-shaped calls. A
 	// notebook_edit using only `notebook_path` would otherwise bypass the
 	// read-before-write guard (code-review).
 	const raw = pathArgument(input as Record<string, unknown> | undefined);
 	if (typeof raw !== "string" || !raw.trim()) return undefined;
-	// pi's own resolution (`~`, `@`, `file://`, …): the guard must check the
+	// pi's own resolution (`~`, `file://`, another spelling of the name): the guard must check the
 	// file the tool will actually touch (lib/rules/tool-path.ts).
-	return resolveToolPath(raw, cwd);
+	return resolveToolPath(raw, cwd, { tool });
 }
 
 /**
@@ -271,7 +271,7 @@ function fileTrackerExtension(pi: ExtensionAPI) {
 	pi.events.on(FILE_ERROR_CHANNEL, (data) => {
 		const query = data as FileErrorQuery | undefined;
 		if (!query || typeof query.text !== "string" || !GUARDED_TOOLS.has(query.toolName)) return;
-		const path = pathOf(query.args, query.cwd);
+		const path = pathOf(query.toolName, query.args, query.cwd);
 		if (path) query.kind = refusalKind(query.text, { path, tool: query.toolName }, fileTrackerText) ?? query.kind;
 	});
 	/** Observe a file the model read or wrote, and record it as touched at its current modification time. */
@@ -361,7 +361,7 @@ function fileTrackerExtension(pi: ExtensionAPI) {
 			return undefined;
 		}
 		if (!GUARDED_TOOLS.has(event.toolName)) return undefined;
-		const path = pathOf(event.input, ctx.cwd);
+		const path = pathOf(event.toolName, event.input, ctx.cwd);
 		if (!path) return undefined;
 		if (event.toolName === "write") writeTargetExisted.set(event.toolCallId, existsSync(path));
 
@@ -400,7 +400,7 @@ function fileTrackerExtension(pi: ExtensionAPI) {
 		}
 		if (!READ_TOOLS.has(event.toolName) && !GUARDED_TOOLS.has(event.toolName)) return undefined;
 
-		const path = pathOf(event.input, ctx.cwd);
+		const path = pathOf(event.toolName, event.input, ctx.cwd);
 		if (!path) return undefined;
 
 		// After a read we know the file; after our own write we know it again, so a

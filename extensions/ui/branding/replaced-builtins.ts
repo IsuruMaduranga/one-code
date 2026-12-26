@@ -16,6 +16,7 @@ import os from "node:os";
 import { type ExtensionContext, getAgentDir, SettingsManager, VERSION as PI_VERSION } from "@earendil-works/pi-coding-agent";
 import { configCommand, installKind, replacedBuiltinsView } from "../../commands/doctor/builtins.ts";
 import { tildify } from "../../lib/profile/paths.ts";
+import { featureEnabled } from "../../lib/profile/profile.ts";
 import { declined, recordDeclined } from "./declined.ts";
 import { replacedBuiltinsNotice, TURN_OFF_NO, TURN_OFF_YES, turnOffPrompt, withBuiltinsTurnedOff } from "../../lib/app/replaced-builtins.mjs";
 
@@ -33,7 +34,7 @@ export async function handleReplacedBuiltins(ctx: ExtensionContext): Promise<voi
 		const install = installKind();
 		const command = configCommand(install);
 		const notice = () => {
-			const text = replacedBuiltinsNotice(view.left, command);
+			const text = replacedBuiltinsNotice(view.left, command, featureEnabled("doctor"));
 			if (text) ctx.ui.notify(text, "info");
 		};
 		// Only the user's own file is ours to offer: a project's `+builtin` entry stays.
@@ -52,7 +53,7 @@ export async function handleReplacedBuiltins(ctx: ExtensionContext): Promise<voi
 			const rest =
 				projectScoped.length === 0
 					? "pi's warnings stop from the next start."
-					: `This project's settings keep ${projectScoped.map((builtin) => builtin.name).join(" and ")} on, so pi still warns about ${projectScoped.length > 1 ? "them" : "it"}; run /doctor for that change.`;
+					: `This project's settings keep ${projectScoped.map((builtin) => builtin.name).join(" and ")} on, so pi still warns about ${projectScoped.length > 1 ? "them" : "it"}${featureEnabled("doctor") ? "; run /doctor for that change" : ""}.`;
 			ctx.ui.notify(`${turnedOff} ${rest}`, "info");
 			return;
 		}
@@ -60,7 +61,7 @@ export async function handleReplacedBuiltins(ctx: ExtensionContext): Promise<voi
 		notice();
 	} catch (error) {
 		try {
-			ctx.ui.notify(`Could not turn off pi's built-in tool search and MCP: ${(error as Error).message}. Run /doctor for the settings change.`, "warning");
+			ctx.ui.notify(`Could not turn off pi's built-in tool search and MCP: ${(error as Error).message}.${featureEnabled("doctor") ? " Run /doctor for the settings change." : ""}`, "warning");
 		} catch {
 			// The session ended while the dialog was open: nothing is left to tell.
 		}

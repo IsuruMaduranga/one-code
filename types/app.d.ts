@@ -51,6 +51,8 @@ declare module "*/app-launch.mjs" {
 	export function withoutAgentDir(args: readonly string[]): string[];
 	/** pi's settings for an agent directory that has none yet. */
 	export function firstRunSettings(theme: string, env?: Record<string, string | undefined>): Record<string, unknown>;
+	/** pi's `packages` setting with the extension package at `corePath`, keeping the user's packages and the filters on ours. */
+	export function withExtensionRegistered(packages: unknown, corePath: string): { packages: unknown[]; changed: boolean };
 	export function childProcessEnv(env?: NodeJS.ProcessEnv, platform?: NodeJS.Platform): NodeJS.ProcessEnv;
 }
 
@@ -77,7 +79,7 @@ declare module "*/replaced-builtins.mjs" {
 	export function builtinEnabled(name: string, userExtensions: unknown, projectExtensions: unknown, matches?: GlobMatcher): boolean;
 	export function builtinsLeftOn(userExtensions: unknown, projectExtensions: unknown, matches?: GlobMatcher): BuiltinLeftOn[];
 	export function withReplacedBuiltinsOff(userExtensions: unknown): { extensions: unknown[]; changed: boolean };
-	export function replacedBuiltinsNotice(left: readonly BuiltinLeftOn[], configCommand?: string): string | undefined;
+	export function replacedBuiltinsNotice(left: readonly BuiltinLeftOn[], configCommand?: string, doctor?: boolean): string | undefined;
 	export function replacedBuiltinsFix(left: readonly BuiltinLeftOn[], paths: { user: string; project: string }, configCommand?: string): string;
 	export function withBuiltinsTurnedOff(userExtensions: unknown, names: readonly string[]): unknown[];
 	export const TURN_OFF_YES: string;
@@ -188,6 +190,8 @@ declare module "*/brand.mjs" {
 	export const guideDir: string;
 	export function brandedId(name: string): string;
 	export function envName(suffix: string): string;
+	/** A folder variable's value with a leading `~` as the home folder, as pi reads its own. */
+	export function expandHomeDir(path: string, home: string, platform?: NodeJS.Platform): string;
 	export function productStateDir(env?: Record<string, string | undefined>, home?: string): string;
 	export const stateDirPattern: string;
 }

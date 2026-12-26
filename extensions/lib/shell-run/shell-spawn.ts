@@ -31,6 +31,7 @@ import { constants, existsSync } from "node:fs";
 import { access } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, delimiter, join } from "node:path";
+import * as piCodingAgent from "@earendil-works/pi-coding-agent";
 import { getAgentDir, getPowerShellConfig, getShellConfig } from "@earendil-works/pi-coding-agent";
 import { childProcessEnv } from "../app/app-launch.mjs";
 import { readSettingsEnv } from "../profile/settings-files.ts";
@@ -44,11 +45,22 @@ export interface ShellSpawn {
 	shell: string;
 	args: string[];
 	/**
-	 * pi's legacy-WSL form (`C:\Windows\System32\bash.exe`): the command goes in
-	 * on stdin (`bash -s`) instead of as an argument. Default: argv.
+	 * How the command reaches the shell. Default: argv, appended to `args`.
+	 * `stdin` is pi's legacy-WSL form (`C:\Windows\System32\bash.exe`): the
+	 * command goes in on stdin (`bash -s`). `env` is pi's form for a Windows
+	 * bash (Git Bash, MSYS2, Cygwin) since pi 1.8.0: `args` already holds a
+	 * runner that evaluates `SHELL_COMMAND_ENV_VAR`, because those builds cut
+	 * a long `-c` argument short and split it at newlines.
 	 */
-	commandTransport?: "argv" | "stdin";
+	commandTransport?: "argv" | "stdin" | "env";
 }
+
+/**
+ * The variable an `env` transport's runner reads (pi's `SHELL_COMMAND_ENV_VAR`,
+ * utils/shell.ts). Read off the module because pi exports it only since 1.8.0;
+ * an older pi never returns that transport.
+ */
+export const SHELL_COMMAND_ENV_VAR = (piCodingAgent as { SHELL_COMMAND_ENV_VAR?: string }).SHELL_COMMAND_ENV_VAR ?? "PI_BASH_COMMAND";
 
 /** pi's PowerShell argument list (utils/shell.ts `POWERSHELL_ARGS`, not exported). */
 export const POWERSHELL_ARGS = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"] as const;
@@ -245,7 +257,9 @@ export function powerShellEdition(spawnSpec: ShellSpawn | undefined): "core" | "
  * Start `command` under `spec`. argv transport appends the command to the
  * shell's arguments (`bash -c <cmd>`, `pwsh … -Command <cmd>`); stdin transport
  * writes it to the child's stdin (pi's legacy-WSL bash), which needs stdin
- * piped — callers that must feed their own stdin (hooks) reject that form.
+ * piped — callers that must feed their own stdin (hooks) reject that form;
+ * env transport sets it in `SHELL_COMMAND_ENV_VAR`, which the runner in
+ * `spec.args` evaluates and unsets before the command runs.
  * The child's environment is `options.env` (default `process.env`) with the
  * bundled app's launcher variables put back to the user's own values
  * (app-launch.mjs childProcessEnv), so a `pi` run from a command is the user's pi.
@@ -258,6 +272,9 @@ export function spawnShellCommand(spec: ShellSpawn, command: string, options: Sp
 		child.stdin?.on("error", () => {});
 		child.stdin?.end(command);
 		return child;
+	}
+	if (spec.commandTransport === "env") {
+		return spawn(spec.shell, spec.args, { ...options, env: { ...env, [SHELL_COMMAND_ENV_VAR]: command }, windowsHide: true });
 	}
 	return spawn(spec.shell, [...spec.args, command], { ...options, env, windowsHide: true });
 }

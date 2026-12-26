@@ -27,7 +27,7 @@ import { canShowCustomUi, notifyOrPrint, notifyRpcReadOnly, printAnswer } from "
 import { pluginRoot } from "../../lib/plugins/plugin-root.ts";
 import { defaultDiscoverRoots, discoverPlugins } from "../../lib/plugins/plugins.ts";
 import { awaitOneShotTurn, sessionOutlivesTurn } from "../../lib/notify/notifications.ts";
-import { PROMPT_OPTIONS_CHANNEL, type PromptOptionsAnnouncement } from "../../lib/ui/prompt-options.ts";
+import { PROMPT_OPTIONS_CHANNEL, type PromptOptionsAnnouncement, withoutModelSectionText } from "../../lib/ui/prompt-options.ts";
 import { CONTEXT_ORDER, REMINDER_CHANNEL, RENDER_CHANNEL, type RenderRequest, STACK_QUERY_CHANNEL, type StackQuery } from "../../lib/request/reminders.ts";
 import {
 	nextSkillState,
@@ -235,7 +235,8 @@ function skillExtension(pi: ExtensionAPI) {
 		// session's prompt is rebuilt without it).
 		if (typeof event.systemPrompt !== "string") return;
 		const stripped = withoutPiSkillsBlock(event.systemPrompt);
-		return stripped === event.systemPrompt ? undefined : { systemPrompt: stripped };
+		// A forced text passes the request-time strip of pi's `model` section by, so it loses it here.
+		return stripped === event.systemPrompt ? undefined : { systemPrompt: withoutModelSectionText(stripped) };
 	});
 	// /context before the first prompt: the listing that prompt will carry, built without announcing it.
 	pi.events.on(STACK_QUERY_CHANNEL, (data) => {

@@ -1,5 +1,5 @@
 /**
- * One Code's `/doctor fix` prompt (the profile's `text.doctor`): Claude Code's in-session `/doctor` is a
+ * One Code's `/doctor` prompt (the profile's `text.doctor`): Claude Code's in-session `/doctor` is a
  * model-driven setup checkup (a ~44 KB bundled skill in 2.1.267, captured in
  * `tools/cc-doctor-skill-2.1.267.md`); this is its One Code counterpart. The
  * deterministic report is attached first — the model does not re-derive what

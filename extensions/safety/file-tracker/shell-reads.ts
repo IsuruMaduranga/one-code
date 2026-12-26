@@ -77,8 +77,8 @@ export function shellReadCandidates(command: string, cwd: string, home: string):
  * ({@link shellReadCandidates}) resolved as the shell resolves them, from
  * the directory each one's reader runs in, with a glob expanded through
  * `readdir` (given an absolute directory). The shell's own resolution
- * (`toAbsoluteBash`), not the file tools' (`resolveToolPath` strips a leading
- * `@`, which `cat @x` keeps): `~/` and the shell's directory only.
+ * (`toAbsoluteBash`), not the file tools' (`resolveToolPath` reads a URL and
+ * looks for other spellings, which `cat` does not): `~/` and the shell's directory only.
  */
 export function shellReadPaths(command: string, cwd: string, home: string, readdir: (dir: string) => string[]): string[] {
 	const paths = new Set<string>();

@@ -57,14 +57,14 @@ describe("file-tracker wiring", () => {
 		expect(result?.reason).toBe(words.unread({ path: file, tool: "edit" }));
 	});
 
-	it("guards every spelling pi's tools resolve (`~/`, `@`, `file://`), both for the unread and the stale case (A6-M1)", async () => {
+	it("guards every spelling pi's tools resolve (`~/`, `file://`), both for the unread and the stale case (A6-M1)", async () => {
 		// os.homedir() reads USERPROFILE on Windows, HOME elsewhere.
 		vi.stubEnv("HOME", dir);
 		vi.stubEnv("USERPROFILE", dir);
 		try {
 			const file = path("config.json");
 			writeFileSync(file, "the user's config");
-			const spellings = ["~/config.json", "@config.json", pathToFileURL(file).href];
+			const spellings = ["~/config.json", pathToFileURL(file).href];
 			for (const spelling of spellings) {
 				for (const toolName of ["write", "edit"]) {
 					const result = await fake.fireOne<{ block?: boolean; reason?: string }>("tool_call", { toolName, input: { path: spelling } }, ctx());
@@ -73,7 +73,7 @@ describe("file-tracker wiring", () => {
 				}
 			}
 			// A read spelled one way counts for the others, and a later change makes each spelling stale.
-			await fake.fireOne("tool_result", { toolName: "read", input: { path: "@config.json" }, isError: false }, ctx());
+			await fake.fireOne("tool_result", { toolName: "read", input: { path: "./config.json" }, isError: false }, ctx());
 			expect(await fake.fireOne("tool_call", { toolName: "edit", input: { path: "~/config.json" } }, ctx())).toBeUndefined();
 			writeFileSync(file, "changed by the user");
 			for (const spelling of spellings) {

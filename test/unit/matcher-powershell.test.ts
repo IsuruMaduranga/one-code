@@ -32,7 +32,7 @@ describe("PowerShell as a tool", () => {
 		expect(subjectKind("powershell")).toBe("command");
 		expect(toolTier("powershell")).toBe("execute");
 		expect(isShellTool("PowerShell")).toBe(true);
-		expect(extractSubject("powershell", { command: "git status" })).toBe("git status");
+		expect(extractSubject("powershell", { command: "git status" }, process.cwd())).toBe("git status");
 	});
 });
 

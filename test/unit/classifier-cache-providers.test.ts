@@ -32,9 +32,11 @@ type Wire = Record<string, any>;
 async function payloadOf(model: Model<any>, systemPrompt: string, messages: unknown[], edit: (payload: unknown) => void, apiKey = "offline-key"): Promise<Wire> {
 	let payload: Wire | undefined;
 	const fetch = vi.fn(async () => { throw new Error("No network in this test"); });
-	const run = model.api === "bedrock-converse-stream" ? bedrockStream : model.api === "openai-responses" ? responsesStream : completionsStream;
+	const bedrock = model.api === "bedrock-converse-stream";
+	const run = bedrock ? bedrockStream : model.api === "openai-responses" ? responsesStream : completionsStream;
 	const result = await run(model as never, normalizeContext({ systemPrompt, messages: messages as never[] }), {
-		apiKey, sessionId: "offline-session:auto-mode", cacheRetention: "long", fetch, maxRetries: 0,
+		// pi 1.9.0's Bedrock adapter refuses a custom fetch (the AWS SDK has no fetch hook); the capture below ends the call before any dispatch either way.
+		apiKey, sessionId: "offline-session:auto-mode", cacheRetention: "long", ...(bedrock ? {} : { fetch }), maxRetries: 0,
 		env: { AWS_REGION: "us-east-1", AWS_ACCESS_KEY_ID: "offline", AWS_SECRET_ACCESS_KEY: "offline" },
 		onPayload: (value: unknown) => {
 			edit(value);

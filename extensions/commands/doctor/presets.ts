@@ -24,6 +24,7 @@ import { intrinsicTier, type PromptTier, servedCatalogIds } from "../../lib/mode
 import { newerModelSuggestion } from "../../lib/models/newer-model.ts";
 import { resolveSubagentModel } from "../../lib/models/subagent-model.ts";
 import type { ReportLine, ReportSection } from "./report.ts";
+import { featureEnabled } from "../../lib/profile/profile.ts";
 
 export type PresetName = "economical" | "balanced" | "quality";
 
@@ -202,7 +203,7 @@ export function presetsSection(result: ReturnType<typeof computePresets>, sessio
 	}
 	return {
 		title: "Presets",
-		subtitle: `within ${family} · apply with /doctor preset <economical|balanced|quality>`,
+		subtitle: `within ${family}${featureEnabled("doctor") ? " · apply with /doctor preset <economical|balanced|quality>" : ""}`,
 		lines,
 	};
 }

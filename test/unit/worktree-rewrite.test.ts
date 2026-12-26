@@ -107,10 +107,10 @@ describe("rewriteToolInput reads paths the way pi's tools do", () => {
 		expect(url.path).toBe(href);
 	});
 
-	it("drops a leading @ before resolving a relative path against the worktree", () => {
+	it("keeps a leading @ in a relative path, as pi's tools do", () => {
 		const at: Record<string, unknown> = { path: "@src/new.ts" };
 		rewriteToolInput("write", at, WT);
-		expect(at.path).toBe(resolve(WT, "src/new.ts"));
+		expect(at.path).toBe(resolve(WT, "@src/new.ts"));
 	});
 
 	it("lands every spelling where pi's resolveToCwd would, relative to the worktree", () => {

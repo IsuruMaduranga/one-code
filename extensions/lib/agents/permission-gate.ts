@@ -30,7 +30,7 @@
  */
 
 import { envName } from "../profile/brand.mjs";
-import { getAgentDir, type InlineExtension } from "@earendil-works/pi-coding-agent";
+import { getAgentDir, type InlineExtension, VERSION as PI_VERSION } from "@earendil-works/pi-coding-agent";
 import { withKeepAlive } from "../core/keep-alive.ts";
 import { bashParserReady } from "../shell/bash-parser.ts";
 import { findProjectRoot } from "../context/git.ts";
@@ -51,6 +51,7 @@ import { isPeerSend } from "../peers/address.ts";
 import { decide, extractSubject, isPathSubjectTool, normalizeToolName, type PermissionMode, parseRules } from "../rules/matcher.ts";
 import { projectAllowApproved } from "../consent/project-trust.ts";
 import { loadPermissionSettings, normalizePermissionMode } from "../rules/settings.ts";
+import { readToolPathsAsPi } from "../rules/tool-path.ts";
 import type { PermissionBridge } from "./subagent-gate.ts";
 import { refusalText, unansweredAskReason } from "../rules/permission-text.ts";
 import { resolveForContainment, toAbsolute } from "../shell/paths.ts";
@@ -201,6 +202,8 @@ export function permissionGateFactory(
 		name: "agent-permission-gate",
 		hidden: true,
 		factory: (pi) => {
+			// A child in its own process has no permissions extension to set this.
+			readToolPathsAsPi(PI_VERSION);
 			// The scratchpad embeds the *child's* session id, which does not exist
 			// until the session runs — derived on first tool call, then pinned.
 			let scratchpadDirPath: string | undefined;
@@ -240,7 +243,7 @@ export function permissionGateFactory(
 					if (isPrivateScratchpad(candidate)) scratchpadDirPath = candidate;
 				}
 				const tool = normalizeToolName(event.toolName);
-				const subject = extractSubject(tool, event.input as Record<string, unknown>);
+				const subject = extractSubject(tool, event.input as Record<string, unknown>, runCwd);
 				// Path tools (writers and the read tier) are judged by where the path
 				// resolves; both sides resolved (macOS /var → /private/var) so a real
 				// in-cwd path is not misjudged as an escape.

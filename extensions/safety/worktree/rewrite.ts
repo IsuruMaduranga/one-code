@@ -69,9 +69,9 @@ export function rewriteToolInput(
 		(field) => typeof input[field] === "string" && (input[field] as string).length > 0,
 	);
 	if (pathField) {
-		// Read the value the way pi's tools will (`~`, `@`, `file://`): judged
-		// raw, `~/x` and `@src/x` looked relative and became literal `~` and `@src`
-		// directories inside the worktree.
+		// Read the value the way pi's tools will (`~`, `file://`, and `@` before
+		// pi 1.11): judged raw, `~/x` looked relative and became a literal `~`
+		// directory inside the worktree.
 		const normalized = normalizeToolPath(input[pathField] as string);
 		if (!isAbsolute(normalized)) input[pathField] = resolve(worktreePath, normalized);
 	} else if (DEFAULTS_TO_CWD.has(toolName)) {

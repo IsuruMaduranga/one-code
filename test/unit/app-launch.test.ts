@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it } from "vitest";
 import { vi } from "vitest";
 import bashExtension from "../../extensions/tools/bash/index.ts";
@@ -11,6 +13,7 @@ import {
 	installMethodFor,
 	LAUNCHER_ENV_VAR,
 	LAUNCHER_VARS,
+	withExtensionRegistered,
 } from "../../extensions/lib/app/app-launch.mjs";
 import { piShellEnv, spawnShellCommand, withChildProcessEnv } from "../../extensions/lib/shell-run/shell-spawn.ts";
 import { createFakeCtx, createFakePi } from "./helpers/fake-pi.ts";
@@ -52,6 +55,18 @@ describe("the app's agent directory", () => {
 		expect(appAgentDir({ [APP_AGENT_DIR_VAR]: "/scratch/agent", PI_CODING_AGENT_DIR: "/elsewhere" }, home)).toBe("/scratch/agent");
 	});
 
+	it("reads a literal ~ in the knob as pi does, so the launcher and pi use one folder", () => {
+		const env: Record<string, string | undefined> = { [APP_AGENT_DIR_VAR]: "~/scratch/agent" };
+		const agentDir = applyLauncherEnv(env, { appVersion: "0.4.2", installMethod: "npm" });
+		expect(agentDir).toBe(join(homedir(), "scratch", "agent"));
+		vi.stubEnv("PI_CODING_AGENT_DIR", "~/scratch/agent");
+		try {
+			expect(getAgentDir()).toBe(agentDir);
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
+
 	it("takes the terminal's resume token out, so pi reports no plain-pi resume command", () => {
 		const env: Record<string, string | undefined> = { OSC7577_TOKEN: "abc", HOME: home };
 		applyLauncherEnv(env, { home, appVersion: "0.4.2", installMethod: "npm" });
@@ -79,6 +94,24 @@ describe("the app's agent directory", () => {
 		applyLauncherEnv(env, { home, appVersion: "1", installMethod: "npm" });
 		applyLauncherEnv(env, { home, appVersion: "1", installMethod: "npm" });
 		expect(JSON.parse(env[LAUNCHER_ENV_VAR] ?? "").PI_CODING_AGENT_DIR).toBe("/user/pi");
+	});
+});
+
+describe("withExtensionRegistered (the package entry in pi's settings)", () => {
+	const core = `/opt/node_modules/${brand.packages.extension}`;
+	const stale = `/old/node_modules/${brand.packages.extension}`;
+
+	it("registers the package once, after the user's own", () => {
+		expect(withExtensionRegistered(undefined, core)).toEqual({ packages: [core], changed: true });
+		expect(withExtensionRegistered(["npm:other", core], core)).toEqual({ packages: ["npm:other", core], changed: false });
+		expect(withExtensionRegistered([stale, "npm:other", core], core)).toEqual({ packages: ["npm:other", core], changed: true });
+	});
+
+	it("keeps the resources the user turned off in ours when it rewrites the entry", () => {
+		const filters = { themes: ["-profile/themes/a.json"], extensions: ["-extensions/ui/footer/index.ts"] };
+		expect(withExtensionRegistered([{ source: core, ...filters }], core)).toEqual({ packages: [{ source: core, ...filters }], changed: false });
+		expect(withExtensionRegistered([{ source: core, ...filters }, "npm:other"], core)).toEqual({ packages: ["npm:other", { source: core, ...filters }], changed: true });
+		expect(withExtensionRegistered([{ source: stale, ...filters }], core)).toEqual({ packages: [{ source: core, ...filters }], changed: true });
 	});
 });
 

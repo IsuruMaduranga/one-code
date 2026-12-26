@@ -132,16 +132,17 @@ function nameList(left) {
 /**
  * The startup notice for built-ins pi still loads, or undefined when none is.
  * `configCommand` is how the user reaches pi's config UI (`pi config`, or
- * `onecode config` under the app).
+ * `onecode config` under the app); `doctor` whether /doctor exists to offer
+ * the same change.
  */
-export function replacedBuiltinsNotice(left, configCommand = "pi config") {
+export function replacedBuiltinsNotice(left, configCommand = "pi config", doctor = true) {
 	if (left.length === 0) return undefined;
 	const ours = left.map((builtin) => builtin.ours).join(" and ");
 	const names = nameList(left);
 	const plural = left.length > 1;
 	return (
 		`${brand.name} provides its own ${ours}, so pi skips its built-in ${names} ${plural ? "extensions" : "extension"} and warns about ${plural ? "them" : "it"} at startup. ` +
-		`Keep ${brand.name} installed. To hide the ${plural ? "warnings" : "warning"}, run \`${configCommand}\` and turn off ${names} under Built-in, or run /doctor to have it done for you.`
+		`Keep ${brand.name} installed. To hide the ${plural ? "warnings" : "warning"}, run \`${configCommand}\` and turn off ${names} under Built-in${doctor ? ", or run /doctor to have it done for you" : ""}.`
 	);
 }
 

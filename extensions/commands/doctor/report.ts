@@ -19,6 +19,7 @@ import { brand } from "../../lib/profile/brand.mjs";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { PromptTier } from "../../lib/models/model-tier.ts";
 import { tildify } from "../../lib/profile/paths.ts";
+import { featureEnabled } from "../../lib/profile/profile.ts";
 import type { McpStatusEvent } from "../../lib/plugins/mcp-status.ts";
 import type { ServedHost } from "../../lib/request/openrouter-host.ts";
 import type { ReplacedBuiltinsView } from "./builtins.ts";
@@ -27,6 +28,11 @@ import type { RegisteredServer } from "../../tools/mcp/config.ts";
 import { wrapProse } from "../../lib/ui/tui-render.ts";
 import { countNoun } from "../../lib/ui/tui-render.ts";
 import type { SwitchStatus } from "../../lib/profile/sources.ts";
+
+/** How a fix says to run the report again: /doctor, or the command line when the profile turns the doctor feature off. */
+export function doctorAgain(): string {
+	return featureEnabled("doctor") ? "/doctor" : `${brand.bin} doctor`;
+}
 export { countNoun };
 
 export type LineLevel = "ok" | "info" | "warn" | "error" | "dim";
@@ -111,6 +117,8 @@ export interface SessionView {
 	promptTier?: PromptTier;
 	/** Where `model` came from: the running session, pi's saved default, or nowhere. */
 	modelSource: "session" | "default-setting" | "first-available" | "none";
+	/** With `first-available`: the saved default pi passes over, because its provider has no credentials. */
+	unusableDefault?: string;
 	thinkingLevel?: string;
 	permission?: { mode: string; classifier?: string; pinned?: boolean; source?: string };
 	mcp?: McpStatusEvent;

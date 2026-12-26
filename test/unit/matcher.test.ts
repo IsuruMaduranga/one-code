@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { useShippedProfileWithAllTools } from "./helpers/profile.ts";
 import { foldsCase, forwardSlashes, toPosixPath } from "../../extensions/lib/profile/paths.ts";
@@ -512,8 +513,8 @@ describe("protected paths (P9)", () => {
 
 describe("ruleMatches + extractSubject", () => {
 	it("extracts bash command and file paths", () => {
-		expect(extractSubject("bash", { command: "ls -la" })).toBe("ls -la");
-		expect(extractSubject("edit", { path: "src/a.ts" })).toBe("src/a.ts");
+		expect(extractSubject("bash", { command: "ls -la" }, CWD)).toBe("ls -la");
+		expect(extractSubject("edit", { path: "src/a.ts" }, CWD)).toBe("src/a.ts");
 	});
 
 	it("bare rule matches any call of that tool", () => {
@@ -946,8 +947,8 @@ describe("decide", () => {
 			expect(decide({ ...publish, blockReadsOutsideWorkingDirectories: true })).toMatchObject({ decision: "deny", cause: "blocked-outside-read" });
 			// Still a gated tool inside the working space, with no rule.
 			expect(decide({ ...publish, subject: "site/page.html" }).decision).toBe("ask");
-			expect(extractSubject("Artifact", { file_path: "/x/p.html" })).toBe("/x/p.html");
-			expect(extractSubject("Artifact", { action: "open", id: "p-1" })).toBe('{"action":"open","id":"p-1"}');
+			expect(extractSubject("Artifact", { file_path: "/site/p.html" }, CWD)).toBe("/site/p.html");
+			expect(extractSubject("Artifact", { action: "open", id: "p-1" }, CWD)).toBe('{"action":"open","id":"p-1"}');
 		});
 
 		it("blockReadsOutsideWorkingDirectories wins over allow and ask rules, not over bypass mode", () => {
@@ -1417,14 +1418,14 @@ describe("PERMISSIONS-REVIEW-2026-09-05 medium findings", () => {
 
 	describe("M5: every gated tool has a subject", () => {
 		it("extracts the per-tool subject the prompt shows and rules match", () => {
-			expect(extractSubject("web_fetch", { url: "https://example.com" })).toBe("https://example.com");
-			expect(extractSubject("monitor", { command: "tail -f app.log" })).toBe("tail -f app.log");
-			expect(extractSubject("web_search", { query: "pi agent" })).toBe("pi agent");
-			expect(extractSubject("enter_worktree", { name: "feature-x" })).toBe("feature-x");
-			expect(extractSubject("enter_worktree", { path: "/wt/existing" })).toBe("/wt/existing");
-			expect(extractSubject("read_mcp_resource", { server: "fs", uri: "file:///a" })).toBe("file:///a");
-			expect(extractSubject("mcp__github__create_issue", { title: "x", body: "y" })).toBe('{"title":"x","body":"y"}');
-			expect(extractSubject("exit_worktree", {})).toBe("");
+			expect(extractSubject("web_fetch", { url: "https://example.com" }, CWD)).toBe("https://example.com");
+			expect(extractSubject("monitor", { command: "tail -f app.log" }, CWD)).toBe("tail -f app.log");
+			expect(extractSubject("web_search", { query: "pi agent" }, CWD)).toBe("pi agent");
+			expect(extractSubject("enter_worktree", { name: "feature-x" }, CWD)).toBe("feature-x");
+			expect(extractSubject("enter_worktree", { path: "/wt/existing" }, CWD)).toBe("/wt/existing");
+			expect(extractSubject("read_mcp_resource", { server: "fs", uri: "file:///a" }, CWD)).toBe("file:///a");
+			expect(extractSubject("mcp__github__create_issue", { title: "x", body: "y" }, CWD)).toBe('{"title":"x","body":"y"}');
+			expect(extractSubject("exit_worktree", {}, CWD)).toBe("");
 		});
 
 		it("matches Claude Code's WebFetch(domain:…) rules on the host", () => {
@@ -1629,17 +1630,17 @@ describe("a ** segment in a path pattern ends at a separator", () => {
 
 describe("a file tool's subject is the path pi opens", () => {
 	it.each([
-		["@/etc/hosts", "/etc/hosts"],
+		["@/etc/hosts", "@/etc/hosts"],
 		["file:///etc/hosts", "/etc/hosts"],
-		["@.git/hooks/pre-commit", ".git/hooks/pre-commit"],
+		["./.git/hooks/pre-commit", "./.git/hooks/pre-commit"],
 		["src/a.ts", "src/a.ts"],
 	])("%s is judged as %s", (raw, expected) => {
 		if (process.platform === "win32" && raw.startsWith("file:")) return;
-		for (const tool of ["read", "write", "edit"]) expect(extractSubject(tool, { path: raw })).toBe(expected);
+		for (const tool of ["read", "write", "edit"]) expect(extractSubject(tool, { path: raw }, resolve("/work"))).toBe(expected);
 	});
 
-	it("matches a deny rule through the @ spelling", () => {
+	it("matches a deny rule through the file URL spelling", () => {
 		const rule = parseRules([`Read(${absPattern("//etc/**")})`])[0];
-		expect(ruleMatches(rule, "read", extractSubject("read", { path: `@${resolve("/etc/hosts")}` }), resolve("/work"))).toBe(true);
+		expect(ruleMatches(rule, "read", extractSubject("read", { path: pathToFileURL(resolve("/etc/hosts")).href }, resolve("/work")), resolve("/work"))).toBe(true);
 	});
 });

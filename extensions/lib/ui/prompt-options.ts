@@ -88,3 +88,19 @@ export function requestSystemPrompt(events: { emit(channel: string, data: unknow
 	events.emit(SYSTEM_PROMPT_REQUEST_CHANNEL, request);
 	return typeof request.prompt === "string" ? request.prompt : undefined;
 }
+
+/** pi's `model` section as it renders in a prompt's text: sections follow the prompt, a blank line apart. */
+const PI_MODEL_SECTION_TEXT = /\n\n<model>\nYou are powered by the model [^\n]*\n<\/model>/;
+
+/**
+ * `prompt` without the `model` section pi 1.9.1 and later add to a prompt
+ * they build (a named agent's, a `--system-prompt` launch's), for the places
+ * that hold such a prompt as text: one forced through `before_agent_start`,
+ * and `ctx.getSystemPrompt()`. The request itself loses the section in
+ * system-prompt's `context_with_system` handlers (idle-turn.ts
+ * `withoutModelSection`), which a forced text passes by.
+ */
+export function withoutModelSectionText(prompt: string): string {
+	return prompt.replace(PI_MODEL_SECTION_TEXT, "");
+}
+

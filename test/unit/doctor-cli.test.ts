@@ -41,6 +41,27 @@ describe("onecode doctor (headless)", () => {
 		expect(text.some((t) => t.includes("known providers"))).toBe(true);
 	});
 
+	it("names the model pi starts on, not a saved default whose provider has no credentials", async () => {
+		for (const dir of ["project", "agent"]) mkdirSync(join(home, dir), { recursive: true });
+		const saved = { defaultProvider: "anthropic", defaultModel: "claude-sonnet-5", defaultThinkingLevel: "high", modelThinkingLevels: { "anthropic/claude-sonnet-5": "low" } };
+		writeFileSync(join(home, "agent", "settings.json"), JSON.stringify(saved));
+		const lines = async (provider: string) => {
+			writeFileSync(join(home, "agent", "auth.json"), JSON.stringify({ [provider]: { type: "api_key", key: "test" } }));
+			return (await collectDoctorCliReport(options())).sections.flatMap((s) => s.lines.map((l) => l.text));
+		};
+		const passedOver = (await lines("openai")).find((t) => t.startsWith("Main:"));
+		expect(passedOver).toMatch(/^Main: openai\//);
+		expect(passedOver).toContain("the saved default anthropic/claude-sonnet-5 has no credentials — pi picks the first available model at startup");
+		const used = await lines("anthropic");
+		expect(used.find((t) => t.startsWith("Main:"))).toMatch(/^Main: anthropic\/claude-sonnet-5 .*saved default; the next start uses it/);
+		// The effort saved for that model wins over the general one, as at startup.
+		expect(used.some((t) => t.startsWith("Effort: low"))).toBe(true);
+		// A level the model does not have is shown as the one pi moves to.
+		const plain = "claude-haiku-4-5";
+		writeFileSync(join(home, "agent", "settings.json"), JSON.stringify({ ...saved, defaultModel: plain, modelThinkingLevels: { [`anthropic/${plain}`]: "max" } }));
+		expect((await lines("anthropic")).find((t) => t.startsWith("Effort:"))).toMatch(/^Effort: high/);
+	});
+
 	it("prints the report with the in-session hint and exits 1 when nothing is ready", async () => {
 		mkdirSync(join(home, "project"), { recursive: true });
 		const chunks: string[] = [];
@@ -53,7 +74,7 @@ describe("onecode doctor (headless)", () => {
 		expect(out.split("\n").every((line) => line.length <= 100)).toBe(true);
 	});
 
-	it("leaves out the /doctor hint when the profile turns the doctor feature off", async () => {
+	it("names no /doctor when the profile turns the doctor feature off", async () => {
 		mkdirSync(join(home, "project"), { recursive: true });
 		const before = activeProfile();
 		setActiveProfileForTest({ ...before, features: new Set([...before.features].filter((id) => id !== "doctor")) });
@@ -61,8 +82,8 @@ describe("onecode doctor (headless)", () => {
 			const chunks: string[] = [];
 			await runDoctorCli(options(), (text) => chunks.push(text));
 			const out = chunks.join("");
-			expect(out).not.toContain("For a full setup checkup");
-			expect(out).not.toContain("/doctor report shows this report alone");
+			expect(out).not.toContain("/doctor");
+			expect(out).toContain(`then rerun ${brand.bin} doctor.`);
 		} finally {
 			setActiveProfileForTest(before);
 		}

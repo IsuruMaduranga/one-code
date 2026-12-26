@@ -49,11 +49,11 @@ import { memoryText } from "./text.ts";
 const MEMORY_PANEL_MAX_HEIGHT = 20;
 
 /** `root` is the memory directory's real path, resolved once per session. */
-function inputPath(input: unknown, cwd: string, root: string): string | undefined {
+function inputPath(tool: string, input: unknown, cwd: string, root: string): string | undefined {
 	const raw = (input as { path?: unknown })?.path;
 	if (typeof raw !== "string" || !raw.trim()) return undefined;
 	// Match the file pi touches, including aliases and not-yet-created leaves.
-	const path = resolveThroughLinks(resolveToolPath(raw, cwd));
+	const path = resolveThroughLinks(resolveToolPath(raw, cwd, { tool }));
 	return path && isPathAtOrUnder(path, root) && comparablePath(path) !== comparablePath(root) ? path : undefined;
 }
 
@@ -134,7 +134,7 @@ function memoryExtension(pi: ExtensionAPI) {
 
 	pi.on("tool_call", (event, ctx) => {
 		if (event.toolName !== "write" || !dir) return undefined;
-		const path = inputPath(event.input, ctx.cwd, dirReal);
+		const path = inputPath(event.toolName, event.input, ctx.cwd, dirReal);
 		if (!path) return undefined;
 		const input = event.input as { content?: unknown };
 		if (typeof input.content !== "string") return undefined;
@@ -145,7 +145,7 @@ function memoryExtension(pi: ExtensionAPI) {
 	pi.on("tool_result", (event, ctx) => {
 		if (event.isError || !dir) return undefined;
 		if (event.toolName !== "write" && event.toolName !== "edit") return undefined;
-		const path = inputPath(event.input, ctx.cwd, dirReal);
+		const path = inputPath(event.toolName, event.input, ctx.cwd, dirReal);
 		const indexPath = join(dir, "MEMORY.md");
 		if (!path || comparablePath(path) !== comparablePath(tryRealpath(indexPath) ?? indexPath)) return undefined;
 
