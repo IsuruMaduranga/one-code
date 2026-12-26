@@ -557,7 +557,7 @@ export class SubagentRuntime {
 		// Told once, when the agent starts: a resume continues a session that heard it.
 		const flagsNote = removed.length > 0 && agent && !spec.sessionFile ? subagentResultText().toolsLeftOut({ name: agent.name, tools: removed }) : undefined;
 		const fork = SubagentRuntime.isFork(spec);
-		const ownTools = [sendToMainTool((m, s) => spec.onMessageToMain?.(m, s)), ...(spec.extraTools ?? []), ...childMcpTools(mcpTools)];
+		const ownTools = [sendToMainTool((m, s) => spec.onMessageToMain?.(m, s)), ...(spec.extraTools ?? []), ...childMcpTools(mcpTools, agent)];
 		// A fork declares the parent's schemas (fork-cache.ts) whenever it is handed the parent's
 		// tools: at a spawn with its parent's request, and on every resume, so a resume whose saved
 		// request is gone still declares what the fork's own recorded requests did.

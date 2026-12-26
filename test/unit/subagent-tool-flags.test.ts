@@ -36,6 +36,7 @@ beforeAll(() => {
 	agentsDir = join(cwd, projectConfigDirName(), "agents");
 	mkdirSync(agentsDir, { recursive: true });
 	writeFileSync(join(agentsDir, "flags-reader.md"), "---\nname: flags-reader\ndescription: Reads\ntools: Read, Bash, WebFetch\n---\nYou read.");
+	writeFileSync(join(agentsDir, "flags-none.md"), "---\nname: flags-none\ndescription: Thinks\ntools: []\n---\nYou think.");
 	writeFileSync(join(agentsDir, "flags-shell.md"), "---\nname: flags-shell\ndescription: Runs commands\ntools: Bash\n---\nYou run commands.");
 	vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
 });
@@ -93,6 +94,13 @@ async function workflowAgent(agentType?: string) {
 }
 
 const has = (tools: string[], ...names: string[]) => Object.fromEntries(names.map((name) => [name, tools.includes(name)]));
+
+describe("an agent file with an empty tools list", () => {
+	it("gets no tool of the session, MCP tools included, as a subagent and in a workflow", async () => {
+		for (const { tools } of [await subagent({ agent: "flags-none" }), await workflowAgent("flags-none")])
+			expect(has(tools, "read", "bash", MCP.name)).toEqual({ read: false, bash: false, [MCP.name]: false });
+	});
+});
 
 describe("a subagent under pi's tool flags", () => {
 	it("keeps its own tools without a flag", async () => {

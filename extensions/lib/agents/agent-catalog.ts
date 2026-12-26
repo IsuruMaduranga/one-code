@@ -399,7 +399,9 @@ export function toolsRemovedByFlags(agent: AgentDefinition | undefined): string[
 }
 
 /** The shared MCP tools a child gets: the ones pi's tool flags kept in this session (pi's MCP rule, lib/profile/pi-tool-flags.ts). */
-export function childMcpTools<T extends { name: string }>(tools: readonly T[]): T[] {
+export function childMcpTools<T extends { name: string }>(tools: readonly T[], agent: AgentDefinition | undefined): T[] {
+	// An allowlist keeps the session's MCP tools beside the tools it names; an empty one asks for no tool at all.
+	if (agent?.tools?.length === 0) return [];
 	const flags = childFlags();
 	return flags ? tools.filter((tool) => piRegisters(flags, tool.name)) : [...tools];
 }

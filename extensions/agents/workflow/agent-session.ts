@@ -284,7 +284,7 @@ export class AgentRunner {
 		const customTools: ToolDefinition[] = [
 			...(structuredOutput ? [structuredOutput] : []),
 			// The MCP tools pi's tool flags kept in this session, as the subagent runner gives them.
-			...childMcpTools(mcpTools),
+			...childMcpTools(mcpTools, agentDef),
 		];
 		// An agent file's tool that pi's tool flags removed: the agent still starts, and the script's notices say so once.
 		const removed = toolsRemovedByFlags(agentDef);
