@@ -101,7 +101,9 @@ describe("the guards judge the file the tool opens", () => {
 		const rule = parseRules([`Read(${secret})`])[0];
 		expect(ruleMatches(rule, "read", extractSubject("read", { path: "key PM.txt" }, cwd), cwd)).toBe(true);
 		// A write creates the name as written, which is another file.
-		expect(ruleMatches(rule, "write", extractSubject("write", { path: "key PM.txt" }, cwd), cwd)).toBe(false);
+		const write = parseRules([`Write(${secret})`])[0];
+		expect(ruleMatches(write, "write", extractSubject("write", { path: "key PM.txt" }, cwd), cwd)).toBe(false);
+		expect(ruleMatches(write, "write", extractSubject("write", { path: secret }, cwd), cwd)).toBe(true);
 	});
 
 	it("keeps a leading @, which names a folder", () => {
