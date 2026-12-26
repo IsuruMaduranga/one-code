@@ -123,3 +123,12 @@ describe("options that do not take the next word", () => {
 	});
 });
 
+describe("a .. after a linked directory", () => {
+	it("climbs from where the link points", () => {
+		for (const command of ["cat link/../secret.txt", "echo x > link/../w.txt", "head -1 ./link/../secret.txt"]) expect(verdict(command), command).toBe("escalate");
+		const removal = analyzeShellCommand({ command: "rm link/../secret.txt", cwd, home: "/home/u" });
+		expect(removal.containedNonNetwork).toBe(false);
+		expect(removal.writes[0].outsideCwd).toBe(true);
+		for (const command of ["cat ./sub/../a.txt", "cat ../proj/a.txt"]) expect(verdict(command), command).toBe("safe");
+	});
+});

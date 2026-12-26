@@ -14,8 +14,8 @@ import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, relative, resolve } from "node:path";
 import { domainToASCII } from "node:url";
-import { analyzeShellCommand, gateKnowsCommand, INLINE_SCRIPT_SHELLS, inlineShellScripts, isUnknownTilde, leadTokens, movesDirectory, namesWrite, NO_FILE_OPERANDS, parseCommand, PATTERN_FIRST_COMMANDS, programName, resolvePayload, type ShellEvidence } from "../shell/shell-analysis.ts";
-import { pathArgument, resolveForContainment, toAbsolute, toAbsoluteBash } from "../shell/paths.ts";
+import { analyzeShellCommand, bashOperandPath, gateKnowsCommand, INLINE_SCRIPT_SHELLS, inlineShellScripts, isUnknownTilde, leadTokens, movesDirectory, namesWrite, NO_FILE_OPERANDS, parseCommand, PATTERN_FIRST_COMMANDS, programName, resolvePayload, type ShellEvidence } from "../shell/shell-analysis.ts";
+import { pathArgument, resolveForContainment, toAbsolute } from "../shell/paths.ts";
 import { isSensitivePath } from "../shell/sensitive.ts";
 import { isPreapprovedUrl } from "./preapproved-hosts.ts";
 import { isProtectedPath, isWritingTool } from "./protected-paths.ts";
@@ -1693,7 +1693,7 @@ export function decide(params: DecideInput): Decision {
 			const operands = NO_FILE_OPERANDS.has(command) ? [] : args.filter((arg) => arg !== searched);
 			const targets = [...segment.inputs, ...operands].flatMap(({ value }) => {
 				const word = value.replace(/^-[^=]*=/, "");
-				return dirs.map((dir) => toAbsoluteBash(dir, word, home)).map((absolute) => ({ absolute, resolved: resolveForContainment(absolute) }));
+				return dirs.map((dir) => bashOperandPath(dir, word, home)).map((absolute) => ({ absolute, resolved: resolveForContainment(absolute) }));
 			});
 			const rule = pathRuleMet(named, targets, readRuleNames);
 			if (rule) return rule;
@@ -1771,7 +1771,7 @@ export function decide(params: DecideInput): Decision {
 				if (DEVICE_TARGETS.has(target) || target.startsWith("/dev/fd/")) continue;
 				if (isUnknownTilde(target) || /[*?[]/.test(target)) return true;
 				if (moved && !isAbsolute(target) && !target.startsWith("~")) return true;
-				const absolute = toAbsoluteBash(cwd, target, home);
+				const absolute = bashOperandPath(cwd, target, home);
 				const resolved = resolveForContainment(absolute) ?? absolute;
 				// Auto mode's unclassified writes stay in the working directory, a
 				// workspace directory's included (decisions/modes.md).

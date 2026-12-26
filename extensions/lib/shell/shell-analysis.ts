@@ -989,7 +989,7 @@ function expandGlob(cwd: string, pattern: string, home: string): string[] | unde
 	if (isUnknownTilde(dirPart)) return undefined;
 	let entries: string[];
 	try {
-		entries = readdirSync(toAbsoluteBash(cwd, slash >= 0 ? dirPart || "/" : ".", home));
+		entries = readdirSync(bashOperandPath(cwd, slash >= 0 ? dirPart || "/" : ".", home));
 	} catch {
 		return [pattern];
 	}
@@ -1109,6 +1109,20 @@ function gitDirectoryStep(from: string, word: string, home: string): { at: strin
 		land(index === 0 ? (run === "" && word.startsWith("/") ? "/" : run) : run.replace(/^\/+/, ""));
 	});
 	return { at, resolved: resolveForContainment(at) };
+}
+
+/**
+ * The absolute path a program opens for a bash word: `toAbsoluteBash`, except
+ * where a `..` follows a linked directory. The kernel follows the link before
+ * it climbs, so with `link` pointing at `/out/sub`, `cat link/../x` reads
+ * `/out/x`, not `x` beside the link. Not for a `cd` target: bash resolves the
+ * `..` of `cd link/..` by name.
+ */
+export function bashOperandPath(cwd: string, word: string, home: string): string {
+	const byName = toAbsoluteBash(cwd, word, home);
+	if (!/(?:^|\/)\.\.(?:\/|$)/.test(word)) return byName;
+	const { at, resolved } = gitDirectoryStep(cwd, word, home);
+	return resolved === resolveForContainment(byName) ? byName : at;
 }
 
 /** The directory git runs in: `cwd`, then each leading `-C <dir>` in turn, as git applies them ({@link gitDirectoryStep}). */
@@ -1277,7 +1291,7 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 		evidence.globWrites.push({
 			token,
 			matches: words?.map((word) => {
-				const absolute = toAbsoluteBash(effectiveCwd, word, home);
+				const absolute = bashOperandPath(effectiveCwd, word, home);
 				return { absolute, resolved: resolveForContainment(absolute) };
 			}),
 		});
@@ -1310,7 +1324,7 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 		// it and a rule on a file the pattern would match does not. It still
 		// escalates, as every name with glob characters did before.
 		if (globCharacters) escalate(`writes to ${token}, a quoted file name with glob characters`);
-		const absolute = toAbsoluteBash(effectiveCwd, token, home);
+		const absolute = bashOperandPath(effectiveCwd, token, home);
 		const resolved = resolveForContainment(absolute);
 		const outsideCwd = resolved === undefined || !(isWithin(containmentRoot, resolved) || writableRoots.some((root) => isWithin(root, resolved)));
 		evidence.writes.push({ token, absolute, resolved, outsideCwd });
@@ -1370,7 +1384,7 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 			return;
 		}
 		for (const target of targets) {
-			const absolute = toAbsoluteBash(base, target, home);
+			const absolute = bashOperandPath(base, target, home);
 			if (!looksLikePath(target) && !entryExists(absolute)) continue;
 			const resolved = resolveForContainment(absolute);
 			if (resolved !== undefined && isSensitivePath(resolved) && !isSensitivePath(absolute)) {
@@ -1396,7 +1410,7 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 		// catches one reached through a symlink, leaving the literal name to the
 		// operand scan below, which never sees `inputs` (`cat < .env`).
 		for (const word of segment.inputs) {
-			if (isSensitivePath(word.value) || isSensitivePath(toAbsoluteBash(effectiveCwd, word.value, home))) {
+			if (isSensitivePath(word.value) || isSensitivePath(bashOperandPath(effectiveCwd, word.value, home))) {
 				if (!evidence.sensitivePaths.includes(word.value)) evidence.sensitivePaths.push(word.value);
 				escalate(`reads ${word.value} on stdin, which is a credential or secret path`, { namedRead: true });
 			}
@@ -1477,7 +1491,7 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 		// `~/.kube/config` through two tokens that each look harmless (N12).
 		for (const { value } of args) {
 			if (!value || value.startsWith("-")) continue;
-			const absolute = toAbsoluteBash(effectiveCwd, value, home);
+			const absolute = bashOperandPath(effectiveCwd, value, home);
 			if (isSensitivePath(value) || isSensitivePath(absolute)) {
 				// The *original* token, never the resolved/expanded form (N18).
 				if (!evidence.sensitivePaths.includes(value)) evidence.sensitivePaths.push(value);
@@ -1554,7 +1568,7 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 		const fileOperands = acceptEditsOperands(name, args);
 		if (isMutation) escalate(`runs ${name}, which modifies the filesystem`, { contained: fileOperands !== undefined });
 		// A source that is a symbolic link, or a directory or glob that may hold one, carries the link to its new place.
-		if (fileOperands !== undefined && (name === "mv" || name === "cp") && fileOperands.slice(0, -1).some((source) => mayCarryLink(toAbsoluteBash(effectiveCwd, source.value, home), source.value))) {
+		if (fileOperands !== undefined && (name === "mv" || name === "cp") && fileOperands.slice(0, -1).some((source) => mayCarryLink(bashOperandPath(effectiveCwd, source.value, home), source.value))) {
 			relocating.add(segment);
 		}
 
@@ -1606,7 +1620,7 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 							escalate(`runs ${name} on the glob ${word.value}, which could name a directory that ${FOLLOWS_DIR_ENTRY_SYMLINKS}`);
 							break;
 						}
-						const resolved = resolveForContainment(toAbsoluteBash(effectiveCwd, word.value, home));
+						const resolved = resolveForContainment(bashOperandPath(effectiveCwd, word.value, home));
 						if (resolved !== undefined && isDirectory(resolved)) {
 							escalate(`runs ${name} on the directory ${word.value}, which ${FOLLOWS_DIR_ENTRY_SYMLINKS}`);
 							break;
@@ -1647,7 +1661,7 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 			// Removing or moving away a working root, a `.git`, or a guarded path,
 			// or a directory holding one, is never contained (`removalLoses`).
 			for (const token of name === "mv" ? reads : name === "rm" || name === "rmdir" ? fileOperands : []) {
-				const absolute = toAbsoluteBash(effectiveCwd, token.value, home);
+				const absolute = bashOperandPath(effectiveCwd, token.value, home);
 				const resolved = resolveForContainment(absolute);
 				if (resolved === undefined) continue;
 				if (removalLoses(absolute, resolved, [containmentRoot, ...writableRoots], effectiveCwd, protectedDirs)) {
@@ -1655,7 +1669,7 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 				}
 			}
 			for (const token of reads) {
-				if (isSensitivePath(toAbsoluteBash(effectiveCwd, token.value, home))) {
+				if (isSensitivePath(bashOperandPath(effectiveCwd, token.value, home))) {
 					if (!evidence.sensitivePaths.includes(token.value)) evidence.sensitivePaths.push(token.value);
 					escalate(`copies or moves ${token.value}, a credential or secret path`);
 				}
@@ -1673,13 +1687,13 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 				// Into an existing directory, each source lands beneath it (`cp
 				// settings.json .claude` writes `.claude/settings.json`), and a
 				// directory source brings its whole tree along.
-				const intoDirectory = destination.value.endsWith("/") || isDirectory(toAbsoluteBash(effectiveCwd, destination.value, home));
+				const intoDirectory = destination.value.endsWith("/") || isDirectory(bashOperandPath(effectiveCwd, destination.value, home));
 				for (const source of reads) {
 					const landing = intoDirectory ? landingBeneath(destination, source) : destination;
 					writeTokens.push(landing);
 					const target = landing.value;
-					const sourceResolved = resolveForContainment(toAbsoluteBash(effectiveCwd, source.value, home));
-					if (sourceResolved !== undefined && touchesGuardedPath(sourceResolved, toAbsoluteBash(effectiveCwd, target, home), guarded)) {
+					const sourceResolved = resolveForContainment(bashOperandPath(effectiveCwd, source.value, home));
+					if (sourceResolved !== undefined && touchesGuardedPath(sourceResolved, bashOperandPath(effectiveCwd, target, home), guarded)) {
 						escalate(`${name === "cp" ? "copies" : "moves"} ${source.value} to ${target}, which puts files on a protected, credential or execution-primitive path`);
 					}
 				}
@@ -1726,7 +1740,7 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 			if (into !== undefined && into.dir === undefined && operands.length > 1) {
 				// `mv --backup=numbered notes.md archive/` writes `archive/notes.md`.
 				const destination = operands[operands.length - 1];
-				if (destination.value.endsWith("/") || isDirectory(toAbsoluteBash(effectiveCwd, destination.value, home))) {
+				if (destination.value.endsWith("/") || isDirectory(bashOperandPath(effectiveCwd, destination.value, home))) {
 					for (const source of operands.slice(0, -1)) writeTokens.push(landingBeneath(destination, source));
 				}
 			}
