@@ -74,6 +74,14 @@ describe("the base's instruction files without a provider", () => {
 		expect([...(contextFiles[0]?.imported ?? [])].sort()).toEqual(names.map((name) => join(cwd, name)));
 	});
 
+	it("keeps the imports of a file first reached at the last hop", () => {
+		const chain = ["a.md", "b.md", "c.md", "d.md", "e.md", "f.md"];
+		chain.forEach((name, i) => write(join(cwd, name), `BODY-${name}\n${chain[i + 1] ? `@${chain[i + 1]}\n` : ""}`));
+		write(join(cwd, "AGENTS.md"), "@a.md\n@e.md\n");
+		const content = openInstructions(home, undefined).sections({ cwd, homeProductDir: state, includeExternal: false }).contextFiles[0]?.content ?? "";
+		expect(content.split("BODY-f.md")).toHaveLength(2);
+	});
+
 	it("confines an AGENTS.md import to the project", () => {
 		write(join(root, "outside.md"), "OUTSIDE\n");
 		write(join(cwd, "inside.md"), "INSIDE\n");
