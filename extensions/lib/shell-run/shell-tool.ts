@@ -146,6 +146,7 @@ export function backgroundHint(env: NodeJS.ProcessEnv = process.env): string {
 export function shellEnd(summary: BashFinishSummary, timeoutSeconds?: number): ShellEnd {
 	if (summary.stopped) return { kind: "stopped" };
 	if (summary.timedOut) return { kind: "timedOut", seconds: timeoutSeconds };
+	if (summary.overLimit) return { kind: "overLimit" };
 	if (summary.exitCode === 0) return { kind: "completed" };
 	return summary.exitCode === null ? { kind: "signal", ...(summary.signal ? { signal: summary.signal } : {}) } : { kind: "exitCode", code: summary.exitCode };
 }
@@ -336,11 +337,11 @@ export function registerShellTool<P extends TObject>(pi: ExtensionAPI, spec: She
 							startedAt: run.startedAt,
 							// Settled before the completion is sent, as a background run's is: `finished` never rejects.
 							finished: run.ended.then((end) => {
-								task.status = end.stopped ? "stopped" : end.exitCode === 0 ? "completed" : "failed";
+								task.status = end.stopped ? "stopped" : end.exitCode === 0 && !end.overLimit ? "completed" : "failed";
 								task.finishedAt = Date.now();
 							}),
 						});
-						void run.ended.then((end) => task.finished.then(() => notifyFinished(task, { exitCode: end.exitCode, signal: null, stopped: end.stopped, timedOut: false, output: run.output(), logPath: task.logPath })));
+						void run.ended.then((end) => task.finished.then(() => notifyFinished(task, { exitCode: end.exitCode, signal: null, stopped: end.stopped, timedOut: false, overLimit: end.overLimit, output: run.output(), logPath: task.logPath })));
 						pi.events.emit(TASK_REGISTER_CHANNEL, task);
 						return {
 							// The file as the spool names it now: a write that failed already dropped it.

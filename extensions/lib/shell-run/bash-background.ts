@@ -22,6 +22,13 @@ import type { ShellResultText } from "./shell-text.ts";
 
 export const STORED_OUTPUT_CAP = 200_000;
 
+/**
+ * The most output a command may write to its file before it is stopped: a
+ * runaway one (`yes`) has no deadline in the background and fills the disk in
+ * seconds. The words that name it are `OUTPUT_LIMIT_SHOWN` (shell-text.ts).
+ */
+export const OUTPUT_LIMIT_BYTES = 5 * 1024 ** 3;
+
 /** The last `cap` characters, headed by `marker` when anything was cut. */
 export function tailCap(text: string, cap: number, marker: string): string {
 	return text.length <= cap ? text : `${marker}${text.slice(-cap)}`;
@@ -34,6 +41,8 @@ export interface BashFinishSummary {
 	stopped: boolean;
 	/** The `timeout` deadline killed it. */
 	timedOut: boolean;
+	/** It wrote more than the output limit and was stopped for it. */
+	overLimit?: boolean;
 	/** Exactly what task.output() returns — never empty. */
 	output: string;
 	/** The flushed spool, absent if writing it failed. */
@@ -60,6 +69,8 @@ export interface StartBackgroundBashOptions {
 	 * test runs it there).
 	 */
 	text: Pick<ShellResultText, "earlierTruncated" | "spoolLost" | "emptyOutput">;
+	/** Default {@link OUTPUT_LIMIT_BYTES}. */
+	outputLimit?: number;
 	onFinished(task: BackgroundTask, summary: BashFinishSummary): void;
 }
 
@@ -92,7 +103,10 @@ export interface OutputSpool {
 	close(): Promise<void>;
 }
 
-export function createOutputSpool(logPath: string | undefined, text: StartBackgroundBashOptions["text"]): OutputSpool {
+/** `limit.reached` is called once, when the command has printed more than `limit.bytes`; what it prints after that is dropped. */
+export function createOutputSpool(logPath: string | undefined, text: StartBackgroundBashOptions["text"], limit: { bytes?: number; reached(): void }): OutputSpool {
+	const limitBytes = limit.bytes ?? OUTPUT_LIMIT_BYTES;
+	let received = 0;
 	let stored = "";
 	let overflowed = false;
 	let path = logPath;
@@ -113,6 +127,9 @@ export function createOutputSpool(logPath: string | undefined, text: StartBackgr
 			const decoder = new StringDecoder("utf8");
 			decoders.push(decoder);
 			return (chunk) => {
+				if (received > limitBytes) return;
+				received += chunk.length;
+				if (received > limitBytes) limit.reached();
 				add(decoder.write(chunk));
 				// The log gets the raw bytes.
 				if (path) log?.write(chunk);
@@ -177,7 +194,14 @@ export function startBackgroundBash(options: StartBackgroundBashOptions): Backgr
 	let ended = false;
 	let stopRequested = false;
 	let timedOut = false;
-	const spool = createOutputSpool(options.logPath, options.text);
+	let overLimit = false;
+	const spool = createOutputSpool(options.logPath, options.text, {
+		bytes: options.outputLimit,
+		reached: () => {
+			overLimit = true;
+			tree.stop(KILL_GRACE_MS);
+		},
+	});
 	child.stdout?.on("data", spool.appender());
 	child.stderr?.on("data", spool.appender());
 
@@ -219,14 +243,14 @@ export function startBackgroundBash(options: StartBackgroundBashOptions): Backgr
 			task.status = status;
 			task.finishedAt = Date.now();
 			finish();
-			options.onFinished(task, { exitCode, signal, stopped: stopRequested, timedOut, output: task.output(), logPath: task.logPath });
+			options.onFinished(task, { exitCode, signal, stopped: stopRequested, timedOut, overLimit, output: task.output(), logPath: task.logPath });
 		});
 	};
 
 	// Exit plus a short stdio grace, not `close`: a descendant the stop missed
 	// must not keep the task "running" for its whole life (lib/shell-run/process-tree.ts).
 	waitForChildExit(child).then(
-		({ code, signal }) => end(stopRequested ? "stopped" : timedOut || code !== 0 ? "failed" : "completed", code, signal),
+		({ code, signal }) => end(stopRequested ? "stopped" : timedOut || overLimit || code !== 0 ? "failed" : "completed", code, signal),
 		(error: Error) => {
 			spool.note(error.message);
 			end("failed", null, null);

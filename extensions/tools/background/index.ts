@@ -30,6 +30,7 @@ import { bashSpawn } from "../../lib/shell-run/shell-spawn.ts";
 import { sandboxedCommand, type SandboxRun } from "../../lib/shell-run/sandbox.ts";
 import { trackOriginalCommands } from "../../lib/shell/original-command.ts";
 import { commandHosts } from "../../lib/shell-run/sandbox-settings.ts";
+import { shellResultText } from "../../lib/shell-run/shell-text.ts";
 import { sandboxParams } from "../../lib/shell-run/shell-tool.ts";
 import { ClickToggles, clickToExpand, dimMarkedLine, hiddenToolRenderers, shownLine, withResultDisplay, TURN_MARK, toolRenderers, customMessageText, expandHintFor, formatDuration, formatFireTime, notificationComponent, scheduledTaskComponent } from "../../lib/ui/tui-render.ts";
 import {
@@ -115,7 +116,7 @@ import { makeRecord, RECORD } from "../../lib/request/ledger/records.ts";
 import { recordState, stateSinceCompaction } from "../../lib/request/ledger/state.ts";
 import { processState } from "../../lib/profile/process-state.ts";
 import { extensionVersion } from "../../lib/app/package-version.ts";
-import { spawnOwnedShell, STORED_OUTPUT_CAP, tailCap } from "../../lib/shell-run/bash-background.ts";
+import { OUTPUT_LIMIT_BYTES, spawnOwnedShell, STORED_OUTPUT_CAP, tailCap } from "../../lib/shell-run/bash-background.ts";
 import { REMINDER_CHANNEL, type ReminderPayload } from "../../lib/request/reminders.ts";
 import type { YieldEnd } from "./text.ts";
 import { waitForBackground } from "./yield-wait.ts";
@@ -483,7 +484,16 @@ function backgroundExtension(pi: ExtensionAPI) {
 			let log: WriteStream | undefined;
 			let spoolFailed = false;
 			let overflowed = false;
+			// A command that writes more than a background shell may is stopped the same way.
+			let received = 0;
+			let overLimit = false;
 			const record = (chunk: string) => {
+				if (overLimit) return;
+				received += Buffer.byteLength(chunk);
+				if (received > OUTPUT_LIMIT_BYTES) {
+					overLimit = true;
+					stop();
+				}
 				if (stored.length + chunk.length > STORED_OUTPUT_CAP) overflowed = true;
 				stored = tailCap(`${stored}${chunk}`, STORED_OUTPUT_CAP, text.monitor.earlierTruncated);
 				if (!chunk || spoolFailed) return;
@@ -561,8 +571,10 @@ function backgroundExtension(pi: ExtensionAPI) {
 				flushTimer ??= setTimeout(() => flush(), agentBusy ? MONITOR_BATCH_BUSY_MS : MONITOR_BATCH_IDLE_MS);
 			};
 
-			const end = (finalStatus: BackgroundTask["status"], note?: string) => {
+			const end = (endStatus: BackgroundTask["status"], endNote?: string) => {
 				if (status !== "running") return;
+				const finalStatus = overLimit ? "failed" : endStatus;
+				const note = overLimit ? shellResultText().failureDetail({ kind: "overLimit" }) : endNote;
 				status = finalStatus;
 				clearTimeout(deadline);
 				if (flushTimer) clearTimeout(flushTimer);
@@ -723,7 +735,8 @@ function backgroundExtension(pi: ExtensionAPI) {
 				const kept = overflowed && !spooled ? `${spoolLost}${stored.trim()}` : stored.trim() || text.monitor.noEvents;
 				const shown = spooled ?? persistIfLarge(kept, { dir: sessionResultsDir(ctx), id: `monitor-${id}` });
 				// What the sandbox denied the command follows its events.
-				const output = sandboxRun ? sandboxRun.withViolations(shown) : shown;
+				const said = sandboxRun ? sandboxRun.withViolations(shown) : shown;
+				const output = overLimit ? `${said}\n\n${shellResultText().overOutputLimit}` : said;
 				const finalStatus = task.status;
 				const end: MonitorEnd =
 					finalStatus !== "stopped"
