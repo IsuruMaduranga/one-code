@@ -107,10 +107,12 @@ files, so it treats the search as one that reaches it. The
 covers and say so.
 
 A wildcard (`cat sec*/key.txt`), `git grep`, a script, or a PowerShell command
-can still reach the file. So can a search of a file inside `node_modules` or
-`.git`, which One Code doesn't look into unless the rule names the folder. To close those, turn the
-[command sandbox](sandbox.md) on. Path rules in `deny` and `ask` also hold when
-the path goes through a symlink.
+can still reach the file. To close those, turn the
+[command sandbox](sandbox.md) on. A search can also reach a file inside
+`node_modules` or `.git`, because One Code doesn't look in there unless the
+rule names the folder. On Linux the sandbox doesn't either, so name the folder
+in the rule, as in `Read(node_modules/**/secret.txt)`. Path rules in `deny` and
+`ask` also hold when the path goes through a symlink.
 
 In `deny` and `ask` rules, paths work like the lines of a `.gitignore` file:
 
