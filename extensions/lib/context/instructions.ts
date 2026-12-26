@@ -131,7 +131,8 @@ function readImportTarget(
 		const resolved = resolveImportPath(candidate, baseDir, home);
 		if (!stack.has(resolved)) {
 			const content = read(resolved);
-			if (content !== null) return { resolved, content, trailing: ref.slice(candidate.length) };
+			// A NUL marks a binary file (`@logo.png`): its bytes are no instructions, so the reference stays as text.
+			if (content !== null && !content.includes("\0")) return { resolved, content, trailing: ref.slice(candidate.length) };
 		}
 		// Not a readable file (and not a cycle already on the stack): peel one trailing
 		// punctuation char and retry, so `@docs/x.md.` still resolves `docs/x.md`.
@@ -144,7 +145,7 @@ function readImportTarget(
  * Claude Code's `@path` imports: replace each `@path` reference with the
  * referenced file's (recursively expanded) contents. `@` inside inline-code spans
  * or fenced code blocks is left alone; a reference that does not resolve to a
- * readable file is left as literal text; cycles and hops past MAX_IMPORT_DEPTH
+ * readable text file is left as literal text; cycles and hops past MAX_IMPORT_DEPTH
  * stop recursion. `read` defaults to the module's own file reader (injectable for
  * tests). A file with no importable `@` tokens is returned unchanged.
  */

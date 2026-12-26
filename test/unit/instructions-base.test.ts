@@ -54,6 +54,15 @@ describe("the base's instruction files without a provider", () => {
 		expect(openInstructions(home, undefined).paths({ cwd, homeProductDir: state }).map((entry) => entry.path)).toEqual([outer, inner, product]);
 	});
 
+	it("leaves an import of a binary file as text", () => {
+		writeFileSync(join(cwd, "logo.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d]));
+		write(join(cwd, "inside.md"), "INSIDE\n");
+		write(join(cwd, "AGENTS.md"), "The logo is @logo.png.\n@inside.md\n");
+		const { contextFiles } = openInstructions(home, undefined).sections({ cwd, homeProductDir: state, includeExternal: false });
+		expect(contextFiles[0]?.content).toBe("The logo is @logo.png.\nINSIDE\n\n");
+		expect(contextFiles[0]?.imported).toEqual([join(cwd, "inside.md")]);
+	});
+
 	it("confines an AGENTS.md import to the project", () => {
 		write(join(root, "outside.md"), "OUTSIDE\n");
 		write(join(cwd, "inside.md"), "INSIDE\n");
