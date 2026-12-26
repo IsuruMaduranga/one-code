@@ -59,6 +59,16 @@ describe("deny/ask rules", () => {
 		expect(ruleMatches(rule("Bash(rm:*)"), "powershell", "rm x", cwd)).toBe(false);
 		expect(ruleMatches(rule("PowerShell(rm:*)"), "bash", "rm x", cwd)).toBe(false);
 	});
+
+	it("find the command behind extra blanks, a program path and any assignment", () => {
+		for (const command of ["git  push", "$a, $b = git push", "[string[]]$x = git push", "${my var} = git push", "C:\\git\\bin\\git.exe push", "& 'C:\\Program Files\\Git\\bin\\git.exe'  push", "/usr/bin/git push"])
+			expect(ruleMatches(rule("PowerShell(git push:*)"), "powershell", command, cwd), command).toBe(true);
+		// Without `&` a quoted line is a string, which runs nothing.
+		expect(ruleMatches(rule("PowerShell(git push:*)"), "powershell", "'C:\\bin\\git.exe push origin'", cwd)).toBe(false);
+		// A rule that names the path itself still holds, and quoted blanks are text.
+		expect(ruleMatches(rule("PowerShell(C:\\git\\bin\\git.exe push:*)"), "powershell", "C:\\git\\bin\\git.exe push", cwd)).toBe(true);
+		expect(ruleMatches(rule("PowerShell(echo 'a b')"), "powershell", "echo 'a  b'", cwd)).toBe(false);
+	});
 });
 
 describe("allow rules", () => {

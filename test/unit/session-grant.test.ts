@@ -25,6 +25,10 @@ describe("sessionGrant", () => {
 		expect(monitor.rule.raw).toBe("monitor(tail -f app.log)");
 	});
 
+	it("offers nothing for a line that names a Read-denied path, which an allow rule never clears", () => {
+		expect(sessionGrant({ ...base, toolName: "bash", subject: "cat secrets/x", cause: "read-rule" })).toBeUndefined();
+	});
+
 	it("scopes an in-project write to the working directory (Claude Code's 'allow all edits this session')", () => {
 		const grant = sessionGrant({ ...base, toolName: "write", subject: "src/a.ts" })!;
 		// Claude Code's `//absolute` form — on Windows in its POSIX spelling (`//d/home/…`).

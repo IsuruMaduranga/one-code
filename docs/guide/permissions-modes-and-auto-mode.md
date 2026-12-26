@@ -357,8 +357,9 @@ and these choices:
 - **No, tell the agent what to do differently.** Deny it, with an optional
   note that is passed to the model as the reason.
 
-The "don't ask again" option isn't offered for protected paths, for writes
-that the auto-mode safety floor caught, or in auto mode. Session grants never
+The "don't ask again" option isn't offered for protected paths, when a `Read`
+deny rule is what caused the prompt, for writes that the auto-mode safety floor
+caught, or in auto mode. Session grants never
 apply in auto mode and are cleared when the session ends.
 
 In non-interactive runs (`-p` and `--mode json`) nothing can prompt, so an

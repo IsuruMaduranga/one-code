@@ -43,6 +43,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { applyLauncherEnv, firstRunSettings, installMethodFor, withExtensionRegistered, withoutAgentDir } from "./app-launch.mjs";
 import { brand, envName, productBrand, withoutProfileFlags } from "../profile/brand.mjs";
+import { compactUserMessages } from "./compact-user-message.mjs";
 import { withCompactionKeepBackfilled } from "./compaction-keep.mjs";
 import { withReplacedBuiltinsOff } from "./replaced-builtins.mjs";
 import { createUpdateCheck, minReleaseAgeFor, UPGRADE_COMMANDS } from "./update-check.mjs";
@@ -297,7 +298,7 @@ export async function createApp({ appVersion, corePath, argv: processArgv, resol
 	// only in the interactive TUI or for --help: `-p`/`--print`/`--mode json|rpc`
 	// output is parsed by other programs (or is a model's answer) and must never
 	// be altered, so those modes leave stdout untouched.
-	const { AssistantMessageComponent, InteractiveMode, main, parseArgs, VERSION } = await import(resolve("@earendil-works/pi-coding-agent"));
+	const { AssistantMessageComponent, InteractiveMode, main, parseArgs, UserMessageComponent, VERSION } = await import(resolve("@earendil-works/pi-coding-agent"));
 	const parsed = parseArgs(argv);
 	// pi dispatches its subcommands before parsing session options. They handle
 	// their own help flags. In a session, a flag can be a value or follow `--`.
@@ -325,7 +326,7 @@ export async function createApp({ appVersion, corePath, argv: processArgv, resol
 	}
 
 	// --- 4. Launch pi with the app's own update check ---------------------------
-	// The two prototype patches below reach into pi internals that a pin bump can
+	// The three prototype patches below reach into pi internals that a pin bump can
 	// rename. A patch that does not take falls back to stock behaviour silently for
 	// users; with <envPrefix>_DEBUG=1 (ONECODE_DEBUG) it says so, and test/unit/app-bin-patches.test.ts
 	// asserts the patched members exist in the pinned build.
@@ -423,6 +424,15 @@ export async function createApp({ appVersion, corePath, argv: processArgv, resol
 	} catch {
 		// AssistantMessageComponent not patchable (unexpected pi build): stock behavior.
 	}
+
+	// No blank rows above and below a user message (compact-user-message.mjs). App-only, like the two above.
+	try {
+		if (!compactUserMessages(UserMessageComponent)) patchMissed("UserMessageComponent.prototype.rebuild/render");
+	} catch {
+		// UserMessageComponent not patchable (unexpected pi build): stock look.
+		patchMissed("UserMessageComponent.prototype.rebuild/render");
+	}
+
 	// The update notice and the release facts (formula name, upgrade commands,
 	// Homebrew's release-age rule) live in the extension package so the doctor
 	// quotes the same ones; the app only decides the install method.

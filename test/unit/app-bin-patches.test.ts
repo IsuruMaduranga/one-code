@@ -7,7 +7,8 @@ import { piDist, piTuiDist } from "./helpers/pi-install.ts";
 const settingsTypes = () => readFileSync(join(piDist, "core", "settings-schema.d.ts"), "utf8");
 
 /**
- * app/bin.mjs patches two pi prototypes and reads five unexported renderer
+ * app/bin.mjs patches three pi prototypes (the user message has its own test,
+ * compact-user-message.test.ts) and reads five unexported renderer
  * fields (the regular-mode clean-exit path and the suppressed "Operation
  * aborted" line). A pi pin bump that renames any of them would revert that UX
  * silently, so this pins their presence in the installed build. On failure:

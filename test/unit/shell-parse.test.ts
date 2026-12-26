@@ -254,3 +254,23 @@ describe("a backslash before a line end that changes the words", () => {
 		expect(words("echo a\\\\\necho b")).toEqual([["echo", "a\\"], ["echo", "b"]]);
 	});
 });
+
+describe("a command where the grammar gives a word", () => {
+	it("is a command of its own in a based number and in an assigned subscript", () => {
+		for (const command of ["echo 2#$(mark x)", "echo 16#`mark x`", "echo hi >2#$(mark x)", "A[$(mark x)]=1", "A[i+`mark x`]=1 ls", "declare A[$(mark x)]=1"]) {
+			expect(words(command), command).toContainEqual(["mark", "x"]);
+			expect(bashMatchForms(command), command).toContain("mark x");
+		}
+	});
+
+	it("makes the line unparsed in the default or the pattern of an expansion, and still meets a deny rule", () => {
+		for (const command of ['echo "${a:-`mark x`}"', "echo ${a:-b `mark x` c}", "echo ${a:-<(mark x)}", "echo ${a/`mark x`/y}", "cat <<EOF\n ${a:-`mark x`}\nEOF"]) {
+			expect(parseCommand(command).parseFailed, command).toBe(true);
+			expect(bashMatchForms(command), command).toContain("mark x");
+		}
+	});
+
+	it("leaves ordinary numbers, defaults and subscripts parsed", () => {
+		for (const command of ["echo 2 16#ff", "head -n 5 x", 'echo "${a:-b c}"', "echo ${a:-b c  d}", "echo ${a:-\\`b}", "echo ${a/x/y}", "A[0]=1", "A[$i]=1", "A[i+1]=1", "git commit -m 'use `x` and $(y)'"]) expect(parseCommand(command).parseFailed, command).toBe(false);
+	});
+});

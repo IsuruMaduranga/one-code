@@ -211,8 +211,8 @@ function globToRegex(glob: string, pathMode: boolean, ignoreCase = false): RegEx
 			out += ch;
 		}
 	}
-	// A command's `*` also spans lines: an argument may hold a newline (`git commit -m "…"`).
-	return new RegExp(`^${out}$`, `${pathMode ? "" : "s"}${ignoreCase ? "i" : ""}`);
+	// `*` in a command and `**` in a path also span lines: an argument or a file name may hold a newline.
+	return new RegExp(`^${out}$`, ignoreCase ? "si" : "s");
 }
 
 /**
@@ -886,6 +886,23 @@ export function writeTargetMeetsPathPattern(pattern: string, target: string, cwd
  */
 function readRuleNames(pattern: string, path: string, cwd: string): boolean {
 	return matchesPathPattern(pattern, path, cwd, true) || (pattern.endsWith("/**") && matchesPathPattern(pattern.slice(0, -3), path, cwd, true));
+}
+
+/**
+ * The paths a word may name: itself, what follows a `:`, `=` or `@` in it
+ * (`HEAD:.env`, `if=.env`, `@.env`), and what is attached to a short option
+ * (`-f.env`, `-xfsecrets/key`; which letter takes the value is not known, and
+ * no real bundle has more than 16). Only the first and last 8 marks count, since
+ * each path is looked up on disk. A path runs to the end of the word, so one
+ * with fewer than 8 marks in it is never missed.
+ */
+function pathsInWord(word: string): string[] {
+	const paths = [word.replace(/^-[^=]*=/, "")];
+	for (const mark of [...word.matchAll(/[:=@]/g)].filter((_, at, all) => at < 8 || at >= all.length - 8)) paths.push(word.slice(mark.index + 1));
+	const letters = /^-([A-Za-z]{1,16})/.exec(word)?.[1].length ?? 0;
+	for (let at = 2; at <= letters + 1; at++) if (/[/\\.]/.test(word.slice(at))) paths.push(word.slice(at));
+	// Longer than any path the system opens: a script or a JSON text with many marks.
+	return [...new Set(paths)].filter((path) => path && path.length <= 4_096);
 }
 
 /** A directory, or a path nothing exists at yet. */
@@ -1751,12 +1768,14 @@ export function decide(params: DecideInput): Decision {
 			// An input redirect is always a file, whatever the command.
 			const words = [
 				...segment.inputs.map(({ value }) => value),
-				...fileArguments(command, args).map(({ value }) => value.replace(/^-[^=]*=/, "")).filter((word) => takesFiles || /[/\\.]/.test(word)),
+				...fileArguments(command, args).flatMap(({ value }) => pathsInWord(value)).filter((word) => takesFiles || /[/\\.]/.test(word)),
 			];
 			return words.flatMap((word) =>
-				[...new Set([cwd, folder])].map((from) => {
-					const absolute = bashOperandPath(from, word, homedir());
-					return { absolute, resolved: resolveForContainment(absolute) };
+				[...new Set([cwd, folder])].flatMap((from) => {
+					const followed = bashOperandPath(from, word, homedir());
+					// git drops a `..` by name, before it looks at the disk (`link/../secrets/key`).
+					const spelled = command === "git" ? toAbsoluteBash(from, word, homedir()) : followed;
+					return [...new Set([followed, spelled])].map((absolute) => ({ absolute, resolved: resolveForContainment(absolute) }));
 				}),
 			);
 		});
