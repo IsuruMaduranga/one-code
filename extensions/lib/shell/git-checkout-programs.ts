@@ -78,15 +78,50 @@ function fetchRunsProgram(section: string, subsection: string | undefined, key: 
 	}
 }
 
+/** Whether a config line goes on in the next one: it ends in a backslash that no other escapes and no comment holds. */
+const CONTINUED = /^(?:[^"\\#;]|\\[^]|"(?:[^"\\]|\\[^])*")*(?:"(?:[^"\\]|\\[^])*)?\\$/;
+
+/** A config file's lines as git reads them, a continued value joined into one. */
+function configLines(text: string): string[] {
+	const lines: string[] = [];
+	let joined = "";
+	for (const line of text.split(/\r?\n/)) {
+		joined += line;
+		if (CONTINUED.test(joined)) joined = joined.slice(0, -1);
+		else {
+			lines.push(joined);
+			joined = "";
+		}
+	}
+	return joined ? [...lines, joined] : lines;
+}
+
+/** A value as git reads it: quotes dropped wherever they stand, escapes resolved, an unquoted comment and the blanks before it cut. */
+function configValue(raw: string): string {
+	let value = "";
+	let kept = 0;
+	let quoted = false;
+	for (let i = 0; i < raw.length; i++) {
+		const c = raw[i];
+		if (c === '"') quoted = !quoted;
+		else if (!quoted && (c === "#" || c === ";")) break;
+		else value += c === "\\" ? ({ n: "\n", t: "\t", b: "\b" }[raw[++i]] ?? raw[i] ?? "") : c;
+		if (quoted || !/\s/.test(c)) kept = value.length;
+	}
+	return value.slice(0, kept);
+}
+
 /** One git config file's entries, section names lowercased with their subsection apart. */
 function configEntries(text: string): { section: string; subsection?: string; key: string; value: string | undefined }[] {
 	const entries: { section: string; subsection?: string; key: string; value: string | undefined }[] = [];
 	let section = "";
 	let subsection: string | undefined;
-	for (const raw of text.split(/\r?\n/)) {
+	for (const raw of configLines(text)) {
 		let line = raw.trim();
-		const header = /^\[\s*([A-Za-z0-9.-]+)(?:\s+"((?:[^"\\]|\\.)*)")?\s*\]/.exec(line);
-		if (header) {
+		// A line can hold several headers (`[user][core] pager = x`); the last one counts.
+		for (;;) {
+			const header = /^\[\s*([A-Za-z0-9.-]+)(?:\s+"((?:[^"\\]|\\.)*)")?\s*\]/.exec(line);
+			if (!header) break;
 			// `[diff "x"]` and the old `[diff.x]` spelling both name section `diff`.
 			const [name, ...rest] = header[1].split(".");
 			section = name.toLowerCase();
@@ -94,8 +129,8 @@ function configEntries(text: string): { section: string; subsection?: string; ke
 			line = line.slice(header[0].length).trim();
 		}
 		if (!line || line.startsWith("#") || line.startsWith(";")) continue;
-		const entry = /^([A-Za-z][A-Za-z0-9-]*)\s*(?:=\s*(.*))?$/.exec(line);
-		if (entry) entries.push({ section, subsection, key: entry[1].toLowerCase(), value: entry[2]?.trim().replace(/^"(.*)"$/, "$1") });
+		const entry = /^([A-Za-z][A-Za-z0-9-]*)\s*(?:=\s*([^]*))?$/.exec(line);
+		if (entry) entries.push({ section, subsection, key: entry[1].toLowerCase(), value: entry[2] === undefined ? undefined : configValue(entry[2]) });
 	}
 	return entries;
 }
