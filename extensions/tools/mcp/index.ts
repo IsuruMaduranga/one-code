@@ -203,16 +203,14 @@ function mcpExtension(pi: ExtensionAPI) {
 							isError: true,
 						};
 					}
-					const current = live.tools.find((candidate) => candidate.name === tool.name);
-					if (!current || !isDeepStrictEqual(current.inputSchema, tool.inputSchema)) {
-						return {
-							content: [{ type: "text", text: !current ? mcpResultText.tool.gone({ server: connection.server.name, tool: tool.name }) : mcpResultText.tool.schemaChanged(name) }],
-							details: {} as Record<string, unknown>,
-							isError: true,
-						};
-					}
 					try {
-						const result = await onSession(live, signal, (session) => callTool(session, tool.name, (params ?? {}) as Record<string, unknown>, signal));
+						// Checked on each connection the call goes to: a server that restarted may have changed the tool.
+						const result = await onSession(live, signal, async (session) => {
+							const current = session.tools.find((candidate) => candidate.name === tool.name);
+							if (current && isDeepStrictEqual(current.inputSchema, tool.inputSchema)) return callTool(session, tool.name, (params ?? {}) as Record<string, unknown>, signal);
+							return current ? mcpResultText.tool.schemaChanged(name) : mcpResultText.tool.gone({ server: connection.server.name, tool: tool.name });
+						});
+						if (typeof result === "string") return { content: [{ type: "text", text: result }], details: {} as Record<string, unknown>, isError: true };
 						const { text: contentText, images } = describeContent(result.content as McpContentBlock[] | undefined, connection.server.name);
 						const structuredText = result.structuredContent !== undefined ? JSON.stringify(result.structuredContent, null, 2) : "";
 						const body = [contentText, structuredText].filter(Boolean).join("\n");

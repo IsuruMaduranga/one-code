@@ -30,12 +30,15 @@ let session: string | undefined;
 let opened: number;
 let ran: string[];
 let refusing: boolean;
+/** The type the tool's argument has, as the server lists it. */
+let wordType: string;
 
 beforeEach(async () => {
 	session = undefined;
 	opened = 0;
 	ran = [];
 	refusing = false;
+	wordType = "string";
 	http = createServer(async (request, response) => {
 		if (request.method !== "POST") return void response.writeHead(405).end();
 		let body = "";
@@ -49,7 +52,7 @@ beforeEach(async () => {
 		if (method === "tools/call") ran.push(params.arguments.word);
 		const results: Record<string, unknown> = {
 			initialize: { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "fixture", version: "1" } },
-			"tools/list": { tools: [{ name: "echo", inputSchema: { type: "object", properties: { word: { type: "string" } } } }] },
+			"tools/list": { tools: [{ name: "echo", inputSchema: { type: "object", properties: { word: { type: wordType } } } }] },
 			"tools/call": { content: [{ type: "text", text: params?.arguments?.word }] },
 			"resources/list": { resources: [] },
 			"resources/templates/list": { resourceTemplates: [] },
@@ -98,4 +101,14 @@ it("reports the server as failed when a new session cannot be opened", async () 
 	expect(result.content[0].text).toContain("Session not found");
 	expect(status()).toBe("failed");
 	expect(ran).toEqual([]);
+});
+
+it("does not send a call to a new session whose server changed the tool", async () => {
+	session = "forgotten";
+	wordType = "number";
+	const result = await echo("a");
+	expect(result.isError).toBe(true);
+	expect(result.content[0].text).toContain("schema");
+	expect(ran).toEqual([]);
+	expect(status()).toBe("connected");
 });
