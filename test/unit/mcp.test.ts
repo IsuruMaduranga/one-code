@@ -233,6 +233,7 @@ describe("describeContent", () => {
 	it("renders embedded resources and unknown block types", () => {
 		expect(describeContent([{ type: "resource", resource: { text: "body" } }]).text).toBe("body");
 		expect(describeContent([{ type: "resource", resource: { uri: "file://x" } }]).text).toBe(mcpResultText.content.resource("file://x"));
+		expect(describeContent([{ type: "resource_link", uri: "file://linked" }]).text).toBe(mcpResultText.content.resource("file://linked"));
 		expect(describeContent([{ type: "audio" }]).text).toBe(mcpResultText.content.other("audio"));
 	});
 

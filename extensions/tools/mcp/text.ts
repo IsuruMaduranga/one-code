@@ -107,7 +107,7 @@ export interface McpResultText {
 	/** A content block the result shows as text. */
 	content: {
 		imageUndecodable(p: { server?: string; problem: ImageProblem; bytes: number }): string;
-		/** An embedded resource without text. */
+		/** An embedded resource without text, or a link to a resource. */
 		resource(uri?: string): string;
 		/** A block of a type with no text form (`audio`, ...). */
 		other(type: string): string;
