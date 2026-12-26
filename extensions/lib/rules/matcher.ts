@@ -892,11 +892,12 @@ function readRuleNames(pattern: string, path: string, cwd: string): boolean {
  * The paths a word may name: itself, what follows a `:`, `=` or `@` in it
  * (`HEAD:.env`, `if=.env`, `@.env`), and what is attached to a short option
  * (`-f.env`, `-xfsecrets/key`; which letter takes the value is not known, and
- * no real bundle has more than 16).
+ * no real bundle has more than 16). Only the first 16 marks count, since each
+ * path is looked up on disk and real words hold one or two.
  */
 function pathsInWord(word: string): string[] {
 	const paths = [word.replace(/^-[^=]*=/, "")];
-	for (const mark of word.matchAll(/[:=@]/g)) paths.push(word.slice(mark.index + 1));
+	for (const mark of [...word.matchAll(/[:=@]/g)].slice(0, 16)) paths.push(word.slice(mark.index + 1));
 	const letters = /^-([A-Za-z]{1,16})/.exec(word)?.[1].length ?? 0;
 	for (let at = 2; at <= letters + 1; at++) if (/[/\\.]/.test(word.slice(at))) paths.push(word.slice(at));
 	// Longer than any path the system opens: a script or a JSON text with many marks.

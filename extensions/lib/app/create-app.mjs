@@ -430,6 +430,7 @@ export async function createApp({ appVersion, corePath, argv: processArgv, resol
 		if (!compactUserMessages(UserMessageComponent)) patchMissed("UserMessageComponent.prototype.rebuild/render");
 	} catch {
 		// UserMessageComponent not patchable (unexpected pi build): stock look.
+		patchMissed("UserMessageComponent.prototype.rebuild/render");
 	}
 
 	// The update notice and the release facts (formula name, upgrade commands,

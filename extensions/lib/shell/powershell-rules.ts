@@ -416,7 +416,8 @@ function calledCommand(statement: string, byName = false): string {
 	// A quoted name is a command only after `&` or `.`; elsewhere it is a string (`"git push" | Out-File x`).
 	const operator = /[&.]\s*$/.test(line.slice(0, line.length - called.length));
 	const [, quoted, args] = /^['"‘’‚‛“”„]([^'"‘’‚‛“”„]+)['"‘’‚‛“”„](\s[^]*)?$/.exec(called) ?? [];
-	const program = (name: string) => (byName ? name.replace(/^.*[\\/](?=[^\\/])/, "") : name);
+	// A name still in quotes here is a string, not a program (`'C:\bin\git.exe push'`).
+	const program = (name: string) => (byName && !/^['"‘’‚‛“”„]/.test(name) ? name.replace(/^.*[\\/](?=[^\\/])/, "") : name);
 	const unquoted = quoted !== undefined && operator ? `${program(quoted)}${args ?? ""}` : called;
 	return unquoted.replace(/^\S+/, (name) => program(name.replaceAll("`", "").replace(/^Microsoft\.[\w.]+\\/i, "")));
 }
