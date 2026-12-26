@@ -24,6 +24,8 @@ describe("environmentBlock", () => {
 describe("modelLine", () => {
 	it("names a Claude model by family and version, with its cutoff", () => {
 		expect(modelLine({ id: "claude-opus-5-5", name: "Claude Opus 5.5" })).toBe(context.modelLine({ name: "Opus 5.5", id: "claude-opus-5-5", cutoff: "June 2026" }));
+		expect(modelLine({ id: "claude-opus-5-6", name: "Claude Opus 5.6" })).toBe(context.modelLine({ name: "Opus 5.6", id: "claude-opus-5-6", cutoff: "October 2026" }));
+		expect(modelLine({ id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6" })).toBe(context.modelLine({ name: "Sonnet 5.6", id: "claude-sonnet-5-6", cutoff: "October 2026" }));
 		expect(modelLine({ id: "claude-haiku-4-5-20251001" })).toBe(context.modelLine({ name: "Haiku 4.5", id: "claude-haiku-4-5-20251001", cutoff: "February 2025" }));
 		expect(modelLine({ id: "claude-haiku-5-5" })).toBe(context.modelLine({ name: "Haiku 5.5", id: "claude-haiku-5-5", cutoff: "June 2026" }));
 		expect(modelLine({ id: "claude-opus-5" })).toBe(context.modelLine({ name: "Opus 5", id: "claude-opus-5", cutoff: "May 2026" }));
