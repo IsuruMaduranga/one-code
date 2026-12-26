@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it } from "vitest";
 import { vi } from "vitest";
 import bashExtension from "../../extensions/tools/bash/index.ts";
@@ -51,6 +53,18 @@ describe("the app's agent directory", () => {
 
 	it("moves only with the app's own knob", () => {
 		expect(appAgentDir({ [APP_AGENT_DIR_VAR]: "/scratch/agent", PI_CODING_AGENT_DIR: "/elsewhere" }, home)).toBe("/scratch/agent");
+	});
+
+	it("reads a literal ~ in the knob as pi does, so the launcher and pi use one folder", () => {
+		const env: Record<string, string | undefined> = { [APP_AGENT_DIR_VAR]: "~/scratch/agent" };
+		const agentDir = applyLauncherEnv(env, { appVersion: "0.4.2", installMethod: "npm" });
+		expect(agentDir).toBe(join(homedir(), "scratch", "agent"));
+		vi.stubEnv("PI_CODING_AGENT_DIR", "~/scratch/agent");
+		try {
+			expect(getAgentDir()).toBe(agentDir);
+		} finally {
+			vi.unstubAllEnvs();
+		}
 	});
 
 	it("takes the terminal's resume token out, so pi reports no plain-pi resume command", () => {

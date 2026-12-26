@@ -190,6 +190,8 @@ declare module "*/brand.mjs" {
 	export const guideDir: string;
 	export function brandedId(name: string): string;
 	export function envName(suffix: string): string;
+	/** A folder variable's value with a leading `~` as the home folder, as pi reads its own. */
+	export function expandHomeDir(path: string, home: string, platform?: NodeJS.Platform): string;
 	export function productStateDir(env?: Record<string, string | undefined>, home?: string): string;
 	export const stateDirPattern: string;
 }

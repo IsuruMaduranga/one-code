@@ -203,12 +203,24 @@ function deepFreeze(value) {
 const PROFILE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "profile");
 
 /**
+ * A folder variable's value with a leading `~` as the home folder, as pi reads
+ * its own (`PI_CODING_AGENT_DIR`). A shell leaves the `~` in a quoted value or
+ * an env file, and a folder named `~` in the working directory would then hold
+ * the state.
+ */
+export function expandHomeDir(path, home, platform = process.platform) {
+	if (path === "~") return home;
+	return path.startsWith("~/") || (platform === "win32" && path.startsWith("~\\")) ? join(home, path.slice(2)) : path;
+}
+
+/**
  * The state folder a brand names: `<envPrefix>_STATE_DIR`, else `~/<its stateDir>`.
  * The variable names one folder for a run, so with it set every profile of
  * the product keeps its state there.
  */
 function stateDirOf(named, env, home) {
-	return env[`${named.envPrefix}_STATE_DIR`] || join(home, named.stateDir);
+	const moved = env[`${named.envPrefix}_STATE_DIR`];
+	return moved ? expandHomeDir(moved, home) : join(home, named.stateDir);
 }
 
 /**

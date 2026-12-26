@@ -19,7 +19,7 @@
 
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { brand, envName, productBrand, productStateDir } from "../profile/brand.mjs";
+import { brand, envName, expandHomeDir, productBrand, productStateDir } from "../profile/brand.mjs";
 
 /** The app-only override for the app's pi agent directory. */
 export const APP_AGENT_DIR_VAR = envName("AGENT_DIR");
@@ -54,7 +54,8 @@ export function profileSessionDir(env = process.env, home = homedir()) {
  * with its own state folder keeps its transcripts there (`OWN_SESSIONS`).
  */
 export function appAgentDir(env = process.env, home = homedir()) {
-	return env[APP_AGENT_DIR_VAR] || join(home, productBrand.stateDir, "agent");
+	const moved = env[APP_AGENT_DIR_VAR];
+	return moved ? expandHomeDir(moved, home) : join(home, productBrand.stateDir, "agent");
 }
 
 /**
