@@ -30,6 +30,9 @@ let agentDir: string;
 let cwd: string;
 let agentsDir: string;
 
+// The first real child session compiles its extensions: over five seconds in a fresh checkout.
+vi.setConfig({ testTimeout: 30_000 });
+
 beforeAll(() => {
 	agentDir = mkdtempSync(join(tmpdir(), "subagent-tool-flags-agent-"));
 	cwd = mkdtempSync(join(tmpdir(), "subagent-tool-flags-cwd-"));
