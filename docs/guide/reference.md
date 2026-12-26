@@ -243,7 +243,8 @@ mode. When both have a nonblank value, One Code's spelling wins.
 | Provider keys | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `OPENCODE_API_KEY`, and the rest pi supports. |
 
 Variables One Code sets for hooks and children: `CLAUDE_PROJECT_DIR` in a
-hook's environment, `ONECODE_PERMISSION_MODE` for child tool gates.
+hook's environment, `CLAUDE_PLUGIN_ROOT` and `CLAUDE_PLUGIN_DATA` for a
+plugin's hooks and MCP servers, `ONECODE_PERMISSION_MODE` for child tool gates.
 
 ## Profiles
 

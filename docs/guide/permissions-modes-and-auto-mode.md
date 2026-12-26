@@ -95,6 +95,14 @@ remove a denied file with a shell command, remove the rule first. A
 PowerShell command that writes the file is not refused either; it loses the
 automatic approval, like the folder case.
 
+A `Read` rule with a path also covers the search and listing tools on that
+path. A shell command that names it, such as `cat secrets/key.txt`, isn't
+refused, but it's never approved automatically: you are asked, or in auto mode
+the classifier decides. A search of a parent folder (`grep -r key .`) or a
+wildcard (`cat sec*/key.txt`) can still reach the file. To close those, turn
+the [command sandbox](sandbox.md) on. Path rules in `deny` and `ask` also hold
+when the path goes through a symlink.
+
 A path that starts with one slash, such as `Edit(/config/prod.yaml)`, means
 a file in your project in Claude Code, where `//` starts an absolute path.
 In `deny` and `ask` rules One Code reads it both ways, as the project's
