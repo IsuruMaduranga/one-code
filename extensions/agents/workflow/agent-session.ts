@@ -380,6 +380,8 @@ export class AgentRunner {
 				value = await this.resolveStructuredOutput(session, capture, signal, structuredOutput);
 			} else {
 				// The handed-back report, else the agent's last message.
+				const failed = handback?.report === undefined ? failedTurnText(session.messages) : undefined;
+				if (failed) throw new Error(failed);
 				value = handback?.report ?? finalAssistantText(session.messages);
 				if (typeof value !== "string" || !value.trim()) {
 					throw new Error(workflowResultText.agentFailure({ kind: "noOutput" }));
@@ -470,7 +472,7 @@ export class AgentRunner {
 		if (capture.called) return capture.value;
 		const extracted = extractStructuredOutput(finalAssistantText(session.messages), tool);
 		if (extracted !== undefined) return extracted;
-		throw new Error(workflowResultText.agentFailure({ kind: "noStructuredOutput" }));
+		throw new Error(failedTurnText(session.messages) ?? workflowResultText.agentFailure({ kind: "noStructuredOutput" }));
 	}
 
 	dispose(): void {
@@ -478,6 +480,19 @@ export class AgentRunner {
 		// (each agent()'s loader dies with its session); this hook exists so
 		// run-manager can stay correct if that changes.
 	}
+}
+
+/**
+ * Why the agent's last request did not finish, if it did not: pi ends the turn
+ * without throwing on a provider error or a guard's stop, and the text before
+ * it is what the agent said on the way ("Let me read the file first."), not
+ * its answer.
+ */
+function failedTurnText(messages: AgentMessage[]): string | undefined {
+	const last = messages.findLast((message) => message.role === "assistant");
+	if (last?.stopReason === "error") return subagentResultText().failure({ kind: "providerError", error: last.errorMessage || "unknown provider error", output: "" });
+	if (last?.stopReason === "aborted") return subagentResultText().failure({ kind: "aborted", why: "stopped", output: "" });
+	return undefined;
 }
 
 /** Terminating tool capturing schema-validated output (pi validates params pre-execute). */
