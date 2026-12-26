@@ -21,7 +21,7 @@ import type {
 } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { randomBytes } from "node:crypto";
 import type { OAuthClientProvider, OAuthDiscoveryState } from "@modelcontextprotocol/sdk/client/auth.js";
-import { type OAuthServer, readAuth, type StoredAuth, writeAuth } from "./store.ts";
+import { type OAuthServer, readAuth, type StoredAuth, updateAuth } from "./store.ts";
 import { mcpResultText } from "../text.ts";
 
 export class McpAuthenticationRequiredError extends Error {}
@@ -47,10 +47,8 @@ export class McpOAuthProvider implements OAuthClientProvider {
 	private readonly home?: string;
 	private readonly env?: NodeJS.ProcessEnv;
 
-	// The SDK calls tokens() on every request it sends, so the parsed store is
-	// cached in-instance and re-read only after this provider's own writes,
-	// instead of a readFileSync + JSON.parse per getter.
-	private cache?: StoredAuth;
+	/** The refresh token the SDK last took, to tell a rejected one from one another session stored since. */
+	private takenRefreshToken?: string;
 	/** The `state` issued for this flow's authorization request; the callback must echo it (RFC 8252 §8.9). */
 	private issuedState?: string;
 
@@ -63,15 +61,19 @@ export class McpOAuthProvider implements OAuthClientProvider {
 		this.env = options.env;
 	}
 
+	/**
+	 * Read from disk each time: every running session shares the record, and a
+	 * server that rotates refresh tokens leaves a kept copy useless once
+	 * another session has refreshed.
+	 */
 	private load(): StoredAuth {
-		return (this.cache ??= readAuth(this.server, this.home, this.env));
+		return readAuth(this.server, this.home, this.env);
 	}
 
-	/** Merge a patch into the cached store and persist it. */
+	/** Merge a patch into the stored record. */
 	private save(patch: Partial<StoredAuth>): void {
 		this.signal?.throwIfAborted();
-		this.cache = { ...this.load(), ...patch };
-		writeAuth(this.server, this.cache, this.home, this.env);
+		updateAuth(this.server, patch, this.home, this.env);
 	}
 
 	get redirectUrl(): string | URL | undefined {
@@ -105,7 +107,9 @@ export class McpOAuthProvider implements OAuthClientProvider {
 	}
 
 	tokens(): OAuthTokens | undefined {
-		return this.load().tokens;
+		const tokens = this.load().tokens;
+		this.takenRefreshToken = tokens?.refresh_token;
+		return tokens;
 	}
 
 	saveTokens(tokens: OAuthTokens): void {
@@ -155,6 +159,13 @@ export class McpOAuthProvider implements OAuthClientProvider {
 	}
 
 	invalidateCredentials(scope: "all" | "client" | "tokens" | "verifier" | "discovery"): void {
+		// The server rejected the refresh token the SDK took. When another session
+		// refreshed meanwhile, the stored one is newer and the SDK's retry uses it.
+		const stored = this.load().tokens?.refresh_token;
+		if (scope === "tokens" && stored && this.takenRefreshToken && stored !== this.takenRefreshToken) {
+			this.signal?.throwIfAborted();
+			return;
+		}
 		this.save({
 			clientInformation: scope === "all" || scope === "client" ? undefined : this.load().clientInformation,
 			tokens: scope === "all" || scope === "tokens" ? undefined : this.load().tokens,

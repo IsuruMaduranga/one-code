@@ -315,6 +315,35 @@ describe("MCP OAuth runtime regressions", () => {
 		expect(provider.tokens()).toMatchObject({ access_token: "new-access", refresh_token: "refresh-token" });
 	});
 
+	it("shares rotated refresh tokens between two running sessions", async () => {
+		const first = savedProvider();
+		const second = silentProvider(server, home, {});
+		first.tokens();
+		second.tokens();
+		// Each refresh replaces the refresh token, and a replaced one is refused.
+		let valid = "refresh-token";
+		let issued = 0;
+		let beforeAnswer = () => {};
+		const fetchFn = vi.fn(async (_url: string | URL | Request, options?: RequestInit) => {
+			beforeAnswer();
+			if (new URLSearchParams(String(options?.body)).get("refresh_token") !== valid) return Response.json({ error: "invalid_grant" }, { status: 400 });
+			valid = `refresh-${++issued}`;
+			return Response.json({ access_token: `access-${issued}`, refresh_token: valid, token_type: "bearer" });
+		});
+		await expect(auth(first, { serverUrl: server.url, fetchFn })).resolves.toBe("AUTHORIZED");
+		await expect(auth(second, { serverUrl: server.url, fetchFn })).resolves.toBe("AUTHORIZED");
+		expect(first.tokens()).toMatchObject({ access_token: "access-2", refresh_token: "refresh-2" });
+
+		// The other session refreshes while this one's request is on the way.
+		beforeAnswer = () => {
+			beforeAnswer = () => {};
+			valid = "refresh-raced";
+			second.saveTokens({ access_token: "access-raced", refresh_token: valid, token_type: "bearer" });
+		};
+		await expect(auth(first, { serverUrl: server.url, fetchFn })).resolves.toBe("AUTHORIZED");
+		expect(second.tokens()).toMatchObject({ access_token: "access-3", refresh_token: "refresh-3" });
+	});
+
 	it("reports a revoked refresh token as needing authentication without opening a browser", async () => {
 		const provider = savedProvider();
 		const fetchFn = vi.fn(async () => Response.json({ error: "invalid_grant" }, { status: 400 }));
