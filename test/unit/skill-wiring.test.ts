@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import skillExtension from "../../extensions/tools/skill/index.ts";
 import { SKILL_BODY_CHANNEL, type SkillBodyQuery, SLASH_EXPAND_CHANNEL, type SlashExpandQuery } from "../../extensions/lib/plugins/skill-body.ts";
-import { invalidatePluginsCache } from "../../extensions/lib/plugins/plugins.ts";
+import { invalidatePluginsCache, pathInText } from "../../extensions/lib/plugins/plugins.ts";
 import { REMINDER_CHANNEL } from "../../extensions/lib/request/reminders.ts";
 import { createFakeCtx, createFakePi } from "./helpers/fake-pi.ts";
 import { skillResultText } from "../../extensions/tools/skill/text.ts";
@@ -162,10 +162,10 @@ describe("skill wiring: scheduled work", () => {
 		});
 		const { fake, ctx } = await mount();
 		const loaded = (await fake.tools.get("skill")!.execute("c", { skill: "kit:probe" }, undefined, undefined, ctx)) as { content: Array<{ text: string }> };
-		expect(loaded.content.at(-1)?.text).toBe(withDir(pluginSkill, `Run ${plugin}/a.sh and ${pluginSkill}/b.sh.`));
+		expect(loaded.content.at(-1)?.text).toBe(withDir(pluginSkill, `Run ${pathInText(plugin)}/a.sh and ${pathInText(pluginSkill)}/b.sh.`));
 		const fired: SlashExpandQuery = { text: "/own", cwd };
 		fake.events.emit(SLASH_EXPAND_CHANNEL, fired);
-		expect(fired.expanded).toContain(withDir(own, `Run ${own}/c.sh, not \${CLAUDE_PLUGIN_ROOT}.`));
+		expect(fired.expanded).toContain(withDir(own, `Run ${pathInText(own)}/c.sh, not \${CLAUDE_PLUGIN_ROOT}.`));
 	});
 
 	it("expands a fired slash command naming a skill, bare or /skill:, and leaves anything else", async () => {

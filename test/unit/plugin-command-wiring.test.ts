@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import pluginsExtension from "../../extensions/tools/plugins/index.ts";
-import { invalidatePluginsCache } from "../../extensions/lib/plugins/plugins.ts";
+import { invalidatePluginsCache, pathInText } from "../../extensions/lib/plugins/plugins.ts";
 import { createFakeCtx, createFakePi } from "./helpers/fake-pi.ts";
 import { stubHome } from "./helpers/home.ts";
 import { captureUserTurns } from "./helpers/user-turn.ts";
@@ -87,9 +87,9 @@ describe("plugin command user turns", () => {
 		const decide = vi.fn(async () => undefined);
 		fake.events.emit(SUBAGENT_GATE_CHANNEL, { decide });
 		await fake.commands.get("fixture:ping")!.handler("", createFakeCtx({ cwd: home, mode: "tui" }));
-		expect(decide).toHaveBeenCalledWith(expect.objectContaining({ input: { command: `printf '%s' '${plugin}/setup.sh'` } }));
+		expect(decide).toHaveBeenCalledWith(expect.objectContaining({ input: { command: `printf '%s' '${pathInText(plugin)}/setup.sh'` } }));
 		const data = join(home, "agent", "plugins", "data", "fixture");
-		expect(fake.sentUserMessages[0].content).toBe(promptCommandText("fixture:ping", "", `${plugin}/setup.sh keeps state in ${data}`));
+		expect(fake.sentUserMessages[0].content).toBe(promptCommandText("fixture:ping", "", `${pathInText(plugin)}/setup.sh keeps state in ${pathInText(data)}`));
 		expect(existsSync(data)).toBe(true);
 	});
 
