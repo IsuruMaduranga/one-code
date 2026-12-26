@@ -91,3 +91,9 @@ export function withoutModelSection<M extends TranscriptEntry>(messages: M[]): M
 	}
 	return changed ? kept : messages;
 }
+
+/** A `context_with_system` result that drops the `model` section, or undefined when no message carries one. */
+export function modelSectionStripped<M extends TranscriptEntry>(messages: M[]): { messages: M[] } | undefined {
+	const kept = withoutModelSection(messages);
+	return kept === messages ? undefined : { messages: kept };
+}

@@ -36,7 +36,7 @@ import { collectEnvironment, type EnvironmentInfo } from "./environment.ts";
 import { totalTokensBlock, turnTokenBudget } from "../../lib/context/budget.ts";
 import { activeProfile, featureEnabled, toolLive } from "../../lib/profile/profile.ts";
 import { sessionView } from "../../lib/agents/child-extensions.ts";
-import { optionsForIdleTurn, withSystemHead, withoutModelSection } from "./idle-turn.ts";
+import { optionsForIdleTurn, withSystemHead, modelSectionStripped } from "./idle-turn.ts";
 import { buildClaudeCodeSystemPrompt } from "./template.ts";
 import { SYSTEM_PROMPT_SECTION_CHANNEL, type SystemPromptSection, scratchpadMoved } from "./text.ts";
 import { WORKSPACE_CHANNEL, type WorkspaceAnnouncement } from "../../lib/rules/workspace-channel.ts";
@@ -231,8 +231,7 @@ function systemPromptExtension(pi: ExtensionAPI) {
 		if (prompt === undefined) {
 			// pi's own builder supplies this prompt (a named agent's, a `--system-prompt`
 			// launch's): it goes out as before pi 1.9.1 named the model in it.
-			const messages = withoutModelSection(event.messages);
-			return messages === event.messages ? undefined : { messages };
+			return modelSectionStripped(event.messages);
 		}
 		return { messages: withSystemHead(event.messages, prompt, getCurrentSystemMessage(event.messages)) };
 	});
