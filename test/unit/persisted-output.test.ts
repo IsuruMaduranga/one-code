@@ -2,12 +2,21 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { persistIfLarge, PERSIST_MAX_BYTES } from "../../extensions/lib/request/persisted-output.ts";
+import { persistIfLarge, PERSIST_MAX_BYTES, sessionResultsDir } from "../../extensions/lib/request/persisted-output.ts";
 import { toolResultsText } from "../../extensions/lib/request/tool-results-text.ts";
 
 const words = toolResultsText;
 /** The block the base builds around the profile's two lines. */
 const block = (saved: string, preview: string, kb = 2) => ["<persisted-output>", saved, "", words.previewHeading({ kb }), preview, "...", "</persisted-output>"].join("\n");
+
+describe("sessionResultsDir", () => {
+	it("stays beside the transcript of a session opened from another folder", () => {
+		// Since pi 1.8 such a session reports the working directory's folder as its own.
+		const sessionManager = { getSessionId: () => "s1", getSessionDir: () => join("/agent", "sessions", "proj"), getSessionFile: () => join("/elsewhere", "s1.jsonl") };
+		expect(sessionResultsDir({ sessionManager })).toBe(join("/elsewhere", "s1"));
+		expect(sessionResultsDir({ sessionManager: { ...sessionManager, getSessionFile: () => undefined } })).toBe(join("/agent", "sessions", "proj", "s1"));
+	});
+});
 
 describe("persistIfLarge", () => {
 	let dir: string;

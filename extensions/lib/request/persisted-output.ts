@@ -14,7 +14,7 @@
 
 import { closeSync, mkdirSync, openSync, readSync, statSync, writeFileSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { productStateDir } from "../profile/paths.ts";
 import { privateSessionTempDir } from "../core/scratchpad.ts";
 import { toolResultsText } from "./tool-results-text.ts";
@@ -41,7 +41,10 @@ import { formatSize } from "../ui/text-width.ts";
  */
 export function sessionResultsDir(ctx: SessionCtx | undefined): string {
 	try {
-		const dir = ctx?.sessionManager?.getSessionDir?.();
+		// Beside the transcript, whose text names these files: a session opened by
+		// path from another folder reports the cwd's folder as its own since pi 1.8.
+		const file = ctx?.sessionManager?.getSessionFile?.();
+		const dir = file ? dirname(file) : ctx?.sessionManager?.getSessionDir?.();
 		if (dir) return join(dir, safeSessionId(ctx));
 	} catch {
 		// fall through to the private temp folder
@@ -84,7 +87,7 @@ function safeSessionId(ctx: SessionCtx | undefined): string {
 	return (sessionId || `process-${process.pid}`).replace(/[^A-Za-z0-9._-]/g, "_");
 }
 
-type SessionCtx = { cwd?: string; sessionManager?: { getSessionDir?: () => string | undefined; getSessionId?: () => string } };
+type SessionCtx = { cwd?: string; sessionManager?: { getSessionDir?: () => string | undefined; getSessionFile?: () => string | undefined; getSessionId?: () => string } };
 
 /** The session's private temp folder (the scratchpad's parent), else a private folder in One Code's state. */
 function sessionTempDir(ctx: SessionCtx | undefined): string {
