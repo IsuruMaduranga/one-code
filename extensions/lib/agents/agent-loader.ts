@@ -231,7 +231,8 @@ export async function openChildSession(options: OpenChildSessionOptions): Promis
  * the model's auth before the run counts as active, and `abort()` does nothing
  * until it does: a stop in that window was lost, and the child went on to
  * request and act. `stopped` is asked again when the run starts, before its
- * first request.
+ * first request. pi before 1.2 calls `preflightResult` too early for that, so
+ * the runners also abort on the `agent_start` event.
  */
 export async function promptChild(session: AgentSession, text: string, stopped: () => boolean, options?: PromptOptions): Promise<void> {
 	await session.prompt(text, {

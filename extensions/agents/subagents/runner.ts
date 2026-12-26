@@ -478,6 +478,8 @@ export class SubagentRuntime {
 		return session.subscribe((event) => {
 			try {
 				const settled = tracker.process(event as never);
+				// Before pi 1.2 an abort made while pi prepared the prompt did nothing (promptChild).
+				if (event.type === "agent_start" && tracker.aborted) void session.abort();
 				const wrote = childWrote(event as never);
 				if (wrote) this.onChildWrite(wrote, this.runNames.get(session.sessionId));
 				const e = event as { type?: string; toolName?: string; args?: unknown; isError?: boolean; result?: unknown; message?: { role?: string; content?: unknown } };

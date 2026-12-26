@@ -335,6 +335,8 @@ export class AgentRunner {
 		const childWrote = childWriteWatcher(session.sessionManager?.getCwd?.() ?? this.options.cwd);
 		const unsubscribe = session.subscribe((event) => {
 			try {
+				// Before pi 1.2 an abort made while pi prepared the prompt did nothing (promptChild).
+				if (event.type === "agent_start" && signal.aborted) void session.abort();
 				const wrote = childWrote(event as never);
 				if (wrote) this.options.onChildWrite?.(wrote, opts.label);
 				if (event.type === "message_end") {
