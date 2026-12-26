@@ -79,7 +79,7 @@ import { isShellTool } from "../../lib/rules/matcher.ts";
 import { isPeerSend } from "../../lib/peers/address.ts";
 import { gitStatusOutput } from "../../lib/context/git.ts";
 import { gitStatusMeta, gitStatusMetaArgs, reachesIgnoredFiles, wantsGitStatusMeta } from "./auto-mode/git-status-meta.ts";
-import { actionResolvedPaths } from "./auto-mode/resolved-paths-meta.ts";
+import { actionResolvedPaths, staysInTree } from "./auto-mode/resolved-paths-meta.ts";
 import { autoMemoryEnabled } from "../../lib/context/auto-memory.ts";
 import { projectMemoryDir } from "../../lib/context/memory.ts";
 import { queueNotice } from "../../lib/notify/notices.ts";
@@ -838,7 +838,8 @@ function permissionsExtension(pi: ExtensionAPI) {
 		if (shell && subject && wantsGitStatusMeta(shell, subject)) {
 			const porcelain = await gitStatusOutput(cwd, gitStatusMetaArgs(reachesIgnoredFiles(shell, subject)));
 			const gitStatus = porcelain === undefined ? undefined : gitStatusMeta(porcelain);
-			if (gitStatus) {
+			// "Clean" clears the command of destroying uncommitted work, so it is said only of the tree the command works in.
+			if (gitStatus && !("clean" in gitStatus && !staysInTree(shell, subject, opts?.powershellParse, cwd, home))) {
 				history.push({ kind: "meta", gitStatus });
 				if (opts?.toolCallId) pi.appendEntry(CLASSIFIER_TOOL_META, { toolCallId: opts.toolCallId, gitStatus });
 			}

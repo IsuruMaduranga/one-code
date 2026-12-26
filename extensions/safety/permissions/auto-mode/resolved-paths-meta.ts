@@ -111,6 +111,21 @@ export function resolvedPathFacts(words: readonly string[], opts: ResolvedPathsO
 }
 
 /**
+ * Whether every constant word of a shell command stays in `cwd`, as spelled
+ * and where it resolves: the gate's `git status` ran there, so a tree it found
+ * clean says nothing of `cd ../other && git reset --hard` or `rm -rf ~/other`.
+ */
+export function staysInTree(tool: "bash" | "powershell", command: string, powershellParse: PowerShellParse | undefined, cwd: string, home: string): boolean {
+	const root = resolveForContainment(cwd) ?? cwd;
+	const words = tool === "bash" ? bashPathCandidates(command) : powershellParse ? powershellPathCandidates(powershellParse) : [];
+	return words.every((word) => {
+		if (!word || word.includes("\0") || word.startsWith("/dev/")) return true;
+		const target = resolveForContainment(tool === "bash" ? toAbsoluteBash(cwd, word, home) : toAbsolute(cwd, powershellSeparators(word), home));
+		return target !== undefined && isWithin(root, target);
+	});
+}
+
+/**
  * The facts for one action under review, or undefined: a shell command's
  * constant words (`bash` and `monitor` from the bash parse, `powershell` from
  * PowerShell's own parse, none without one), or a path tool's path argument.
