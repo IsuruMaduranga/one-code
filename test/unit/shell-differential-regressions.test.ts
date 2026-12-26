@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { bashMatchForms, matchesBashPattern } from "../../extensions/lib/rules/matcher.ts";
+import { bashMatchForms, findBashAllowRule, matchesBashPattern, parseRules } from "../../extensions/lib/rules/matcher.ts";
 import { bashParserReady } from "../../extensions/lib/shell/bash-parser.ts";
 import { analyzeShellCommand, parseCommand } from "../../extensions/lib/shell/shell-analysis.ts";
 
@@ -97,6 +97,11 @@ describe("words the walker lost or misspelled", () => {
 		expect(denied("r``m x")).toBe(true);
 	});
 
+	it("keeps the word that touches a closed descriptor", () => {
+		expect(verdict("cat a.txt 2>&-/etc/passwd")).toBe("escalate");
+		expect(verdict("cat a.txt 2>&-")).toBe("safe");
+	});
+
 	it("keeps blank text inside double quotes", () => {
 		const words = (command: string) => parseCommand(command).segments[0].tokens.map((token) => token.value);
 		expect(words('echo " " "$x  " "\t$x"')).toEqual(["echo", " ", "$x  ", "\t$x"]);
@@ -144,6 +149,31 @@ describe("a .. after a linked directory", () => {
 	});
 });
 
+describe("a literal heredoc body that starts with a backslash", () => {
+	it("is data, and still the input of a shell", () => {
+		for (const command of ["cat <<'EOF'\n\\documentclass{article}\nx\nEOF", "cat <<'EOF'\n\\section{One two}\\nrm x\nEOF\nls", "cat <<-'EOF'\n\t\\x\n\tEOF"]) {
+			expect(verdict(command), command).toBe("safe");
+			expect(denied(command), command).toBe(false);
+		}
+		for (const command of ["bash <<'EOF'\n\\rm x\nEOF", "cat <<'EOF'\n\\x\nEOF\nrm x\nEOF", "cat <<'EOF' 'a\nb'\n\\x\nEOF\nrm x", "cat <<EOF\n\\x $(rm x)\nEOF"]) {
+			expect(verdict(command), command).toBe("escalate");
+			expect(denied(command), command).toBe(true);
+		}
+	});
+});
+
+describe("a wildcard rule", () => {
+	it("spans the lines of an argument", () => {
+		const covers = (pattern: string, command: string) => bashMatchForms(command).some((form) => matchesBashPattern(pattern, form));
+		expect(covers("git commit *", 'git commit -m "Fix\n\nbody"')).toBe(true);
+		expect(covers("* --force*", 'git push -o "a\nb" --force')).toBe(true);
+	});
+
+	it("does not allow a command behind a # that bash keeps in a word", () => {
+		expect(findBashAllowRule(parseRules(["Bash(ls:*)"]), "\u00a0# ; touch pwned\nls")).toBeUndefined();
+	});
+});
+
 describe("a copied directory that holds a link", () => {
 	it("is not contained where cp -r follows the link", () => {
 		mkdirSync(join(cwd, "tree"));
@@ -152,5 +182,6 @@ describe("a copied directory that holds a link", () => {
 		symlinkSync(join(cwd, "link"), join(cwd, "tree", "inner"), process.platform === "win32" ? "junction" : "dir");
 		for (const command of ["cp -r tree copy", "cp -pr tree copy"]) expect(contained(command), command).toBe(process.platform !== "darwin");
 		expect(contained("cp -R tree copy")).toBe(true);
+		expect(contained("cp -r t* copy")).toBe(false);
 	});
 });

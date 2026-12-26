@@ -410,10 +410,10 @@ const BEFORE_COMMAND = /^(?:(?:\[[^\]]*\]\s*)*\$[\w:{}]+(?:\.\w+|\[[^\]]*\])*\s*
 function calledCommand(statement: string): string {
 	const line = statement.trim();
 	const called = line.replace(BEFORE_COMMAND, "");
-	// A quoted name is a command after `&` or `.`, or with arguments; alone it is a string.
+	// A quoted name is a command only after `&` or `.`; elsewhere it is a string (`"git push" | Out-File x`).
 	const operator = /[&.]\s*$/.test(line.slice(0, line.length - called.length));
 	const [, quoted, args] = /^['"‘’‚‛“”„]([^'"‘’‚‛“”„]+)['"‘’‚‛“”„](\s[^]*)?$/.exec(called) ?? [];
-	const unquoted = quoted !== undefined && (operator || args) ? `${quoted}${args ?? ""}` : called;
+	const unquoted = quoted !== undefined && operator ? `${quoted}${args ?? ""}` : called;
 	return unquoted.replace(/^\S+/, (name) => name.replaceAll("`", "").replace(/^Microsoft\.[\w.]+\\/i, ""));
 }
 

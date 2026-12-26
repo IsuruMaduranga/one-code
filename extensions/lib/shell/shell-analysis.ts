@@ -164,7 +164,7 @@ const READ_ONLY_COMMANDS = new Set(Object.keys(READ_ONLY_SPECS));
  * (`echo a/b`, `which node`) is not a read of that path and is not checked for
  * working-directory containment.
  */
-export const NO_FILE_OPERANDS = new Set([
+const NO_FILE_OPERANDS = new Set([
 	"basename",
 	"date",
 	"dirname",
@@ -188,7 +188,14 @@ export const NO_FILE_OPERANDS = new Set([
  * `ag` and `ack` are not fast-pathed at all: both take a pager program, and ack
  * reads a project `.ackrc` this check never sees.
  */
-export const PATTERN_FIRST_COMMANDS = new Set(["grep", "egrep", "fgrep", "rg"]);
+const PATTERN_FIRST_COMMANDS = new Set(["grep", "egrep", "fgrep", "rg"]);
+
+/** The arguments of a command that may name a file: none of `echo`'s, and all but the pattern of `grep`'s. */
+export function fileArguments(command: string, args: readonly Token[]): readonly Token[] {
+	if (NO_FILE_OPERANDS.has(command)) return [];
+	const pattern = PATTERN_FIRST_COMMANDS.has(command) ? args.find((arg) => !arg.value.startsWith("-")) : undefined;
+	return args.filter((arg) => arg !== pattern);
+}
 
 /**
  * Read-only commands that read their stdin when they name no file. With no
@@ -1697,7 +1704,7 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 						escalate(`${name === "cp" ? "copies" : "moves"} ${source.value} to ${target}, which puts files on a protected, credential or execution-primitive path`);
 					}
 					// macOS's `cp -r` follows the links inside the directory it copies (`-R` and GNU's `-r` copy the links).
-					if (name === "cp" && process.platform === "darwin" && sourceResolved !== undefined && args.some((token) => /^-[A-Za-z]*r/.test(token.value)) && touchesGuardedPath(sourceResolved, sourceResolved, (_path, entry) => entry.isSymbolicLink())) {
+					if (name === "cp" && process.platform === "darwin" && args.some((token) => /^-[A-Za-z]*r/.test(token.value)) && (expandsAsGlob(source) || (sourceResolved !== undefined && touchesGuardedPath(sourceResolved, sourceResolved, (_path, entry) => entry.isSymbolicLink())))) {
 						escalate(`copies ${source.value} with -r, which reads through the links inside it`);
 					}
 				}

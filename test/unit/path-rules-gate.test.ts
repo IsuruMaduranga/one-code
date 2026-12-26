@@ -11,6 +11,7 @@ import { CLASSIFIER_TOOL_META } from "../../extensions/safety/permissions/auto-m
 import { buildGate } from "./helpers/permission-gate-harness.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { brand, envName } from "../../extensions/lib/profile/brand.mjs";
+import { decide, parseRules } from "../../extensions/lib/rules/matcher.ts";
 import { MODE_CHANNEL } from "../../extensions/lib/rules/plan-mode-channels.ts";
 import permissionsExtension from "../../extensions/safety/permissions/index.ts";
 import { createFakeCtx, createFakePi } from "./helpers/fake-pi.ts";
@@ -87,7 +88,7 @@ describe("a Read rule with a path", () => {
 		expect(await call("auto", "grep", { pattern: ".", path: "docs" })).toBeUndefined();
 	});
 
-	const READS = ["cat secrets/key.txt", "cat < secrets/key.txt", "cat s/key.txt", "cd secrets && cat key.txt", "grep -r x secrets", "head -n 1 docs/a.md secrets/key.txt"];
+	const READS = ["cat secrets/key.txt", "cat < secrets/key.txt", "cat s/key.txt", "cd secrets && cat key.txt", "(cd docs && ls) && cd docs/../secrets && cat ./key.txt", "grep -r x secrets", "head -n 1 docs/a.md secrets/key.txt"];
 
 	it.each(["auto", "acceptEdits", "default", "plan"])("keeps a shell line that names the path off the fast path in %s mode", async (mode) => {
 		const call = await gate({ deny: ["Read(secrets/**)"], allow: ["Bash(cat:*)"] });
@@ -104,6 +105,23 @@ describe("a Read rule with a path", () => {
 		const call = await gate({ deny: ["Read", "Edit(secrets/**)"] });
 		expect(await call("default", "bash", { command: "cat secrets/key.txt" })).toBeUndefined();
 		expect(await call("default", "grep", { pattern: ".", path: "secrets" })).toBeUndefined();
+	});
+});
+
+describe("a Read rule on a folder named like a subcommand", () => {
+	it("leaves a script of that name to the allow rules", () => {
+		const verdict = (subject: string) => decide({ toolName: "bash", subject, cwd: process.cwd(), mode: "default", deny: parseRules(["Read(./build/**)", "Read(./build)"]), ask: [], allow: parseRules(["Bash"]) }).decision;
+		expect(verdict("npm run build")).toBe("allow");
+		for (const command of ["cat build", "node build/x.js", "cp -R build out"]) expect(verdict(command), command).not.toBe("allow");
+	});
+});
+
+describe("a line that changes folder many times", () => {
+	it("is judged without the work doubling at every cd", () => {
+		const command = Array.from({ length: 40 }, (_, i) => `cd packages/p${i} && npm test && cd ../..`).join("\n");
+		const started = performance.now();
+		decide({ toolName: "bash", subject: command, cwd: process.cwd(), mode: "default", deny: parseRules(["Read(./.env)"]), ask: [], allow: [] });
+		expect(performance.now() - started).toBeLessThan(5000);
 	});
 });
 

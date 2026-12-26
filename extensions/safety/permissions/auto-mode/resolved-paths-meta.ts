@@ -23,7 +23,7 @@ import type { PowerShellParse } from "../../../lib/shell/powershell-parser.ts";
 import { isPathSubjectTool } from "../../../lib/rules/matcher.ts";
 import { powershellSeparators, powershellUnescaped } from "../../../lib/shell/powershell-paths.ts";
 import { isWithin, resolveForContainment, resolveThroughLinks, toAbsolute, toAbsoluteBash } from "../../../lib/shell/paths.ts";
-import { parseCommand } from "../../../lib/shell/shell-parse.ts";
+import { bashOperandPath, parseCommand } from "../../../lib/shell/shell-analysis.ts";
 
 /** One path the action names that resolves outside every working directory. */
 export interface ResolvedPathFact {
@@ -120,7 +120,7 @@ export function staysInTree(tool: "bash" | "powershell", command: string, powers
 	const words = tool === "bash" ? bashPathCandidates(command) : powershellParse ? powershellPathCandidates(powershellParse) : [];
 	return words.every((word) => {
 		if (!word || word.includes("\0") || word.startsWith("/dev/")) return true;
-		const target = resolveForContainment(tool === "bash" ? toAbsoluteBash(cwd, word, home) : toAbsolute(cwd, powershellSeparators(word), home));
+		const target = resolveForContainment(tool === "bash" ? bashOperandPath(cwd, word, home) : toAbsolute(cwd, powershellSeparators(word), home));
 		return target !== undefined && isWithin(root, target);
 	});
 }
