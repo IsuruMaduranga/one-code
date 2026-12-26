@@ -131,6 +131,13 @@ describe("lsp wiring", () => {
 		expect(state.instances[1].getDiagnostics).toHaveBeenCalledWith(join(nested, "other.tsx"), "typescriptreact");
 	});
 
+	it("asks about the file the edit opened, whatever spelling the model used", async () => {
+		installTypeScript(dir);
+		writeFileSync(join(dir, "it\u2019s.ts"), "");
+		await fake.fireOne("tool_result", editEvent("it's.ts"), createFakeCtx({ cwd: dir }));
+		expect(state.instances[0].getDiagnostics).toHaveBeenCalledWith(join(dir, "it\u2019s.ts"), "typescript");
+	});
+
 	it.each(["edit", "write"] as const)("refreshes other open TypeScript documents before %s diagnostics", async (toolName) => {
 		installTypeScript(dir);
 		const ctx = createFakeCtx({ cwd: dir });

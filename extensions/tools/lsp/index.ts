@@ -36,6 +36,7 @@ import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil
 import { Type } from "typebox";
 import { deferBaseTool } from "../../lib/request/deferred.ts";
 import { absoluteFrom } from "../../lib/profile/paths.ts";
+import { resolveToolPath } from "../../lib/rules/tool-path.ts";
 import { defaultDiscoverRoots, discoverPlugins } from "../../lib/plugins/plugins.ts";
 import { REMINDER_CHANNEL, type ReminderPayload } from "../../lib/request/reminders.ts";
 import { toolRenderers, cutPlainText } from "../../lib/ui/tui-render.ts";
@@ -332,7 +333,7 @@ function lspExtension(pi: ExtensionAPI) {
 				// the delivered-set URI and the diagnostics request. A relative path
 				// used to yield root `.` and a URI keyed on process.cwd(), so one file
 				// could end up on a second server instance (findings §23).
-				const path = absoluteFrom(ctx.cwd, raw);
+				const path = resolveToolPath(raw, ctx.cwd, { tool: event.toolName });
 				const target = resolveTarget(path, ctx.cwd);
 				reportRoutingIssuesOnce(ctx);
 				if (target) {
