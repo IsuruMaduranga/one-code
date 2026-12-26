@@ -14,7 +14,7 @@ import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, relative, resolve } from "node:path";
 import { domainToASCII } from "node:url";
-import { analyzeShellCommand, gateKnowsCommand, INLINE_SCRIPT_SHELLS, inlineShellScripts, isUnknownTilde, leadTokens, movesDirectory, namesWrite, parseCommand, programName, resolvePayload, type ShellEvidence } from "../shell/shell-analysis.ts";
+import { analyzeShellCommand, gateKnowsCommand, INLINE_SCRIPT_SHELLS, inlineShellScripts, isUnknownTilde, leadTokens, movesDirectory, namesWrite, NO_FILE_OPERANDS, parseCommand, PATTERN_FIRST_COMMANDS, programName, resolvePayload, type ShellEvidence } from "../shell/shell-analysis.ts";
 import { pathArgument, resolveForContainment, toAbsolute, toAbsoluteBash } from "../shell/paths.ts";
 import { isSensitivePath } from "../shell/sensitive.ts";
 import { isPreapprovedUrl } from "./preapproved-hosts.ts";
@@ -828,6 +828,15 @@ export function writeTargetMeetsPathPattern(pattern: string, target: string, cwd
 	});
 }
 
+/**
+ * Whether a deny or ask rule on `Read` names `path` for a tool that searches
+ * or lists: the path itself, or the folder of a `folder/**` rule, whose
+ * search reads what the rule names.
+ */
+function readRuleNames(pattern: string, path: string, cwd: string): boolean {
+	return matchesPathPattern(pattern, path, cwd, true) || (pattern.endsWith("/**") && matchesPathPattern(pattern.slice(0, -3), path, cwd, true));
+}
+
 /** A directory, or a path nothing exists at yet. */
 function mayBeDirectory(path: string): boolean {
 	try {
@@ -1337,6 +1346,8 @@ export interface Decision {
 		| "mode"
 		| "tier"
 		| "protected-path"
+		/** A shell line that names a path a `Read` deny rule covers: judged or asked about, never cleared by a fast path. */
+		| "read-rule"
 		/** A shell command the read-only check proves reads only inside the working space. */
 		| "read-only"
 		/** A command that will run inside the shell sandbox, in a manual mode (`DecideInput.sandboxed`). */
@@ -1587,23 +1598,24 @@ export function decide(params: DecideInput): Decision {
 	 * spells it or where that resolves: `Edit(config/prod.yaml)` must hold
 	 * through an in-project symlink to the file. Never for an allow rule.
 	 */
-	const restrictsSubject = (rule: PermissionRule): boolean =>
-		!!rule.pattern &&
-		!!subject &&
-		(matchesPathPattern(rule.pattern, subject, cwd, true) || (params.resolvedSubject !== undefined && matchesPathPattern(rule.pattern, params.resolvedSubject, resolvedCwd, true)));
+	const restrictsSubject = (rule: PermissionRule, names = (pattern: string, path: string, at: string) => matchesPathPattern(pattern, path, at, true)): boolean =>
+		!!rule.pattern && !!subject && (names(rule.pattern, subject, cwd) || (params.resolvedSubject !== undefined && names(rule.pattern, params.resolvedSubject, resolvedCwd)));
 	/**
 	 * The deny or ask rule that binds this call. A rule on one of the
 	 * file-writing tools binds the other two, with a path or bare, as Claude
 	 * Code applies its Edit rules to every tool that edits files:
 	 * `Edit(config/prod.yaml)` denied must not leave `write` or `notebook_edit`
 	 * free to replace the file, nor a bare `Edit` leave them free to write
-	 * anywhere. Allow rules stay exact (`ruleCoversTool`): widening one would be a grant.
+	 * anywhere. A `Read` rule with a path likewise binds the search and list
+	 * tools on that path: `grep` prints what `read` was refused. Allow rules
+	 * stay exact (`ruleCoversTool`): widening one would be a grant.
 	 */
 	const blockingRule = (rules: readonly PermissionRule[]): PermissionRule | undefined =>
 		rules.find((r) => {
 			if (ruleMatches(r, toolName, subject, cwd, true)) return true;
 			const family = EDIT_TOOLS.has(r.tool) && EDIT_TOOLS.has(tool);
 			if (!r.pattern) return family;
+			if (r.tool === "read" && SAFE_TOOLS.has(tool)) return restrictsSubject(r, readRuleNames);
 			return (family || r.tool === tool) && isPathSubjectTool(tool) && restrictsSubject(r);
 		});
 	/**
@@ -1659,6 +1671,33 @@ export function decide(params: DecideInput): Decision {
 		if (!runsBashLine || denyPathRules.length + askPathRules.length === 0) return false;
 		lineEvidence ??= shellEvidence(subject);
 		return lineEvidence.globWrites.some((glob) => glob.matches === undefined);
+	};
+	/**
+	 * The first of the `Read` rules with a path that a bash line's words name:
+	 * an input redirect or an operand, from the working directory or a folder
+	 * the line moves to. A word may be no path at all, so a match refuses
+	 * nothing by itself: it keeps the line from the allow rules, the read-only
+	 * fast path and the sandbox auto-allow, and the classifier or a prompt
+	 * reads it. A search of a folder that merely holds the path is not seen.
+	 */
+	const readPathRule = (rules: readonly PermissionRule[]): PermissionRule | undefined => {
+		const named = rules.filter((r) => !!r.pattern && r.tool === "read");
+		if (!runsBashLine || named.length === 0) return undefined;
+		const home = homedir();
+		const dirs = [cwd];
+		for (const segment of parseCommand(subject.trim()).segments) {
+			const { command, args } = resolvePayload(leadTokens(segment));
+			const searched = PATTERN_FIRST_COMMANDS.has(command) ? args.find((arg) => !arg.value.startsWith("-")) : undefined;
+			const operands = NO_FILE_OPERANDS.has(command) ? [] : args.filter((arg) => arg !== searched);
+			const targets = [...segment.inputs, ...operands].flatMap(({ value }) => {
+				const word = value.replace(/^-[^=]*=/, "");
+				return dirs.map((dir) => toAbsoluteBash(dir, word, home)).map((absolute) => ({ absolute, resolved: resolveForContainment(absolute) }));
+			});
+			const rule = pathRuleMet(named, targets, readRuleNames);
+			if (rule) return rule;
+			if (movesDirectory(segment)) dirs.push(...targets.map((target) => target.absolute));
+		}
+		return undefined;
 	};
 	/**
 	 * Whether a line's write targets meet an edit-family deny or ask rule: a
@@ -1823,6 +1862,8 @@ export function decide(params: DecideInput): Decision {
 		const readableRoots = sessionReadableRoots();
 		if (tool === "bash" && subject) {
 			const evidence = shellEvidence(subject);
+			// A line that names a path a `Read` rule covers is the user's to approve, whatever else clears it.
+			if (!namesWrite(evidence) && readPathRule([...deny, ...ask])) return { decision: "ask", cause: "plan-unproven" };
 			return planShellLine({
 				writes: namesWrite(evidence),
 				readOnly: isReadOnly(evidence),
@@ -1865,9 +1906,11 @@ export function decide(params: DecideInput): Decision {
 	// over auto mode too: the classifier never gets to auto-approve a match. A
 	// shell line that writes a path an edit-family ask rule names is asked
 	// before any allow rule, as its deny counterpart is refused above.
-	const askRule = blockingRule(ask) ?? writtenPathRule(askPathRules);
+	const askRule = blockingRule(ask) ?? writtenPathRule(askPathRules) ?? readPathRule(ask);
 	if (askRule) return askOrDeny(askRule);
 	if (removesThroughUnknownGlob()) return mode === "auto" ? { decision: "classify", cause: "mode" } : askOrDeny();
+	const unreadable = readPathRule(deny);
+	if (unreadable) return mode === "dontAsk" ? { decision: "deny", rule: unreadable, cause: "mode" } : { decision: mode === "auto" ? "classify" : "ask", rule: unreadable, cause: "read-rule" };
 
 	/**
 	 * The session's own auto-memory and scratchpad directories are

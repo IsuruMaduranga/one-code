@@ -49,6 +49,7 @@ function askNotes(input: AskViewInput): string[] {
 	else if (input.cause === "protected-path") notes.push("This is a protected path. It configures your tooling or this agent, so allow rules do not pre-approve it.");
 	else if (input.cause === "working-dir") notes.push("This is outside the working directory.");
 	else if (input.cause === "plan-unproven") notes.push("Plan mode could not confirm this command only reads, so it asks you before running it.");
+	else if (input.cause === "read-rule" && input.rule) notes.push(`This command names a path your deny rule ${input.rule} covers.`);
 	else if (input.cause === "rule" && input.rule) notes.push(`The ask rule ${input.rule} matches this call.`);
 	return notes;
 }

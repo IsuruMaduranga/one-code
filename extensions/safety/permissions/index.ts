@@ -786,8 +786,9 @@ function permissionsExtension(pi: ExtensionAPI) {
 		const home = os.homedir();
 		const allow = () => ({ decision: "allow" as const, reason: "", tier: undefined });
 
-		// A call that asks to leave the shell sandbox, or names hosts for itself,
-		// is never cleared by the pre-gate: the classifier reads it.
+		// A call that asks to leave the shell sandbox, names hosts for itself, or
+		// names a path a `Read` deny rule covers is never cleared by the pre-gate:
+		// the classifier reads it.
 		if (opts?.skipPreGate) {
 			// falls through to the classifier
 		} else if (normalizeToolName(toolName) === "bash" && subject) {
@@ -1607,7 +1608,7 @@ function permissionsExtension(pi: ExtensionAPI) {
 					// A worktree-wrapped command is analysed as the model wrote it, in the
 					// worktree it runs in (the classifier transcript already holds it).
 					{
-						cwd: callCwd, powershellParse, toolCallId: event.toolCallId, skipPreGate: unsandboxed || hosts.length > 0,
+						cwd: callCwd, powershellParse, toolCallId: event.toolCallId, skipPreGate: unsandboxed || hosts.length > 0 || result.cause === "read-rule",
 						appendEntry: toolCallEntry(normalizedTool, writtenArguments(ctx.sessionManager.getBranch(), event.toolCallId) ?? event.input, original?.command, hosts),
 					},
 				);
@@ -1869,7 +1870,7 @@ function permissionsExtension(pi: ExtensionAPI) {
 				// didn't supply one, so classify() still gets the signal it expects.
 				signal: call.signal ?? new AbortController().signal,
 				powershellParse,
-				skipPreGate: unsandboxed || hosts.length > 0,
+				skipPreGate: unsandboxed || hosts.length > 0 || result.cause === "read-rule",
 			});
 			if (outcome.decision === "allow") {
 				if (call.toolCallId) grantCommandHosts(call.toolCallId, hosts);

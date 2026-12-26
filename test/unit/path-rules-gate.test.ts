@@ -70,3 +70,34 @@ describe("a path deny rule through an in-project symlink", () => {
 		expect(await call("dontAsk", "edit", { path: "link.yaml", edits: [] })).toBeDefined();
 	});
 });
+
+describe("a Read rule with a path", () => {
+	it("binds the search and list tools on that path, and on the folder a folder/** rule names", async () => {
+		const call = await gate({ deny: ["Read(secrets/**)"] });
+		for (const path of ["secrets/key.txt", "secrets", "s", "s/key.txt"]) {
+			expect(await call("auto", "grep", { pattern: ".", path })).toContain("Read(secrets/**)");
+			expect(await call("auto", "find", { pattern: "*", path })).toContain("Read(secrets/**)");
+		}
+		expect(await call("auto", "ls", { path: "secrets" })).toContain("Read(secrets/**)");
+		expect(await call("auto", "grep", { pattern: ".", path: "docs" })).toBeUndefined();
+	});
+
+	const READS = ["cat secrets/key.txt", "cat < secrets/key.txt", "cat s/key.txt", "cd secrets && cat key.txt", "grep -r x secrets", "head -n 1 docs/a.md secrets/key.txt"];
+
+	it.each(["auto", "acceptEdits", "default", "plan"])("keeps a shell line that names the path off the fast path in %s mode", async (mode) => {
+		const call = await gate({ deny: ["Read(secrets/**)"], allow: ["Bash(cat:*)"] });
+		for (const command of READS) expect(await call(mode, "bash", { command }), command).toBeDefined();
+		for (const command of ["cat docs/a.md", "echo secrets/key.txt", "grep secrets/key.txt docs/a.md"]) expect(await call(mode, "bash", { command }), command).toBeUndefined();
+	});
+
+	it("asks for the line under an ask rule, in auto mode too", async () => {
+		const call = await gate({ ask: ["Read(secrets/**)"] });
+		expect(await call("auto", "bash", { command: "cat secrets/key.txt" })).toContain("non-interactive");
+	});
+
+	it("leaves the shell alone under a bare Read rule and an Edit rule", async () => {
+		const call = await gate({ deny: ["Read", "Edit(secrets/**)"] });
+		expect(await call("default", "bash", { command: "cat secrets/key.txt" })).toBeUndefined();
+		expect(await call("default", "grep", { pattern: ".", path: "secrets" })).toBeUndefined();
+	});
+});
