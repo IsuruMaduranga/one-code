@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { APP_AGENT_DIR_VAR } from "../../extensions/lib/app/app-launch.mjs";
 import { brand } from "../../extensions/lib/profile/brand.mjs";
@@ -50,6 +50,18 @@ describe("the launcher's stdout", () => {
 		const result = runApp(dir, ["install", "--help"]);
 		expect(result.status, result.stderr).toBe(0);
 		expect(result.stdout).toContain(`${brand.bin} install <source>`);
+	});
+
+	it("keeps the resources the user turned off in the extension package when a pi update rewrites the settings", () => {
+		const settingsPath = join(dir, "agent", "settings.json");
+		mkdirSync(join(dir, "agent"));
+		const entry = { source: resolve(repoRoot), themes: ["-profile/themes/a.json"] };
+		writeFileSync(settingsPath, JSON.stringify({ packages: [entry], lastChangelogVersion: "0.0.1" }));
+		const result = runApp(dir, ["install", "--help"]);
+		expect(result.status, result.stderr).toBe(0);
+		const settings = JSON.parse(readFileSync(settingsPath, "utf8"));
+		expect(settings.lastChangelogVersion).not.toBe("0.0.1");
+		expect(settings.packages).toEqual([entry]);
 	});
 
 	it("reports the app version wherever pi accepts the version flag", () => {

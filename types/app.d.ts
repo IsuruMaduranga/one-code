@@ -51,6 +51,8 @@ declare module "*/app-launch.mjs" {
 	export function withoutAgentDir(args: readonly string[]): string[];
 	/** pi's settings for an agent directory that has none yet. */
 	export function firstRunSettings(theme: string, env?: Record<string, string | undefined>): Record<string, unknown>;
+	/** pi's `packages` setting with the extension package at `corePath`, keeping the user's packages and the filters on ours. */
+	export function withExtensionRegistered(packages: unknown, corePath: string): { packages: unknown[]; changed: boolean };
 	export function childProcessEnv(env?: NodeJS.ProcessEnv, platform?: NodeJS.Platform): NodeJS.ProcessEnv;
 }
 

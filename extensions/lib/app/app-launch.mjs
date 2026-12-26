@@ -27,7 +27,6 @@ export const APP_AGENT_DIR_VAR = envName("AGENT_DIR");
 export const LAUNCHER_ENV_VAR = envName("LAUNCHER_ENV");
 /** Where the launcher publishes how the app was installed (lib/app/update-check.mjs reads it). */
 export const INSTALL_METHOD_VAR = envName("INSTALL_METHOD");
-/** The variables the launcher sets for its own process. */
 /** The variable the launcher passes the app's version in: its presence is how the base tells the bundled app from a plain pi package. */
 export const VERSION_VAR = envName("VERSION");
 /** pi's variable for where session transcripts are kept and looked up. */
@@ -40,6 +39,7 @@ export const SESSION_DIR_VAR = "PI_CODING_AGENT_SESSION_DIR";
  * resumed under another.
  */
 export const OWN_SESSIONS = brand.stateDir !== productBrand.stateDir;
+/** The variables the launcher sets for its own process. */
 export const LAUNCHER_VARS = ["PI_CODING_AGENT_DIR", "PI_SKIP_VERSION_CHECK", VERSION_VAR, INSTALL_METHOD_VAR, ...(OWN_SESSIONS ? [SESSION_DIR_VAR] : [])];
 
 /** Where the profile in force keeps its transcripts when it keeps its own: `<its state folder>/sessions`. pi files every project's sessions there and lists them by working directory. */
@@ -122,6 +122,26 @@ export function withoutAgentDir(args) {
 export function firstRunSettings(theme, env = process.env) {
 	const flushProse = env[envName("NO_ASSISTANT_MARKER")] === "1" ? {} : { outputPad: 0 };
 	return { theme, quietStartup: true, tuiMode: "fullscreen", hideThinkingBlock: true, ...flushProse };
+}
+
+/**
+ * pi's `packages` setting with the extension package registered at `corePath`,
+ * and whether that changed it. An entry of ours is any path ending in
+ * `/node_modules/<the extension package>`: a stale one, from another npm root,
+ * is replaced, not accumulated. The user's own packages stay as they are, and
+ * so do the resources the user turned off in ours with `<bin> config`: pi
+ * keeps those as filters on the entry (`{ source, themes: ["-…"] }`).
+ */
+export function withExtensionRegistered(packages, corePath) {
+	const current = Array.isArray(packages) ? packages : [];
+	const sourceOf = (entry) => (typeof entry === "string" ? entry : entry?.source);
+	const isOurs = (entry) => {
+		const source = sourceOf(entry);
+		return typeof source === "string" && (source === corePath || source.replaceAll("\\", "/").endsWith(`/node_modules/${brand.packages.extension}`));
+	};
+	const filtered = current.findLast((entry) => typeof entry === "object" && isOurs(entry));
+	const next = [...current.filter((entry) => !isOurs(entry)), filtered ? { ...filtered, source: corePath } : corePath];
+	return { packages: next, changed: current.length !== next.length || current.some((entry, i) => sourceOf(entry) !== sourceOf(next[i])) };
 }
 
 /**

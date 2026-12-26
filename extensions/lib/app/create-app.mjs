@@ -41,7 +41,7 @@ import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { applyLauncherEnv, firstRunSettings, installMethodFor, withoutAgentDir } from "./app-launch.mjs";
+import { applyLauncherEnv, firstRunSettings, installMethodFor, withExtensionRegistered, withoutAgentDir } from "./app-launch.mjs";
 import { brand, envName, productBrand, withoutProfileFlags } from "../profile/brand.mjs";
 import { withCompactionKeepBackfilled } from "./compaction-keep.mjs";
 import { withReplacedBuiltinsOff } from "./replaced-builtins.mjs";
@@ -174,16 +174,7 @@ export async function createApp({ appVersion, corePath, argv: processArgv, resol
 		// value, "transcript" included, is the user's and is never rewritten.
 		const backfillExitOutput = settings.fullscreenExitOutput === undefined;
 		if (backfillExitOutput) settings.fullscreenExitOutput = "resume-hint";
-		const packages = Array.isArray(settings.packages) ? settings.packages : [];
-		const sourceOf = (entry) => (typeof entry === "string" ? entry : entry?.source);
-		// "Ours" = any path ending in /node_modules/<the extension package> (stale
-		// npm roots included). User-added packages are left untouched.
-		const isOurs = (entry) => {
-			const source = sourceOf(entry);
-			return typeof source === "string" && source.replaceAll("\\", "/").endsWith(`/node_modules/${brand.packages.extension}`);
-		};
-		const kept = packages.filter((entry) => !isOurs(entry) && sourceOf(entry) !== corePath);
-		const next = [...kept, corePath];
+		const registered = withExtensionRegistered(settings.packages, corePath);
 		// pi's built-in tool search and MCP give way to ours, with a warning at
 		// every start that advises removing One Code; turned off here instead,
 		// unless the user has an entry of their own for one
@@ -209,10 +200,9 @@ export async function createApp({ appVersion, corePath, argv: processArgv, resol
 			builtins.changed ||
 			keep.changed ||
 			changelogLags ||
-			packages.length !== next.length ||
-			packages.some((p, i) => sourceOf(p) !== sourceOf(next[i]));
+			registered.changed;
 		if (changed) {
-			settings.packages = next;
+			settings.packages = registered.packages;
 			// Write-then-rename: a crash mid-write must not leave a truncated
 			// settings.json that the next launch reports as unregistered extensions
 			// (review L4). Rename is atomic within the same directory. Same pattern as

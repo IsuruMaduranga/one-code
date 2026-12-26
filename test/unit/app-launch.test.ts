@@ -11,6 +11,7 @@ import {
 	installMethodFor,
 	LAUNCHER_ENV_VAR,
 	LAUNCHER_VARS,
+	withExtensionRegistered,
 } from "../../extensions/lib/app/app-launch.mjs";
 import { piShellEnv, spawnShellCommand, withChildProcessEnv } from "../../extensions/lib/shell-run/shell-spawn.ts";
 import { createFakeCtx, createFakePi } from "./helpers/fake-pi.ts";
@@ -79,6 +80,24 @@ describe("the app's agent directory", () => {
 		applyLauncherEnv(env, { home, appVersion: "1", installMethod: "npm" });
 		applyLauncherEnv(env, { home, appVersion: "1", installMethod: "npm" });
 		expect(JSON.parse(env[LAUNCHER_ENV_VAR] ?? "").PI_CODING_AGENT_DIR).toBe("/user/pi");
+	});
+});
+
+describe("withExtensionRegistered (the package entry in pi's settings)", () => {
+	const core = `/opt/node_modules/${brand.packages.extension}`;
+	const stale = `/old/node_modules/${brand.packages.extension}`;
+
+	it("registers the package once, after the user's own", () => {
+		expect(withExtensionRegistered(undefined, core)).toEqual({ packages: [core], changed: true });
+		expect(withExtensionRegistered(["npm:other", core], core)).toEqual({ packages: ["npm:other", core], changed: false });
+		expect(withExtensionRegistered([stale, "npm:other", core], core)).toEqual({ packages: ["npm:other", core], changed: true });
+	});
+
+	it("keeps the resources the user turned off in ours when it rewrites the entry", () => {
+		const filters = { themes: ["-profile/themes/a.json"], extensions: ["-extensions/ui/footer/index.ts"] };
+		expect(withExtensionRegistered([{ source: core, ...filters }], core)).toEqual({ packages: [{ source: core, ...filters }], changed: false });
+		expect(withExtensionRegistered([{ source: core, ...filters }, "npm:other"], core)).toEqual({ packages: ["npm:other", { source: core, ...filters }], changed: true });
+		expect(withExtensionRegistered([{ source: stale, ...filters }], core)).toEqual({ packages: [{ source: core, ...filters }], changed: true });
 	});
 });
 
