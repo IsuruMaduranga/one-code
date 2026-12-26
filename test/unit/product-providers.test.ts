@@ -61,12 +61,12 @@ describe("a provider the profile declares", () => {
 	it("is matched in the catalog under its vendor, so the pairing table picks inside it", () => {
 		pinCatalog([
 			{ id: "anthropic/claude-opus-5-5", released: "2026-09-22", price: [4, 20] },
-			{ id: "anthropic/claude-sonnet-5-5", released: "2026-09-28", price: [2, 10] },
+			{ id: "anthropic/claude-sonnet-5-6", released: "2026-12-21", price: [2, 10] },
 			{ id: "anthropic/claude-haiku-5-5", released: "2026-10-07", price: [0.1, 0.5] },
 		]);
 		const row = (id: string, input: number) =>
 			({ ...model("acme", id), name: id, contextWindow: 1_000_000, maxTokens: 64_000, input: ["text", "image"], cost: { input, output: input * 5 } }) as unknown as Model<Api>;
-		const [opus, sonnet, haiku] = [row("claude-opus-5-5", 4), row("claude-sonnet-5-5", 2), row("claude-haiku-5-5", 0.1)];
+		const [opus, sonnet, haiku] = [row("claude-opus-5-5", 4), row("claude-sonnet-5-6", 2), row("claude-haiku-5-5", 0.1)];
 		// Undeclared, the provider's ids match nothing and the table does not speak.
 		expect(catalogModelFor(opus)).toBeUndefined();
 		expect(pairedModel("subagent", [opus, sonnet, haiku], opus)).toBeUndefined();
