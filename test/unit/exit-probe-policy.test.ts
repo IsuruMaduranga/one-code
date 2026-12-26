@@ -84,6 +84,15 @@ describe("a cell's outcome", () => {
 		expect(keptOutcome({ seen: true, before, after: before })).toMatchObject({ status: "kept", fails: false });
 	});
 
+	it("does not count a launcher, which exits on its own once its worker runs", () => {
+		const launcher = { pid: 3, ppid: 1, command: `/usr/bin/node /repo/test/e2e/exit-probe-proc.mjs fork ${TAG}:sub-daemon` };
+		const shell = { pid: 4, ppid: 1, command: `bash -c '/usr/bin/node' '/repo/test/e2e/exit-probe-proc.mjs' fork-noterm ${TAG}:bg-noterm` };
+		const worker = { pid: 5, ppid: 1, command: `/usr/bin/node /repo/test/e2e/exit-probe-proc.mjs sleep ${TAG}:sub-daemon` };
+		expect(keptOutcome({ seen: true, before: [launcher, shell, worker], after: [worker] })).toMatchObject({ status: "kept", fails: false });
+		expect(keptOutcome({ seen: true, before: [launcher], after: [] })).toMatchObject({ status: "NOT STARTED", fails: true });
+		expect(keptOutcome({ seen: true, before: [launcher, worker], after: [] })).toMatchObject({ status: "ENDED (pi lives)", ended: [worker] });
+	});
+
 	it("fails a kept cell whose fixture had nothing alive when the signal came", () => {
 		expect(keptOutcome({ seen: true, before: [], after: [] })).toMatchObject({ status: "NOT STARTED", fails: true });
 	});

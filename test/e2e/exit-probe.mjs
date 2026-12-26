@@ -48,7 +48,7 @@ import os from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { alive } from "../unit/helpers/process-alive.ts";
-import { cellOutcome, endingsFor, expectation, keptOutcome, parsePs, SPAWNERS, spawnerOf } from "./exit-probe-policy.mjs";
+import { cellOutcome, endingsFor, expectation, isLauncher, keptOutcome, parsePs, SPAWNERS, spawnerOf } from "./exit-probe-policy.mjs";
 import { claimGateScratch, killHard, repo, rpcClient, selectCases, writeFreshHome } from "./lib/harness.mjs";
 
 const { values: opts } = parseArgs({
@@ -341,12 +341,12 @@ const PROMPT = "PROBE_TOOLS: make the scripted calls.";
 /** The switch guard's go-ahead (tools/background/switch-guard.ts SWITCH_STOP). */
 const SWITCH_STOP = "Stop them and continue";
 
-/** Poll the table until every spawner in `want` has a live process; resolves with the roles seen. */
+/** Poll the table until every spawner in `want` has a live process, launchers not counted; resolves with the roles seen. */
 async function waitForSpawners(tag, want, piPid, ms = START_DEADLINE_MS) {
 	const seen = new Set();
 	const deadline = Date.now() + ms;
 	await pollUntil(() => {
-		for (const p of commandScan(tag)) if (p.pid !== piPid) seen.add(spawnerOf(p.command, tag));
+		for (const p of commandScan(tag)) if (p.pid !== piPid && !isLauncher(p.command)) seen.add(spawnerOf(p.command, tag));
 		return want.every((id) => seen.has(id));
 	}, deadline);
 	return seen;

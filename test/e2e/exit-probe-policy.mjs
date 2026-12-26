@@ -119,13 +119,24 @@ export function parsePs(output, tag) {
 }
 
 /**
+ * Whether a command line is a `fork` stand-in, or the shell that runs it: it
+ * starts its worker and then exits on its own, so its end says nothing about
+ * One Code and its presence does not mean the worker is up.
+ */
+export function isLauncher(commandLine) {
+	return /exit-probe-proc\.mjs["']? fork(-noterm)? /.test(commandLine);
+}
+
+/**
  * A cell where pi keeps running and nothing may be ended: `before` the old
  * session's processes of this spawner, `after` those still alive. A spawner
- * seen earlier but with nothing alive at the signal was not exercised.
+ * seen earlier but with nothing alive at the signal was not exercised, and a
+ * launcher is not counted.
  */
 export function keptOutcome({ seen, before, after }) {
-	if (!seen || before.length === 0) return { status: "NOT STARTED", fails: true };
-	const ended = before.filter((p) => !after.some((q) => q.pid === p.pid));
+	const held = before.filter((p) => !isLauncher(p.command));
+	if (!seen || held.length === 0) return { status: "NOT STARTED", fails: true };
+	const ended = held.filter((p) => !after.some((q) => q.pid === p.pid));
 	return ended.length > 0 ? { status: "ENDED (pi lives)", fails: true, ended } : { status: "kept", fails: false };
 }
 
