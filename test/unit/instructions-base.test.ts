@@ -82,6 +82,16 @@ describe("the base's instruction files without a provider", () => {
 		expect(content.split("BODY-f.md")).toHaveLength(2);
 	});
 
+	it("leaves a second reference as written when a file with a shorter name exists", () => {
+		write(join(cwd, "notes!"), "FIRST\n");
+		write(join(cwd, "notes"), "OTHER\n");
+		write(join(cwd, "AGENTS.md"), "@notes! then @notes!\n");
+		const content = openInstructions(home, undefined).sections({ cwd, homeProductDir: state, includeExternal: false }).contextFiles[0]?.content;
+		expect(content).toContain("FIRST");
+		expect(content).toContain("then @notes!");
+		expect(content).not.toContain("OTHER");
+	});
+
 	it("confines an AGENTS.md import to the project", () => {
 		write(join(root, "outside.md"), "OUTSIDE\n");
 		write(join(cwd, "inside.md"), "INSIDE\n");

@@ -546,7 +546,7 @@ function skillExtension(pi: ExtensionAPI) {
 	const withPaths = (found: IndexedSkill, body: string, cwd: string): string => {
 		const text = found.kind === "command" ? body : body.replaceAll("${CLAUDE_SKILL_DIR}", () => pathInText(dirname(found.path)));
 		if (found.source !== "plugin") return text;
-		const plugin = discoverPlugins(defaultDiscoverRoots(getAgentDir(), cwd)).enabledPlugins.find((entry) => isPathAtOrUnder(found.path, entry.path));
+		const plugin = discoverPlugins(defaultDiscoverRoots(getAgentDir(), cwd)).enabledPlugins.find((entry) => entry.name === found.pluginName && isPathAtOrUnder(found.path, entry.path));
 		if (!plugin) return text;
 		createPluginDataDir(pluginVariables(plugin), getAgentDir());
 		return expandPluginVariables(text, plugin);

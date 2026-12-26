@@ -150,7 +150,7 @@ describe("skill wiring: scheduled work", () => {
 		writeFileSync(join(pluginSkill, "SKILL.md"), "---\nname: probe\ndescription: d\n---\nRun ${CLAUDE_PLUGIN_ROOT}/a.sh and ${CLAUDE_SKILL_DIR}/b.sh.\n");
 		mkdirSync(join(agentDir, "plugins"), { recursive: true });
 		const registry = join(agentDir, "plugins", "installed_plugins.json");
-		writeFileSync(registry, JSON.stringify({ plugins: { "kit@local": [{ installPath: plugin, enabled: true }] } }));
+		writeFileSync(registry, JSON.stringify({ plugins: { "kit@local": [{ installPath: plugin, enabled: true }], "a-outer@local": [{ installPath: root, enabled: true }] } })); // a-outer's folder holds kit's
 		const own = join(cwd, ".agents", "skills", "own");
 		mkdirSync(own, { recursive: true });
 		writeFileSync(join(own, "SKILL.md"), "---\nname: own\ndescription: d\n---\nRun ${CLAUDE_SKILL_DIR}/c.sh, not ${CLAUDE_PLUGIN_ROOT}.\n");

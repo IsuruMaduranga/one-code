@@ -129,13 +129,13 @@ function readImportTarget(
 	let candidate = ref;
 	for (;;) {
 		const resolved = resolveImportPath(candidate, baseDir, home);
-		if (!known(resolved)) {
-			const content = read(resolved);
-			// A NUL marks a binary file (`@logo.png`): its bytes are no instructions, so the reference stays as text.
-			if (content !== null && !content.includes("\0")) return { resolved, content, trailing: ref.slice(candidate.length) };
-		}
-		// Not a readable file (or one already inlined): peel one trailing
-		// punctuation char and retry, so `@docs/x.md.` still resolves `docs/x.md`.
+		// Already inlined: the reference names this file, not one with a shorter name.
+		if (known(resolved)) return null;
+		const content = read(resolved);
+		// A NUL marks a binary file (`@logo.png`): its bytes are no instructions, so the reference stays as text.
+		if (content !== null && !content.includes("\0")) return { resolved, content, trailing: ref.slice(candidate.length) };
+		// Not a readable file: peel one trailing punctuation char and retry, so
+		// `@docs/x.md.` still resolves `docs/x.md`.
 		if (candidate.length <= 1 || !/[.,;:!?)\]]$/.test(candidate)) return null;
 		candidate = candidate.slice(0, -1);
 	}
