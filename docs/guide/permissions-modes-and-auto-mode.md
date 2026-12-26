@@ -446,7 +446,7 @@ configurations or also future servers from the same configuration directory.
 | MCP servers in `.mcp.json`, `.pi/mcp.json`, or `.claude/settings.local.json` | Before connecting unapproved servers. See [Approve a project's servers](skills-plugins-and-mcp.md#approve-a-projects-servers). | `~/.onecode/mcp/project-approvals.json` |
 | `permissions.allow` rules in the project's settings files | The first time such a rule would decide a call: "Trust this repository's allow rules?" | `~/.onecode/permissions/project-allow-approvals.json` |
 | `permissions.additionalDirectories` in the project's settings files | The first time a read inside one of them would skip a prompt. The same question covers the project's allow rules. | `~/.onecode/permissions/project-allow-approvals.json` |
-| The language servers `rust-analyzer` and `jdtls`, which run the project's own build code (and `typescript-language-server` while the command sandbox is on) | The first time one would start in the project: "Start rust-analyzer in this project?". `/lsp trust` answers yes ahead of time. In a run with no terminal interface they stay off. | `~/.onecode/lsp/trusted-projects.json` |
+| The language servers `rust-analyzer` and `jdtls`, which run the project's own build code (and `typescript-language-server` while the command sandbox is on) | The first time one would start in the project: "Start rust-analyzer in this project?". `/lsp trust` answers yes ahead of time. In a run with no terminal interface they stay off until the project is trusted. | `~/.onecode/lsp/trusted-projects.json` |
 
 `deny` and `ask` rules from a project never prompt; they only tighten the
 gate. Hooks and servers from your user settings, managed settings, or an

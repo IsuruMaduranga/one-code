@@ -81,7 +81,7 @@ These come from pi and are available in every One Code session.
 | `/trust` | Save the project trust decision for pi's own project resources. |
 | `/copy` | Copy the last reply to the clipboard. |
 | `/export [file]`, `/import <file>` | Export the session to HTML or JSONL; import a JSONL session. |
-| `/share` | Share the session through Radius when you're signed in to it, otherwise as a private GitHub gist. |
+| `/share` | Share the session through Radius when you're signed in to it, otherwise as a private GitHub gist. Set `sessionShareDestination` to `gist` or `radius` to use that one only. |
 | `/bug [description]` | Report a bug to the pi developers. |
 | `/reload` | Reload extensions, skills, prompts, themes, and context files. |
 | `/hotkeys` | Show every keyboard shortcut. |
