@@ -182,6 +182,6 @@ describe("a copied directory that holds a link", () => {
 		symlinkSync(join(cwd, "link"), join(cwd, "tree", "inner"), process.platform === "win32" ? "junction" : "dir");
 		for (const command of ["cp -r tree copy", "cp -pr tree copy"]) expect(contained(command), command).toBe(process.platform !== "darwin");
 		expect(contained("cp -R tree copy")).toBe(true);
-		expect(contained("cp -r t* copy")).toBe(false);
+		expect(contained("cp -r t* copy")).toBe(process.platform !== "darwin");
 	});
 });

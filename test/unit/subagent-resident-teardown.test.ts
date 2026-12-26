@@ -204,7 +204,8 @@ describe("an isolated resident's exit", () => {
  * active, and abort() does nothing until it does. Real sessions on a scripted
  * model, stopped inside that window.
  */
-describe("a stop while pi prepares the prompt", () => {
+// The first child session compiles every extension where the compile cache is cold, which takes seconds on a CI runner.
+describe("a stop while pi prepares the prompt", { timeout: 60_000 }, () => {
 	async function scripted(responses: string[]) {
 		const faux = scriptModel(responses.map((text) => fauxAssistantMessage(text)));
 		const { provider, id } = faux.getModel();
@@ -217,7 +218,7 @@ describe("a stop while pi prepares the prompt", () => {
 		const outcomes: ChildOutcome[] = [];
 		const handle = await runtime.runResident({ name: "worker", cwd: agentDir, model, onProgress: () => {}, onTurnEnd: (outcome: ChildOutcome) => outcomes.push(outcome) } as never);
 		await handle.send("Build it");
-		await vi.waitFor(() => expect(handle.busy()).toBe(false));
+		await vi.waitFor(() => expect(handle.busy()).toBe(false), { timeout: 20_000 });
 		const prompt = vi.spyOn(AgentSession.prototype, "prompt");
 		await handle.send("Now test it");
 		const exit = handle.kill();
