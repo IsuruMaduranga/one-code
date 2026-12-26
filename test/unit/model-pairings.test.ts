@@ -16,40 +16,42 @@ const model = (provider: string, id: string, input: number, extra: Partial<Model
 
 const ANTHROPIC: FixtureModel[] = [
 	{ id: "anthropic/claude-opus-5-5", released: "2026-09-22", price: [4, 20], servedAs: ["openrouter/anthropic/claude-opus-5.5"] },
-	{ id: "anthropic/claude-sonnet-5-5", released: "2026-09-28", price: [2, 10], servedAs: ["openrouter/anthropic/claude-sonnet-5.5"] },
+	{ id: "anthropic/claude-sonnet-5-6", released: "2026-12-21", price: [2, 10], servedAs: ["openrouter/anthropic/claude-sonnet-5.6"] },
+	{ id: "anthropic/claude-sonnet-5-5", released: "2026-09-28", price: [2, 10] },
 	{ id: "anthropic/claude-haiku-5-5", released: "2026-10-07", price: [0.1, 0.5] },
 ];
 const KIMI: FixtureModel[] = [
-	{ id: "moonshotai/kimi-k3.1-pro", released: "2026-10-23", price: [2, 10] },
-	{ id: "moonshotai/kimi-k2.7-code", released: "2026-06-12", price: [0.95, 4] },
+	{ id: "moonshotai/kimi-k3.2-flash", released: "2026-12-22", price: [0.3, 1.2] },
+	{ id: "moonshotai/kimi-k2.7-code", released: "2026-06-12", price: [0.1, 0.4] },
 ];
 
 const opus = model("anthropic", "claude-opus-5-5", 4);
-const sonnet = model("anthropic", "claude-sonnet-5-5", 2);
+const sonnet = model("anthropic", "claude-sonnet-5-6", 2);
+const sonnet55 = model("anthropic", "claude-sonnet-5-5", 2);
 const haiku = model("anthropic", "claude-haiku-5-5", 0.1);
 
 afterEach(() => setCatalogSourcesForTest(undefined));
 
 describe("pairedModel", () => {
-	it("hands an Opus session's subagents and classifier to Sonnet 5.5 and a Sonnet 5.5 session's classifier to Haiku 5.5", () => {
+	it("hands an Opus session's subagents and classifier to Sonnet 5.6 and a Sonnet 5.5 session's classifier to Haiku 5.5", () => {
 		pinCatalog(ANTHROPIC);
 		const pool = [opus, sonnet, haiku];
 		expect(pairedModel("subagent", pool, opus)).toEqual({ kind: "model", model: sonnet });
 		expect(pairedModel("classifier", pool, opus)).toEqual({ kind: "model", model: sonnet });
-		expect(pairedModel("subagent", pool, sonnet)).toEqual({ kind: "session" });
-		expect(pairedModel("classifier", pool, sonnet)).toEqual({ kind: "model", model: haiku });
+		expect(pairedModel("subagent", [...pool, sonnet55], sonnet55)).toEqual({ kind: "session" });
+		expect(pairedModel("classifier", [...pool, sonnet55], sonnet55)).toEqual({ kind: "model", model: haiku });
 	});
 
 	it("keeps the session model where the row says so, overriding a cheaper candidate", () => {
 		pinCatalog([...ANTHROPIC, ...KIMI]);
 		expect(pairedModel("classifier", [opus, sonnet, haiku], haiku)).toEqual({ kind: "session" });
-		const k31 = model("moonshotai", "kimi-k3.1-pro", 2);
-		expect(pairedModel("subagent", [k31, model("moonshotai", "kimi-k2.7-code", 0.95)], k31)).toEqual({ kind: "session" });
+		const flash = model("moonshotai", "kimi-k3.2-flash", 0.3);
+		expect(pairedModel("subagent", [flash, model("moonshotai", "kimi-k2.7-code", 0.1)], flash)).toEqual({ kind: "session" });
 	});
 
 	it("leaves both roles to the cost algorithm when the user assigns the alternate to the tiny tier", () => {
 		pinCatalog(ANTHROPIC);
-		setModelTierOverridesForTest({ "anthropic/claude-sonnet-5-5": "tiny" });
+		setModelTierOverridesForTest({ "anthropic/claude-sonnet-5-6": "tiny" });
 		const pool = [opus, sonnet, haiku];
 		expect(pairedModel("subagent", pool, sonnet)).toEqual({ kind: "session" });
 		expect([pairedModel("subagent", pool, opus), pairedModel("classifier", pool, opus)]).toEqual([undefined, undefined]);
@@ -65,8 +67,8 @@ describe("pairedModel", () => {
 	});
 
 	it("steps aside for a vendor once its provider serves a model newer than the table", () => {
-		const newer: FixtureModel = { id: "anthropic/claude-sonnet-6", released: "2026-12-01", price: [2, 10] };
-		pinCatalog([...ANTHROPIC, newer, ...KIMI, { id: "moonshotai/kimi-k4", released: "2026-12-01", price: [3, 15] }]);
+		const newer: FixtureModel = { id: "anthropic/claude-sonnet-6", released: "2027-02-01", price: [2, 10] };
+		pinCatalog([...ANTHROPIC, newer, ...KIMI, { id: "moonshotai/kimi-k4", released: "2027-02-01", price: [3, 15] }]);
 		const sonnet6 = model("anthropic", "claude-sonnet-6", 2);
 		expect(pairedModel("subagent", [opus, sonnet, haiku, sonnet6], opus)).toBeUndefined();
 		// Another vendor's new model, or one this provider does not serve, changes nothing.
@@ -75,22 +77,22 @@ describe("pairedModel", () => {
 	});
 
 	it("steps aside for a vendor's new dated snapshot listed beside an older undated alias", () => {
-		pinCatalog([...ANTHROPIC, { id: "anthropic/claude-haiku-5-5-20261201", released: "2026-12-01", price: [0.1, 0.5] }]);
-		const snapshot = model("anthropic", "claude-haiku-5-5-20261201", 0.1);
+		pinCatalog([...ANTHROPIC, { id: "anthropic/claude-haiku-5-5-20270201", released: "2027-02-01", price: [0.1, 0.5] }]);
+		const snapshot = model("anthropic", "claude-haiku-5-5-20270201", 0.1);
 		expect(pairedModel("subagent", [opus, sonnet, haiku, snapshot], opus)).toBeUndefined();
 	});
 
 	it("falls through when the pick is not served or fails the caller's gate", () => {
 		pinCatalog(ANTHROPIC);
 		expect(pairedModel("subagent", [opus, haiku], opus)).toBeUndefined();
-		expect(pairedModel("classifier", [opus, sonnet, haiku], sonnet, { accept: (m) => m.id !== haiku.id })).toBeUndefined();
+		expect(pairedModel("classifier", [opus, sonnet55, haiku], sonnet55, { accept: (m) => m.id !== haiku.id })).toBeUndefined();
 	});
 
 	it("resolves a pick on a gateway to the same gateway's row, never its batch variant", () => {
 		pinCatalog(ANTHROPIC);
 		const orOpus = model("openrouter", "anthropic/claude-opus-5.5", 4);
-		const orSonnet = model("openrouter", "anthropic/claude-sonnet-5.5", 2);
-		const orBatch = model("openrouter", "anthropic/claude-sonnet-5.5:batch", 1);
+		const orSonnet = model("openrouter", "anthropic/claude-sonnet-5.6", 2);
+		const orBatch = model("openrouter", "anthropic/claude-sonnet-5.6:batch", 1);
 		expect(pairedModel("subagent", [orOpus, orBatch, orSonnet, sonnet], orOpus)).toEqual({ kind: "model", model: orSonnet });
 	});
 
@@ -105,41 +107,27 @@ describe("pairedModel", () => {
 		pinCatalog(ANTHROPIC);
 		// A route can price an older model below its successor.
 		const dearHaiku = model("anthropic", "claude-haiku-5-5", 3);
-		expect(pairedModel("classifier", [opus, sonnet, dearHaiku], sonnet)).toBeUndefined();
+		expect(pairedModel("classifier", [opus, sonnet55, dearHaiku], sonnet55)).toBeUndefined();
 		const sameHaiku = model("anthropic", "claude-haiku-5-5", 2);
-		expect(pairedModel("classifier", [opus, sonnet, sameHaiku], sonnet)).toEqual({ kind: "model", model: sameHaiku });
-	});
-
-	it("picks a later release whose id reads as a dated snapshot of an older listed model", () => {
-		pinCatalog([
-			{ id: "deepseek/deepseek-v4-pro-0813", released: "2026-08-13", price: [1.32, 3.96], servedAs: ["openrouter/deepseek/deepseek-v4-pro-0813"] },
-			{ id: "deepseek/deepseek-v4.1-flash", released: "2026-09-10", price: [0.3, 1.2], servedAs: ["openrouter/deepseek/deepseek-v4.1-flash"] },
-			{ id: "deepseek/deepseek-v4.1-flash-1017", released: "2026-10-17", price: [0.3, 1.2], servedAs: ["openrouter/deepseek/deepseek-v4.1-flash-1017"] },
-		]);
-		const session = model("openrouter", "deepseek/deepseek-v4-pro-0813", 1.32);
-		const older = model("openrouter", "deepseek/deepseek-v4.1-flash", 0.3);
-		const flash1017 = model("openrouter", "deepseek/deepseek-v4.1-flash-1017", 0.3);
-		const pool = [session, older, flash1017];
-		expect(pairedModel("subagent", pool, session)).toEqual({ kind: "model", model: flash1017 });
-		expect(pairedModel("classifier", pool, session)).toEqual({ kind: "model", model: flash1017 });
+		expect(pairedModel("classifier", [opus, sonnet55, sameHaiku], sonnet55)).toEqual({ kind: "model", model: sameHaiku });
 	});
 
 	it("reads a gateway's unversioned id as the vendor's versioned model, for picks and sessions alike", () => {
 		const sources = catalogSources([
-			{ id: "meta/muse-spark-1.3", released: "2026-09-02", price: [1.25, 4.25], servedAs: ["openrouter/meta/muse-spark-1.3"] },
-			{ id: "meta/muse-ember-1.0", released: "2026-11-09", price: [0.1, 0.5] },
+			{ id: "meta/muse-glimmer-1.5", released: "2026-12-18", price: [0.3, 1.2], servedAs: ["openrouter/meta/muse-glimmer-1.5"] },
+			{ id: "meta/muse-ember-1.1", released: "2026-12-08", price: [0.07, 0.35] },
 			{ id: "meta/muse-wonder-1.0", released: "2026-10-12", price: [4, 20] },
 		]);
 		const openrouter = (sources.modelsDev.payload.openrouter ??= { models: {} }).models;
-		openrouter["meta/muse-ember"] = { release_date: "2026-11-09" };
+		openrouter["meta/muse-ember"] = { release_date: "2026-12-08" };
 		openrouter["meta/muse-wonder"] = { release_date: "2026-10-12" };
 		setCatalogSourcesForTest(sources);
-		const spark = model("openrouter", "meta/muse-spark-1.3", 1.25);
-		const ember = model("openrouter", "meta/muse-ember", 0.1);
+		const glimmer = model("openrouter", "meta/muse-glimmer-1.5", 0.3);
+		const ember = model("openrouter", "meta/muse-ember", 0.07);
 		const wonder = model("openrouter", "meta/muse-wonder", 4);
-		const pool = [spark, ember, wonder];
-		expect(pairedModel("subagent", pool, spark)).toEqual({ kind: "model", model: ember });
-		expect(pairedModel("classifier", pool, spark)).toEqual({ kind: "model", model: ember });
+		const pool = [glimmer, ember, wonder];
+		expect(pairedModel("subagent", pool, glimmer)).toEqual({ kind: "model", model: ember });
+		expect(pairedModel("classifier", pool, glimmer)).toEqual({ kind: "model", model: ember });
 		expect(pairedModel("subagent", pool, wonder)).toEqual({ kind: "model", model: ember });
 		expect(pairedModel("classifier", pool, wonder)).toEqual({ kind: "model", model: ember });
 	});
@@ -177,7 +165,7 @@ describe("PAIRING_TABLE", () => {
 	});
 });
 
-// The scores the table was built from (Artificial Analysis Intelligence Index v5.0.1, one decimal).
+// The scores the table was built from (Artificial Analysis Intelligence Index v5.1, and v5.0.1 for the models v5.1 leaves out).
 interface ScoredModel {
 	id: string;
 	max: number | null;
@@ -185,32 +173,44 @@ interface ScoredModel {
 	price: [number, number] | null;
 	deprecated: boolean;
 }
+type Scores = Pick<ScoredModel, "id" | "max" | "low">;
 interface Override {
 	session: string;
 	role: "subagent" | "classifier";
 	pick: string;
 }
-const SCORES: { asOf: string; overrides: Override[]; models: ScoredModel[] } = JSON.parse(
+const SCORES: { asOf: string; overrides: Override[]; previous: { models: Scores[] }; models: ScoredModel[] } = JSON.parse(
 	readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fixtures", "pairing-scores.json"), "utf8"),
 );
 const SCORED = new Map(SCORES.models.map((entry) => [entry.id, entry]));
 const tableIds = () => [...new Set(PAIRING_TABLE.flatMap((row) => [...row.sessions, row.subagent, row.classifier]))].filter((id) => id !== "session");
 const vendorOf = (id: string) => id.slice(0, id.indexOf("/"));
-/** Scores are compared as published, to one decimal: 25.6 - 18.6 is 7.0, not 7.000000000000002. */
+/** Scores are compared as published, to one decimal (version 5.0.1; whole numbers since): 25.6 - 18.6 is 7.0, not 7.000000000000002. */
 const gap = (session: number, candidate: number) => Math.round((session - candidate) * 10) / 10;
 /** List price blended 3 input to 1 output, the catalog's blend. */
 const blended = (entry: ScoredModel) => (entry.price ? (3 * entry.price[0] + entry.price[1]) / 4 : Number.POSITIVE_INFINITY);
 
-/** The rule in the module header: the cheapest scored, current, non-tiny same-vendor model within the bar, else the session. */
-function derivedPick(sessionId: string, role: "subagent" | "classifier", isTiny: (id: string) => boolean, models: ScoredModel[] = SCORES.models): string {
+/**
+ * The rule in the module header: the cheapest current, non-tiny same-vendor model within the bar, else the session.
+ * A pair is compared on the newest version (`versions`, newest first) that scores both.
+ */
+function derivedPick(
+	sessionId: string,
+	role: "subagent" | "classifier",
+	isTiny: (id: string) => boolean,
+	models: ScoredModel[] = SCORES.models,
+	versions: Scores[][] = models === SCORES.models ? [SCORES.models, SCORES.previous.models] : [models],
+): string {
 	const session = models.find((entry) => entry.id === sessionId);
-	if (!session || session.max === null) throw new Error(`${sessionId} has no score`);
+	const scoresIn = (version: Scores[], id: string) => version.find((entry) => entry.id === id && entry.max !== null) as (Scores & { max: number }) | undefined;
+	if (!session || !versions.some((version) => scoresIn(version, sessionId))) throw new Error(`${sessionId} has no score`);
 	const within = (candidate: ScoredModel) => {
-		if (candidate.max === null) return false;
-		if (role === "subagent") return gap(session.max as number, candidate.max) <= PAIRING_BARS.subagent;
+		const [own, other] = versions.map((version) => [scoresIn(version, sessionId), scoresIn(version, candidate.id)]).find(([a, b]) => a && b) ?? [];
+		if (!own || !other) return false;
+		if (role === "subagent") return gap(own.max, other.max) <= PAIRING_BARS.subagent;
 		// No low-effort score on either side: the classifier bar compares maximum-effort scores.
-		if (session.low === null || candidate.low === null) return gap(session.max as number, candidate.max) <= PAIRING_BARS.classifierMax;
-		return gap(session.low, candidate.low) <= PAIRING_BARS.classifierLow;
+		if (own.low === null || other.low === null) return gap(own.max, other.max) <= PAIRING_BARS.classifierMax;
+		return gap(own.low, other.low) <= PAIRING_BARS.classifierLow;
 	};
 	const candidates = models
 		.filter((candidate) => candidate.id !== sessionId && vendorOf(candidate.id) === vendorOf(sessionId))
@@ -256,8 +256,9 @@ describe("PAIRING_TABLE against its scores", () => {
 	});
 
 	it("names only scored models, and gives an unscored model no row", () => {
-		expect(tableIds().filter((id) => SCORED.get(id)?.max == null)).toEqual([]);
-		const unscored = SCORES.models.filter((entry) => entry.max === null).map((entry) => entry.id);
+		const before = new Map(SCORES.previous.models.map((entry) => [entry.id, entry.max]));
+		const unscored = SCORES.models.filter((entry) => entry.max === null && before.get(entry.id) == null).map((entry) => entry.id);
+		expect(tableIds().filter((id) => !SCORED.has(id) || unscored.includes(id))).toEqual([]);
 		expect(unscored).toEqual(expect.arrayContaining(["anthropic/claude-fable-5", "anthropic/claude-opus-4-8", "anthropic/claude-sonnet-5", "deepseek/deepseek-v4-flash"]));
 		const sessions = new Set(PAIRING_TABLE.flatMap((row) => row.sessions));
 		expect(unscored.filter((id) => sessions.has(id))).toEqual([]);
@@ -296,13 +297,29 @@ describe("PAIRING_TABLE against its scores", () => {
 
 	it("compares maximum-effort scores for the classifier where a side has no low-effort score", () => {
 		const isTiny = tinyInBundledCatalog();
-		// Opus 5 (44.2, no low score): Haiku 5.5 is 7.7 below at maximum effort, within 14.
-		expect(derivedPick("anthropic/claude-opus-5", "classifier", isTiny)).toBe("anthropic/claude-haiku-5-5");
-		// DeepSeek publishes no low-effort scores: V4.1 Flash 1017 (32.4) is above V4 Pro (23.1).
-		expect(derivedPick("deepseek/deepseek-v4-pro-0813", "classifier", isTiny)).toBe("deepseek/deepseek-v4.1-flash-1017");
-		// Fable 5.2 has a low-effort score, and its nearest current model there, Opus 5.5, is 19.1 below: it screens itself.
-		expect(gap(53.9, 34.8)).toBe(19.1);
-		expect(derivedPick("anthropic/claude-fable-5-2", "classifier", isTiny)).toBe("session");
+		// Mistral publishes no low-effort scores: Mistral 5 Flash (37) is above Large 4 (24).
+		expect(derivedPick("mistral/mistral-large-4", "classifier", isTiny)).toBe("mistral/mistral-5-flash");
+		// Qwen4 35B A3B is 15 below Qwen4 Max: on the subagent bar, past the classifier's 14.
+		expect(derivedPick("alibaba/qwen4-max", "subagent", isTiny)).toBe("alibaba/qwen4-35b-a3b");
+		expect(derivedPick("alibaba/qwen4-max", "classifier", isTiny)).toBe("session");
+		// Opus 5.6 has a low-effort score, and its nearest cheaper model there, Sonnet 5.6, is 13 below: it screens itself.
+		expect(gap(59, 46)).toBe(13);
+		expect(derivedPick("anthropic/claude-opus-5-6", "classifier", isTiny)).toBe("session");
+	});
+
+	it("compares a pair on the newest version that scores both models", () => {
+		const isTiny = tinyInBundledCatalog();
+		// GPT-6.1 Sol is not scored on 5.1; on 5.0.1 GPT-6.1 Terra is 3.3 below it, and 5.4 at low effort.
+		expect(SCORED.get("openai/gpt-6.1-sol")?.max).toBeNull();
+		expect(derivedPick("openai/gpt-6.1-sol", "subagent", isTiny)).toBe("openai/gpt-6.1-terra");
+		expect(derivedPick("openai/gpt-6.1-sol", "classifier", isTiny)).toBe("openai/gpt-6.1-terra");
+		// The newest version decides where it scores both, whatever an older one said.
+		const models = [scored("v/big", 60, 50, 4), scored("v/mid", 40, 30, 1)];
+		const older = [scored("v/big", 60, 50, 4), scored("v/mid", 59, 49, 1)];
+		expect(derivedPick("v/big", "subagent", noneTiny, models, [models, older])).toBe("session");
+		// Scores of two versions are never compared with each other.
+		const split = [{ ...models[0], max: null, low: null }, models[1]];
+		expect(derivedPick("v/big", "subagent", noneTiny, split, [split, [older[0]]])).toBe("session");
 	});
 
 	it("screens Gemini 4 Argon with Gemini 4 Hydrogen, the rule's pick, with no override left", () => {

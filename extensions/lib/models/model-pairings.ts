@@ -13,10 +13,12 @@
  * A pick is the cheapest same-vendor model within PAIRING_BARS of the session
  * model: at maximum effort for subagents, at low effort for the classifier,
  * and at maximum effort for the classifier where the session model or the
- * candidate has no low-effort score. The bars apply to scores rounded to one
- * decimal, as Artificial Analysis publishes them, and include the bar itself.
- * A deprecated or unscored model is never a pick, and an unscored session
- * model gets no row. `"session"` keeps the
+ * candidate has no low-effort score. The bars apply to scores as Artificial
+ * Analysis publishes them (whole numbers since v5.1) and include the bar itself.
+ * A pair is compared on the newest version of the index that scores both
+ * models: a new version leaves out most models that have been replaced.
+ * A deprecated or unscored model is never a pick, and a session model no
+ * version scores gets no row. `"session"` keeps the
  * session's own model, which also overrides the cost algorithm. A `-pro` or
  * `-fast` SKU of a model the table names pairs like that model (`rowFor`).
  * Any other model the table does not name goes to the cost algorithm
@@ -44,12 +46,12 @@ interface PairingRow {
 }
 
 /**
- * The data date: Artificial Analysis (Intelligence Index v5) scores and prices, 2026-11-29; deprecation marks, 2026-11-22.
- * The models its vendors released up to this date are accounted for: OpenAI's four healthcare models (2026-11-24) are
- * unscored, so they get no row and are never a pick. Which models get a row still follows the OpenRouter rankings of
- * 2026-11-13, plus the flagships released since.
+ * The data date: Artificial Analysis (Intelligence Index v5.1) scores, prices and deprecation marks, 2026-12-26.
+ * The models its vendors released up to this date are accounted for: one with no score gets no row and is never a
+ * pick. Which models get a row still follows the OpenRouter rankings of 2026-11-13, plus the flagships
+ * released since.
  */
-export const PAIRINGS_AS_OF = "2026-11-29";
+export const PAIRINGS_AS_OF = "2026-12-26";
 
 const SESSION = "session";
 
@@ -67,54 +69,57 @@ const SESSION = "session";
  * - `subagent`: kept at 15, not rescaled. A subagent does real work, and a
  *   pick two tiers below the session returns results that need checking
  *   again; the product warns about such a pick when it is made by hand.
+ *
+ * v5.1 needs no rescaling: its gaps are 0.96 times v5.0.1's at maximum effort
+ * (median of 137 pairs) and 0.93 times at low effort (47 pairs).
  */
 export const PAIRING_BARS = { subagent: 15, classifierLow: 10, classifierMax: 14 } as const;
 
 export const PAIRING_TABLE: readonly PairingRow[] = [
-	// Anthropic. Sonnet 5.5 is 10.1 points below Fable 5.2 and 4.4 below Opus 5.5; at low effort it is 9.2 below Opus 5.5,
-	// while Fable 5.2's nearest, Opus 5.5, is 19.1 below.
-	{ sessions: ["anthropic/claude-fable-5-2"], subagent: "anthropic/claude-sonnet-5-5", classifier: SESSION },
-	{ sessions: ["anthropic/claude-opus-5-5"], subagent: "anthropic/claude-sonnet-5-5", classifier: "anthropic/claude-sonnet-5-5" },
-	{ sessions: ["anthropic/claude-fable-5-1"], subagent: "anthropic/claude-haiku-5-5", classifier: "anthropic/claude-opus-5-5" },
-	{ sessions: ["anthropic/claude-opus-5"], subagent: "anthropic/claude-haiku-5-5", classifier: "anthropic/claude-haiku-5-5" },
+	// Anthropic. Sonnet 5.6 is 6 points below Opus 5.6 and 3 below Fable 5.2 at half of Opus's price or less. At low effort
+	// it is 13 below Opus 5.6, which screens itself, and 5 below Fable 5.2. Opus 5.5 and Sonnet 5.5 are deprecated:
+	// sessions still, never picks.
+	{ sessions: ["anthropic/claude-opus-5-6"], subagent: "anthropic/claude-sonnet-5-6", classifier: SESSION },
+	{ sessions: ["anthropic/claude-fable-5-2", "anthropic/claude-opus-5-5"], subagent: "anthropic/claude-sonnet-5-6", classifier: "anthropic/claude-sonnet-5-6" },
 	{ sessions: ["anthropic/claude-sonnet-5-5"], subagent: SESSION, classifier: "anthropic/claude-haiku-5-5" },
-	{ sessions: ["anthropic/claude-haiku-5-5"], subagent: SESSION, classifier: SESSION },
-	// OpenAI. GPT-6.1 Terra is 10.8 points below GPT-6.2 Astra and 5.9 below GPT-6.2 Sol at half of Sol's price. At low
-	// effort GPT-6.2 Sol is 5.1 below GPT-6.2 Astra, and Terra is 11.2 below GPT-6.2 Sol, so that Sol screens itself.
-	// GPT-6 Astra and GPT-6.1 Sol are deprecated: sessions still, never picks.
-	{ sessions: ["openai/gpt-6.2-astra", "openai/gpt-6-astra"], subagent: "openai/gpt-6.1-terra", classifier: "openai/gpt-6.2-sol" },
+	{ sessions: ["anthropic/claude-opus-5"], subagent: "anthropic/claude-haiku-5-5", classifier: "anthropic/claude-haiku-5-5" },
+	{ sessions: ["anthropic/claude-sonnet-5-6", "anthropic/claude-haiku-5-5"], subagent: SESSION, classifier: SESSION },
+	// OpenAI. GPT-6.1 Terra is 14 points below GPT-6.3 Astra and 7 below GPT-6.2 Sol at half of Sol's price. At low effort
+	// GPT-6.2 Sol is 3 below GPT-6.3 Astra, and Terra is 11 below GPT-6.2 Sol, so that Sol screens itself.
+	// The older lines are deprecated and compared on v5.0.1.
+	{ sessions: ["openai/gpt-6.3-astra", "openai/gpt-6.2-astra", "openai/gpt-6-astra"], subagent: "openai/gpt-6.1-terra", classifier: "openai/gpt-6.2-sol" },
 	{ sessions: ["openai/gpt-6.2-sol"], subagent: "openai/gpt-6.1-terra", classifier: SESSION },
 	{ sessions: ["openai/gpt-6.1-sol", "openai/gpt-6-sol"], subagent: "openai/gpt-6.1-terra", classifier: "openai/gpt-6.1-terra" },
 	{ sessions: ["openai/gpt-5.6-terra", "openai/gpt-5.6-luna"], subagent: "openai/gpt-6-luna", classifier: "openai/gpt-6-luna" },
 	{ sessions: ["openai/gpt-6.1-terra", "openai/gpt-6-luna"], subagent: SESSION, classifier: SESSION },
-	// Google. Gemini 4 Hydrogen is 7.4 below Neon and 6.0 below Carbon, and above Argon, at the lowest price of the four.
-	// At low effort nothing cheaper is within 10 points of Neon, Carbon or Hydrogen (Gemini 3.8 Flash is deprecated).
+	// Google. Gemini 4 Hydrogen is 8 below Neon and 4 below Carbon, at the lowest price; Gemini Helium costs the same and
+	// scores 4 more. At low effort nothing cheaper is within 10 points of Neon, Carbon, Hydrogen or Helium.
 	{ sessions: ["google/gemini-4-neon", "google/gemini-4-carbon"], subagent: "google/gemini-4-hydrogen", classifier: SESSION },
 	{ sessions: ["google/gemini-4-argon"], subagent: "google/gemini-4-hydrogen", classifier: "google/gemini-4-hydrogen" },
-	{ sessions: ["google/gemini-4-hydrogen", "google/gemini-3.8-flash"], subagent: SESSION, classifier: SESSION },
-	// DeepSeek. V4.1 Flash 1017 outscores V4 Pro by 9.3 points at under a quarter of its price.
-	{ sessions: ["deepseek/deepseek-v4-pro-0813"], subagent: "deepseek/deepseek-v4.1-flash-1017", classifier: "deepseek/deepseek-v4.1-flash-1017" },
-	{ sessions: ["deepseek/deepseek-v4.1-flash-1017"], subagent: SESSION, classifier: SESSION },
-	// Z.ai, Xiaomi, MiniMax, Meta: each vendor's flash model, within 4 points of its larger one or above it.
-	{ sessions: ["zhipuai/glm-5.3"], subagent: "zhipuai/glm-5.3-flash", classifier: "zhipuai/glm-5.3-flash" },
-	{ sessions: ["zhipuai/glm-5.3-flash"], subagent: SESSION, classifier: SESSION },
+	{ sessions: ["google/gemini-4-hydrogen", "google/gemini-helium"], subagent: SESSION, classifier: SESSION },
+	// Each vendor's smaller model, within the bars of its larger one or above it.
+	{ sessions: ["zhipuai/glm-5.4", "zhipuai/glm-5.3"], subagent: "zhipuai/glm-5.3-flash", classifier: "zhipuai/glm-5.3-flash" },
 	{ sessions: ["xiaomi/mimo-v2.6-pro"], subagent: "xiaomi/mimo-v2.6-flash", classifier: "xiaomi/mimo-v2.6-flash" },
-	{ sessions: ["xiaomi/mimo-v2.6-flash"], subagent: SESSION, classifier: SESSION },
 	{ sessions: ["minimax/MiniMax-M3"], subagent: "minimax/MiniMax-M3.1-Flash", classifier: "minimax/MiniMax-M3.1-Flash" },
-	{ sessions: ["minimax/MiniMax-M3.1-Flash"], subagent: SESSION, classifier: SESSION },
-	{ sessions: ["meta/muse-spark-1.3", "meta/muse-spark-open"], subagent: "meta/muse-ember-1.0", classifier: "meta/muse-ember-1.0" },
-	// Muse Ember is 7.6 below Muse Wonder; the deprecated Muse Spark 1.3 is never a pick.
-	{ sessions: ["meta/muse-wonder-1.0"], subagent: "meta/muse-ember-1.0", classifier: "meta/muse-ember-1.0" },
-	{ sessions: ["meta/muse-ember-1.0"], subagent: SESSION, classifier: SESSION },
-	// Alibaba. Qwen4 Max outscores the deprecated Qwen3.8 Max (0902) by 9.1 points at three quarters of its price.
 	{ sessions: ["alibaba/qwen3.8-max-0902"], subagent: "alibaba/qwen4-max", classifier: "alibaba/qwen4-max" },
-	// No scored same-vendor model within 15 points: the session model serves both roles.
-	{ sessions: ["alibaba/qwen4-max"], subagent: SESSION, classifier: SESSION },
-	{ sessions: ["moonshotai/kimi-k3.1-pro"], subagent: SESSION, classifier: SESSION },
-	{ sessions: ["tencent/hy4"], subagent: SESSION, classifier: SESSION },
+	{ sessions: ["meta/muse-wonder-1.0", "meta/muse-glimmer-1.5"], subagent: "meta/muse-ember-1.1", classifier: "meta/muse-ember-1.1" },
+	{ sessions: ["moonshotai/kimi-k3.1-pro"], subagent: "moonshotai/kimi-k3.2-flash", classifier: "moonshotai/kimi-k3.2-flash" },
+	{ sessions: ["tencent/hy4"], subagent: "tencent/hy4-flash", classifier: "tencent/hy4-flash" },
+	{ sessions: ["mistral/mistral-large-4"], subagent: "mistral/mistral-5-flash", classifier: "mistral/mistral-5-flash" },
+	// Qwen4 35B A3B is exactly 15 below Qwen4 Max: on the subagent bar, one past the classifier's 14.
+	{ sessions: ["alibaba/qwen4-max"], subagent: "alibaba/qwen4-35b-a3b", classifier: SESSION },
+	// No cheaper scored model of the vendor is within the bars: the session model serves both roles.
+	{ sessions: ["zhipuai/glm-5.3-flash"], subagent: SESSION, classifier: SESSION },
+	{ sessions: ["meta/muse-ember-1.1"], subagent: SESSION, classifier: SESSION },
+	{ sessions: ["moonshotai/kimi-k3.2-flash"], subagent: SESSION, classifier: SESSION },
+	{ sessions: ["tencent/hy4-flash"], subagent: SESSION, classifier: SESSION },
+	{ sessions: ["mistral/mistral-5-flash"], subagent: SESSION, classifier: SESSION },
+	{ sessions: ["alibaba/qwen4-35b-a3b"], subagent: SESSION, classifier: SESSION },
+	{ sessions: ["deepseek/deepseek-v4.1-flash-1214", "deepseek/deepseek-v4.1-flash-1017"], subagent: SESSION, classifier: SESSION },
+	{ sessions: ["xiaomi/mimo-v2.6-flash"], subagent: SESSION, classifier: SESSION },
+	{ sessions: ["minimax/MiniMax-M4", "minimax/MiniMax-M3.1-Flash"], subagent: SESSION, classifier: SESSION },
 	{ sessions: ["xai/grok-4.7"], subagent: SESSION, classifier: SESSION },
-	{ sessions: ["stepfun/step-5-preview"], subagent: SESSION, classifier: SESSION },
-	{ sessions: ["mistral/mistral-large-4"], subagent: SESSION, classifier: SESSION },
+	{ sessions: ["stepfun/step-5"], subagent: SESSION, classifier: SESSION },
 ];
 
 const ROW_BY_SESSION: ReadonlyMap<string, PairingRow> = new Map(PAIRING_TABLE.flatMap((row) => row.sessions.map((id) => [id.toLowerCase(), row] as const)));

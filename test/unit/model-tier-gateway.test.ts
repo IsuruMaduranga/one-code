@@ -78,6 +78,16 @@ const GATEWAY_FRONTIER = new Set([
 	),
 	...["openrouter", "vercel-ai-gateway"].flatMap((gateway) => ["gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen"].map((id) => `${gateway}/google/${id}`)),
 	"vercel-ai-gateway/google/gemini-4-neon-fast",
+	"openrouter/openai/gpt-6.3-astra",
+	"vercel-ai-gateway/openai/gpt-6.3-astra",
+	"vercel-ai-gateway/openai/gpt-6.3-astra-fast",
+	"cloudflare-ai-gateway/gpt-6.3-astra",
+	"openrouter/anthropic/claude-opus-5.6",
+	"openrouter/anthropic/claude-sonnet-5.6",
+	"vercel-ai-gateway/anthropic/claude-opus-5.6",
+	"vercel-ai-gateway/anthropic/claude-sonnet-5.6",
+	"cloudflare-ai-gateway/claude-opus-5-6",
+	"cloudflare-ai-gateway/claude-sonnet-5-6",
 ]);
 
 const labRows = () => catalog.filter((model) => GATEWAYS.includes(model.provider) && LABS.has(modelIdentity(model).profile ?? ""));
@@ -172,21 +182,9 @@ describe("frontier on a known gateway", () => {
 /**
  * Gateway rows that pass the gate and that the pairing table (PAIRINGS_AS_OF)
  * does not know yet: a model released after it goes here until the table is
- * refreshed. Empty from the 2026-11-22 refresh until pi 1.10.0 listed GPT-6.3
- * Astra; pi 1.12.0 added Claude Opus 5.6 and Sonnet 5.6.
+ * refreshed. Empty since the 2026-12-26 refresh.
  */
-const GATEWAY_FRONTIER_AFTER_TABLE = new Set<string>([
-	"openrouter/openai/gpt-6.3-astra",
-	"vercel-ai-gateway/openai/gpt-6.3-astra",
-	"vercel-ai-gateway/openai/gpt-6.3-astra-fast",
-	"cloudflare-ai-gateway/gpt-6.3-astra",
-	"openrouter/anthropic/claude-opus-5.6",
-	"openrouter/anthropic/claude-sonnet-5.6",
-	"vercel-ai-gateway/anthropic/claude-opus-5.6",
-	"vercel-ai-gateway/anthropic/claude-sonnet-5.6",
-	"cloudflare-ai-gateway/claude-opus-5-6",
-	"cloudflare-ai-gateway/claude-sonnet-5-6",
-]);
+const GATEWAY_FRONTIER_AFTER_TABLE = new Set<string>([]);
 
 describe("Google's frontier rule", () => {
 	// Neon, Carbon and Hydrogen are built from Gemini 4 Argon's record, whatever pi's catalog lists of the line.
@@ -297,14 +295,17 @@ describe("every gateway row the frontier rule lifts keeps a paired classifier an
 			if (result.fallback) expect(result.fallback.reason, spec).toBe("paired-session");
 			else if (head?.source !== "paired") unpaired.push(spec);
 		}
-		// The table names no row for these lines (Fable 5, Opus 4.8): the cost algorithm picks, silently, as before the rule.
+		// The table names no row for these lines (Fable 5 and 5.1, Opus 4.8): the cost algorithm picks, silently, as before the rule.
 		expect(unpaired.sort()).toEqual(
 			[
 				"cloudflare-ai-gateway/claude-fable-5",
+				"cloudflare-ai-gateway/claude-fable-5-1",
 				"cloudflare-ai-gateway/claude-opus-4-8",
 				"openrouter/anthropic/claude-fable-5",
+				"openrouter/anthropic/claude-fable-5.1",
 				"openrouter/anthropic/claude-opus-4.8",
 				"vercel-ai-gateway/anthropic/claude-fable-5",
+				"vercel-ai-gateway/anthropic/claude-fable-5.1",
 				"vercel-ai-gateway/anthropic/claude-opus-4.8",
 				"vercel-ai-gateway/anthropic/claude-opus-4.8-fast",
 			].sort(),
@@ -315,7 +316,7 @@ describe("every gateway row the frontier rule lifts keeps a paired classifier an
 		const head = (spec: string) => modelSpec(classifierCandidates({ available: knownToTable(), sessionModel: row(spec) }).candidates[0].model);
 		expect(head("openrouter/openai/gpt-6.1-sol-pro")).toBe("openrouter/openai/gpt-6.1-terra");
 		expect(head("openrouter/openai/gpt-6-sol-pro")).toBe("openrouter/openai/gpt-6.1-terra");
-		// GPT-6.1 Sol is deprecated since the 2026-11-22 read: both Astra lines screen with GPT-6.2 Sol.
+		// GPT-6.1 Sol is deprecated since the 2026-11-22 read: the older Astra lines screen with GPT-6.2 Sol.
 		expect(head("openrouter/openai/gpt-6-astra-pro")).toBe("openrouter/openai/gpt-6.2-sol");
 		expect(head("vercel-ai-gateway/openai/gpt-6-astra-fast")).toBe("vercel-ai-gateway/openai/gpt-6.2-sol");
 		expect(head("openrouter/openai/gpt-6.2-astra-pro")).toBe("openrouter/openai/gpt-6.2-sol");
