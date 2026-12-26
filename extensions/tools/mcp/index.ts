@@ -32,6 +32,7 @@ import {
 	type Connection,
 	connect,
 	type FailedConnection,
+	isSessionExpired,
 	isUnauthorized,
 	mcpFailuresReminder,
 	mcpInstructionsReminder,
@@ -56,6 +57,7 @@ import { decodeMcpKey } from "./panel/keys.ts";
 import { type McpEntry, type McpEntryStatus } from "./panel/model.ts";
 import { renderMcpPanel, type McpPaint } from "./panel/render.ts";
 import { applyMcpKey, initialMcpState, type McpEffect } from "./panel/state.ts";
+import { whenAborted } from "../../lib/core/abort.ts";
 import { sessionAlive } from "../../lib/notify/session-lifecycle.ts";
 import { loadServers, mcpConfigFiles, mcpConfigWhere, type McpServer, noMcpServersMessage, piMcpConfigPaths, registeredMcpServers } from "./config.ts";
 import { type McpFile, openSources, otherToolSettings } from "../../lib/profile/sources.ts";
@@ -210,7 +212,7 @@ function mcpExtension(pi: ExtensionAPI) {
 						};
 					}
 					try {
-						const result = await callTool(live, tool.name, (params ?? {}) as Record<string, unknown>, signal);
+						const result = await onSession(live, signal, (session) => callTool(session, tool.name, (params ?? {}) as Record<string, unknown>, signal));
 						const { text: contentText, images } = describeContent(result.content as McpContentBlock[] | undefined, connection.server.name);
 						const structuredText = result.structuredContent !== undefined ? JSON.stringify(result.structuredContent, null, 2) : "";
 						const body = [contentText, structuredText].filter(Boolean).join("\n");
@@ -405,6 +407,39 @@ function mcpExtension(pi: ExtensionAPI) {
 	 */
 	let configNotes: string[] = [];
 
+	/** Servers whose expired HTTP session is being reopened; parallel calls share one reconnect. */
+	const reopening = new Map<string, Promise<void>>();
+	const reopen = async (expired: Connection): Promise<void> => {
+		const { server } = expired;
+		await connectOne(server);
+		if (!alive()) return;
+		if (connections.get(server.name) === expired) {
+			connections.delete(server.name);
+			void close(expired);
+		}
+		emitInstructions();
+	};
+	/** Send a request on a server's connection, once more on a new session when the server no longer knows this one. */
+	const onSession = async <T>(connection: Connection, signal: AbortSignal | undefined, send: (connection: Connection) => Promise<T>): Promise<T> => {
+		try {
+			return await send(connection);
+		} catch (error) {
+			const { name } = connection.server;
+			if (!alive() || !isSessionExpired(connection, error)) throw error;
+			if (connections.get(name) === connection) {
+				const work = reopening.get(name) ?? reopen(connection).finally(() => reopening.delete(name));
+				reopening.set(name, work);
+				await new Promise<void>((resolve, reject) => {
+					const detach = whenAborted(signal, () => reject(signal?.reason));
+					work.then(resolve, reject).finally(detach);
+				});
+			}
+			const next = connections.get(name);
+			if (!next || next === connection) throw error;
+			return send(next);
+		}
+	};
+
 	/** How the consent check asks, tells and records a "No", for startup and for Reconnect alike. */
 	const consentDeps = (ctx: ExtensionContext): McpTrustDeps => ({
 		hasUI: ctx.hasUI,
@@ -552,7 +587,7 @@ function mcpExtension(pi: ExtensionAPI) {
 				const connection = connections.get(params.server);
 				if (!connection) return unknownServerError(params.server);
 				try {
-					const result = await readResource(connection, params.uri, signal);
+					const result = await onSession(connection, signal, (session) => readResource(session, params.uri, signal));
 					const body = describeResourceContents(result.contents as McpResourceContents[] | undefined) || JSON.stringify({ contents: result.contents ?? [] });
 					return {
 						content: [
@@ -586,7 +621,7 @@ function mcpExtension(pi: ExtensionAPI) {
 				const connection = connections.get(params.server);
 				if (!connection) return unknownServerError(params.server);
 				try {
-					const result = await readResourceDir(connection, params.uri, signal);
+					const result = await onSession(connection, signal, (session) => readResourceDir(session, params.uri, signal));
 					const entries = (result.resources ?? result.entries ?? []) as Array<{ uri?: string; name?: string; mimeType?: string }>;
 					const lines = entries.map((e) => mcpResourcesResultText.directoryEntry({ uri: e.uri, name: e.name, mimeType: e.mimeType }));
 					return {

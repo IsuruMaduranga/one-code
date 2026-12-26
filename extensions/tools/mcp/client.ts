@@ -164,6 +164,15 @@ export function isUnauthorized(error: unknown): boolean {
 	return error instanceof Error && /\bunauthorized\b/i.test(error.message);
 }
 
+/**
+ * True when an HTTP server answered 404 to a request that carried a session
+ * id: it restarted or expired the session, did not run the request, and
+ * expects a new `initialize` (MCP Streamable HTTP, "Session Management").
+ */
+export function isSessionExpired(connection: Connection, error: unknown): boolean {
+	return httpErrorClass !== undefined && error instanceof httpErrorClass && error.code === 404 && connection.client.transport?.sessionId !== undefined;
+}
+
 /** Build the transport for a server, wiring an OAuth provider for http servers. */
 function buildTransport(
 	server: McpServer,
