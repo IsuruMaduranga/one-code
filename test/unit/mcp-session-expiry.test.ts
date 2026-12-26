@@ -32,6 +32,8 @@ let ran: string[];
 let refusing: boolean;
 /** The type the tool's argument has, as the server lists it. */
 let wordType: string;
+/** Resolves to let the call for "slow" answer. */
+let slow: Promise<void>;
 
 beforeEach(async () => {
 	session = undefined;
@@ -39,6 +41,7 @@ beforeEach(async () => {
 	ran = [];
 	refusing = false;
 	wordType = "string";
+	slow = Promise.resolve();
 	http = createServer(async (request, response) => {
 		if (request.method !== "POST") return void response.writeHead(405).end();
 		let body = "";
@@ -49,7 +52,10 @@ beforeEach(async () => {
 			session = `session-${++opened}`;
 		} else if (request.headers["mcp-session-id"] !== session) return void response.writeHead(404).end("Session not found");
 		if (id === undefined) return void response.writeHead(202).end();
-		if (method === "tools/call") ran.push(params.arguments.word);
+		if (method === "tools/call") {
+			ran.push(params.arguments.word);
+			if (params.arguments.word === "slow") await slow;
+		}
 		const results: Record<string, unknown> = {
 			initialize: { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "fixture", version: "1" } },
 			"tools/list": { tools: [{ name: "echo", inputSchema: { type: "object", properties: { word: { type: wordType } } } }] },
@@ -111,4 +117,16 @@ it("does not send a call to a new session whose server changed the tool", async 
 	expect(result.content[0].text).toContain("schema");
 	expect(ran).toEqual([]);
 	expect(status()).toBe("connected");
+});
+
+it("lets a call the old session is still answering finish", async () => {
+	let answer!: () => void;
+	slow = new Promise((resolve) => (answer = resolve));
+	const running = echo("slow");
+	await vi.waitFor(() => expect(ran).toEqual(["slow"]));
+	session = "forgotten";
+	expect((await echo("a")).content[0].text).toBe("a");
+	answer();
+	expect((await running).content[0].text).toBe("slow");
+	expect(ran).toEqual(["slow", "a"]);
 });

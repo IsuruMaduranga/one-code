@@ -52,6 +52,8 @@ export class McpOAuthProvider implements OAuthClientProvider {
 	private readonly refusedRefreshTokens = new Set<string>();
 	/** The `state` issued for this flow's authorization request; the callback must echo it (RFC 8252 §8.9). */
 	private issuedState?: string;
+	/** The PKCE verifier of this flow: another session signing in to the server stores its own in the shared record. */
+	private issuedVerifier?: string;
 
 	constructor(options: McpOAuthProviderOptions) {
 		this.server = options.server;
@@ -151,10 +153,11 @@ export class McpOAuthProvider implements OAuthClientProvider {
 
 	saveCodeVerifier(codeVerifier: string): void {
 		this.save({ codeVerifier });
+		this.issuedVerifier = codeVerifier;
 	}
 
 	codeVerifier(): string {
-		const verifier = this.load().codeVerifier;
+		const verifier = this.issuedVerifier ?? this.load().codeVerifier;
 		if (!verifier) throw new Error("no PKCE code verifier saved for this authorization");
 		return verifier;
 	}
@@ -175,6 +178,7 @@ export class McpOAuthProvider implements OAuthClientProvider {
 			this.signal?.throwIfAborted();
 			return;
 		}
+		if (scope === "all" || scope === "verifier") this.issuedVerifier = undefined;
 		this.save({
 			clientInformation: scope === "all" || scope === "client" ? undefined : this.load().clientInformation,
 			tokens: scope === "all" || scope === "tokens" ? undefined : this.load().tokens,

@@ -172,6 +172,15 @@ describe("McpOAuthProvider", () => {
 		expect(make().clientMetadata.redirect_uris).toEqual(["http://127.0.0.1:5000/callback"]);
 	});
 
+	it("keeps its own code verifier while another session signs in to the same server", () => {
+		const [first, second] = [make({ redirectUrl: "http://127.0.0.1:5000/callback" }), make({ redirectUrl: "http://127.0.0.1:5001/callback" })];
+		first.saveCodeVerifier("one");
+		second.saveCodeVerifier("two");
+		expect([first.codeVerifier(), second.codeVerifier()]).toEqual(["one", "two"]);
+		first.invalidateCredentials("verifier");
+		expect(() => first.codeVerifier()).toThrow("no PKCE code verifier");
+	});
+
 	it("keeps a replacement's credentials when a cancelled provider receives a late SDK callback", () => {
 		const owner = new AbortController();
 		const old = new McpOAuthProvider({ server: srv, home, env, signal: owner.signal });

@@ -248,6 +248,25 @@ function mcpExtension(pi: ExtensionAPI) {
 	// False after session_shutdown: every pi.* call throws from then on (lib/notify/session-lifecycle.ts).
 	const alive = sessionAlive(pi);
 
+	/** The calls each connection is still answering. */
+	const running = new WeakMap<Connection, Set<Promise<unknown>>>();
+	const tracked = <T>(connection: Connection, call: Promise<T>): Promise<T> => {
+		const calls = running.get(connection) ?? new Set();
+		running.set(connection, calls.add(call));
+		const done = () => void calls.delete(call);
+		call.then(done, done);
+		return call;
+	};
+	/** Close a replaced connection once the calls it is still answering have ended: closing it fails them, and a call may not be safe to repeat. */
+	const retire = async (connection: Connection): Promise<void> => {
+		connection.closing = true;
+		const end = () => close(connection);
+		pendingCloses.add(end);
+		await Promise.allSettled(running.get(connection) ?? []);
+		pendingCloses.delete(end);
+		await end();
+	};
+
 	/**
 	 * Connect one server, updating the live maps. Prior failure/authNeeded state
 	 * for the server is cleared first, so this doubles as the reconnect path.
@@ -271,7 +290,7 @@ function mcpExtension(pi: ExtensionAPI) {
 		// while the startup connect is still answering): the one replaced here is
 		// closed, or its server would run until the process exits.
 		const replaced = connections.get(server.name);
-		if (replaced && replaced !== connection) void close(replaced);
+		if (replaced && replaced !== connection) void retire(replaced);
 		connections.set(server.name, connection);
 		// A server that dies (or drops the HTTP session) mid-session must not keep
 		// reading "connected" with a stale tool count; its tools stay registered
@@ -413,14 +432,14 @@ function mcpExtension(pi: ExtensionAPI) {
 		if (!alive()) return;
 		if (connections.get(server.name) === expired) {
 			connections.delete(server.name);
-			void close(expired);
+			void retire(expired);
 		}
 		emitInstructions();
 	};
 	/** Send a request on a server's connection, once more on a new session when the server no longer knows this one. */
 	const onSession = async <T>(connection: Connection, signal: AbortSignal | undefined, send: (connection: Connection) => Promise<T>): Promise<T> => {
 		try {
-			return await send(connection);
+			return await tracked(connection, send(connection));
 		} catch (error) {
 			const { name } = connection.server;
 			if (!alive() || !isSessionExpired(connection, error)) throw error;
@@ -434,7 +453,7 @@ function mcpExtension(pi: ExtensionAPI) {
 			}
 			const next = connections.get(name);
 			if (!next || next === connection) throw error;
-			return send(next);
+			return tracked(next, send(next));
 		}
 	};
 
