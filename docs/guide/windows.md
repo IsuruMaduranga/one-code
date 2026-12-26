@@ -157,8 +157,9 @@ the whole process tree through `taskkill /T` on Windows. See
 
 pi binds a few of its own shortcuts differently on Windows and WSL, where
 alt+enter and ctrl+shift+letter do not reach the terminal reliably: queue a
-follow-up is ctrl+q instead of alt+enter, fork is ctrl+f, paste is alt+v,
-model selection is alt+p. Because ctrl+q is taken there, One Code cycles
+follow-up is ctrl+q instead of alt+enter, restoring queued messages is alt+q
+instead of alt+up, transcript search is ctrl+f, paste is alt+v, and cycling
+to the previous model is alt+p. Because ctrl+q is taken there, One Code cycles
 permission modes with **alt+m** on Windows and WSL (ctrl+q everywhere
 else). The footer badge, the startup hints, and `/doctor` name the key that
 applies on your machine. Everything else in the [terminal reference](reference.md)
