@@ -400,21 +400,33 @@ export function powershellInjectionSyntax(command: string): string | undefined {
 }
 
 /** What can stand before the command a statement runs: an assignment, a flow keyword, the call and dot-source operators. */
-const BEFORE_COMMAND = /^(?:(?:\[[^\]]*\]\s*)*\$[\w:{}]+(?:\.\w+|\[[^\]]*\])*\s*(?:[-+*/%]|\?\?)?=\s*|(?:return|throw|exit)\s+|&\s*|\.\s+)+/i;
+const ASSIGNED = String.raw`(?:\[(?:[^\[\]]|\[[^\[\]]*\])*\]\s*)*\$(?:[\w:]+|\{[^}]*\})(?:\.\w+|\[[^\]]*\])*`;
+const BEFORE_COMMAND = new RegExp(String.raw`^(?:${ASSIGNED}(?:\s*,\s*${ASSIGNED})*\s*(?:[-+*/%]|\?\?)?=\s*|(?:return|throw|exit)\s+|&\s*|\.\s+)+`, "i");
 
 /**
  * The statement with only its command left in front: `$x = git push`,
  * `& 'git' push`, ``g`it push`` and `return git push` all run `git push`, and
  * `Microsoft.PowerShell.Management\Remove-Item x` runs `Remove-Item x`.
+ * `byName`: a program given by its path is reduced to its name
+ * (`C:\git\bin\git.exe push`, `& 'C:\Program Files\Git\bin\git.exe' push`).
  */
-function calledCommand(statement: string): string {
+function calledCommand(statement: string, byName = false): string {
 	const line = statement.trim();
 	const called = line.replace(BEFORE_COMMAND, "");
 	// A quoted name is a command only after `&` or `.`; elsewhere it is a string (`"git push" | Out-File x`).
 	const operator = /[&.]\s*$/.test(line.slice(0, line.length - called.length));
 	const [, quoted, args] = /^['"‘’‚‛“”„]([^'"‘’‚‛“”„]+)['"‘’‚‛“”„](\s[^]*)?$/.exec(called) ?? [];
-	const unquoted = quoted !== undefined && operator ? `${quoted}${args ?? ""}` : called;
-	return unquoted.replace(/^\S+/, (name) => name.replaceAll("`", "").replace(/^Microsoft\.[\w.]+\\/i, ""));
+	const program = (name: string) => (byName ? name.replace(/^.*[\\/](?=[^\\/])/, "") : name);
+	const unquoted = quoted !== undefined && operator ? `${program(quoted)}${args ?? ""}` : called;
+	return unquoted.replace(/^\S+/, (name) => program(name.replaceAll("`", "").replace(/^Microsoft\.[\w.]+\\/i, "")));
+}
+
+/** Runs of blanks outside quotes as one space, as the command sees its words (`git  push`). */
+function withSingleBlanks(statement: string): string {
+	const kinds = lexPowerShell(statement);
+	if (!kinds) return statement;
+	const blank = (i: number) => kinds[i] === CODE && /[ \t]/.test(statement[i]);
+	return statement.split("").map((ch, i) => (blank(i) ? (i > 0 && blank(i - 1) ? "" : " ") : ch)).join("");
 }
 
 /** The script a nested `pwsh -Command …`, `cmd /c …` or `Invoke-Expression …` statement runs, if any. */
@@ -434,7 +446,7 @@ function nestedShellScript(statement: string): string | undefined {
 /**
  * Every spelling a deny/ask pattern is tested against: the whole line, each
  * statement raw, each statement from the command it calls with that word
- * canonicalized, and a nested `pwsh -Command '…'` script expanded
+ * canonicalized or reduced from a path to its name, blanks collapsed, and a nested `pwsh -Command '…'` script expanded
  * recursively, so `PowerShell(Remove-Item:*)`
  * as a deny catches `ls; rm -r x`, `del x`, and `pwsh -c "rm x"` alike. The
  * bash counterpart is `bashMatchForms`; as there, widening here can only make
@@ -445,7 +457,9 @@ export function powershellMatchForms(command: string, depth = 0): string[] {
 	const trimmed = command.trim();
 	if (!trimmed) return [];
 	const add = (statement: string) => {
-		for (const spelling of [statement, calledCommand(statement)]) forms.add(spelling).add(canonicalizeStatement(spelling));
+		for (const spelling of [statement, calledCommand(statement), calledCommand(statement, true)]) {
+			for (const form of [spelling, canonicalizeStatement(spelling)]) forms.add(form).add(withSingleBlanks(form));
+		}
 	};
 	add(trimmed);
 	if (depth > 4) return [...forms];

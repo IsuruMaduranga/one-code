@@ -62,9 +62,9 @@ export function sessionAllowsApply(mode: PermissionMode): boolean {
 export function sessionGrant(input: SessionGrantInput): SessionGrant | undefined {
 	const { subject, cwd, mode, cause, home } = input;
 	// No grant where session allows never apply (`sessionAllowsApply`), so
-	// nothing approved there is remembered; protected paths are judged before
-	// allow rules, so a rule minted here could never cover them.
-	if (!sessionAllowsApply(mode) || cause === "protected-path") return undefined;
+	// nothing approved there is remembered; protected paths and `Read` deny
+	// rules are judged before allow rules, so a rule minted here could never cover them.
+	if (!sessionAllowsApply(mode) || cause === "protected-path" || cause === "read-rule") return undefined;
 
 	const tool = normalizeToolName(input.toolName);
 	const mint = (raw: string, label: string): SessionGrant | undefined => {

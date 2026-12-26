@@ -595,7 +595,10 @@ class Walker {
 	private assignment(node: SyntaxNode, ctx: Context): Token {
 		const value = node.childForFieldName("value");
 		const operator = node.children.find((child) => !child.isNamed && (child.type === "=" || child.type === "+="));
-		const name = node.childForFieldName("name")?.text ?? "";
+		const nameNode = node.childForFieldName("name");
+		const name = nameNode?.text ?? "";
+		// `A[$(cmd)]=1`: the subscript's command runs too.
+		if (nameNode?.type === "subscript") for (const index of nameNode.namedChildren.slice(1)) this.word(index, ctx);
 		if (!value) return { value: `${name}${operator?.type ?? "="}` };
 		const word = this.word(value, ctx);
 		return { value: `${name}${operator?.type ?? "="}${word.value}`, glob: word.glob, dynamic: word.dynamic };
@@ -785,9 +788,15 @@ class Walker {
 		if (!node.isNamed) return { value: node.type === "``" ? "" : node.text };
 		switch (node.type) {
 			case "word":
+				// The default of a `${a:-…}` is one plain word to the grammar, whatever it holds.
+				if (HIDDEN_COMMAND.test(node.text)) this.failed = true;
 				return unquotedWord(node.text);
-			case "number":
-				return { value: node.text };
+			case "number": {
+				// `2#$(cmd)` is one number to the grammar, with the substitution inside.
+				let dynamic: Dynamic | undefined;
+				for (const child of node.namedChildren) dynamic = mergeDynamic(dynamic, this.word(child, ctx).dynamic);
+				return { value: node.text, dynamic };
+			}
 			case "raw_string":
 				return { value: node.text.slice(1, -1) };
 			case "ansi_c_string": {
@@ -868,6 +877,8 @@ class Walker {
 			default:
 				// Arithmetic, brace expansion and anything unrecognised: unknown value.
 				this.markComplex(node.type);
+				// The pattern of a `${a/…/b}` is plain text to the grammar too.
+				if (node.namedChildCount === 0 && HIDDEN_COMMAND.test(node.text)) this.failed = true;
 				for (const child of node.namedChildren) {
 					if (STATEMENTS.has(child.type)) this.statement(child, ctx);
 					else this.word(child, ctx);
@@ -882,6 +893,9 @@ function leaves(node: SyntaxNode): SyntaxNode[] {
 	if (node.namedChildCount === 0 || !node.type.endsWith("_expression")) return [node];
 	return node.namedChildren.flatMap(leaves);
 }
+
+/** Text with an unescaped backtick, `$(`, `<(` or `>(`: bash runs a command there that the grammar gave no node. */
+const HIDDEN_COMMAND = /^(?:[^\\]|\\[^])*?(?:`|[$<>]\()/;
 
 /** An unquoted word: backslash escapes applied, a line continuation removed, globs noticed. */
 function unquotedWord(text: string): Token {
@@ -940,8 +954,9 @@ const HOLDS_TEXT = new Set(["string", "heredoc_body", "heredoc_redirect"]);
  *   `1x y` in bash.
  */
 function misreadsWords(root: SyntaxNode, source: string): boolean {
-	const misread = (node: SyntaxNode): boolean => {
-		if (node.childCount === 0) return node.type === "word" && /^(?:\\\n|\s)/.test(node.text);
+	// `inDefault`: inside a `${a:-b c}`, whose blanks are text of the one word.
+	const misread = (node: SyntaxNode, inDefault = false): boolean => {
+		if (node.childCount === 0) return node.type === "word" && !inDefault && /^(?:\\\n|\s)/.test(node.text);
 		const oneCommand = ONE_COMMAND.has(node.type);
 		const skipped = node.type === "concatenation" ? NOTHING : oneCommand ? SKIPPED_IN_COMMAND : SKIPPED_BY_BASH;
 		let previous: SyntaxNode | undefined;
@@ -957,7 +972,7 @@ function misreadsWords(root: SyntaxNode, source: string): boolean {
 				// Two words with nothing between them are one word to bash.
 				if (oneCommand && gap === "" && previous.isNamed && child.isNamed && previous.type !== "file_descriptor" && !child.type.endsWith("_redirect")) return true;
 			}
-			if (misread(child)) return true;
+			if (misread(child, node.type === "expansion" || (inDefault && node.type === "concatenation"))) return true;
 			previous = child;
 		}
 		return false;

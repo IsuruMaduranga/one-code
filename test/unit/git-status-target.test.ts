@@ -59,10 +59,10 @@ async function gitStatusFor(command: string): Promise<unknown> {
 
 describe("the gitStatus line", () => {
 	it("calls the tree clean for a command that stays in it", async () => {
-		for (const command of ["git reset --hard", "rm -rf src", `cd ${JSON.stringify(cwd)} && git reset --hard`, "rm -rf src 2>/dev/null"]) expect(await gitStatusFor(command), command).toEqual({ clean: true });
+		for (const command of ["git reset --hard", "rm -rf src", `cd ${JSON.stringify(cwd)} && git reset --hard`, "cd src && git reset --hard", "rm -rf src 2>/dev/null"]) expect(await gitStatusFor(command), command).toEqual({ clean: true });
 	});
 
 	it("does not call another tree clean", async () => {
-		for (const command of ["cd ../other && git reset --hard", "git -C ../other status && git reset --hard", `rm -rf ${JSON.stringify(join(root, "other"))}`, "rm -rf ../other", "rm -rf ~/other"]) expect(await gitStatusFor(command), command).toBeUndefined();
+		for (const command of ["cd ../other && git reset --hard", "git -C ../other status && git reset --hard", `rm -rf ${JSON.stringify(join(root, "other"))}`, "rm -rf ../other", "rm -rf ~/other", 'cd "$OTHER" && git reset --hard', "cd - && git reset --hard", "cd && git reset --hard", "GIT_DIR=/other/.git GIT_WORK_TREE=/other git reset --hard", "rm -rf ~someone/x"]) expect(await gitStatusFor(command), command).toBeUndefined();
 	});
 });

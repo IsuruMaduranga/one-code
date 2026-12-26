@@ -23,7 +23,7 @@ import type { PowerShellParse } from "../../../lib/shell/powershell-parser.ts";
 import { isPathSubjectTool } from "../../../lib/rules/matcher.ts";
 import { powershellSeparators, powershellUnescaped } from "../../../lib/shell/powershell-paths.ts";
 import { isWithin, resolveForContainment, resolveThroughLinks, toAbsolute, toAbsoluteBash } from "../../../lib/shell/paths.ts";
-import { bashOperandPath, parseCommand } from "../../../lib/shell/shell-analysis.ts";
+import { bashOperandPath, leadTokens, movesDirectory, parseCommand, resolvePayload } from "../../../lib/shell/shell-analysis.ts";
 
 /** One path the action names that resolves outside every working directory. */
 export interface ResolvedPathFact {
@@ -110,15 +110,29 @@ export function resolvedPathFacts(words: readonly string[], opts: ResolvedPathsO
 	return facts.length > 0 ? facts : undefined;
 }
 
+/** Whether a bash line's words do not say where it works: unparsed, a word known only at run time, a bare `cd`, or a repository named in the environment. */
+function placeUnknown(command: string): boolean {
+	const { segments, parseFailed } = parseCommand(command);
+	return parseFailed || segments.some((segment) => {
+		if (segment.tokens.some((token) => token.dynamic !== undefined || /^GIT_(?:DIR|WORK_TREE)=/.test(token.value))) return true;
+		return movesDirectory(segment) && resolvePayload(leadTokens(segment)).args.every((arg) => arg.value.startsWith("-"));
+	});
+}
+
 /**
- * Whether every constant word of a shell command stays in `cwd`, as spelled
- * and where it resolves: the gate's `git status` ran there, so a tree it found
+ * Whether a shell command provably stays in `cwd`, every word as spelled and
+ * where it resolves: the gate's `git status` ran there, so a tree it found
  * clean says nothing of `cd ../other && git reset --hard` or `rm -rf ~/other`.
+ * What the check cannot read (`cd "$OTHER"`, `cd -`) does not count as staying.
  */
 export function staysInTree(tool: "bash" | "powershell", command: string, powershellParse: PowerShellParse | undefined, cwd: string, home: string): boolean {
+	const unread = tool === "bash" ? placeUnknown(command) : !powershellParse || powershellParse.nodes.some((node) => node.type === "VariableExpressionAst" && !/^(?:true|false|null)$/i.test(node.name ?? ""));
+	if (unread) return false;
 	const root = resolveForContainment(cwd) ?? cwd;
-	const words = tool === "bash" ? bashPathCandidates(command) : powershellParse ? powershellPathCandidates(powershellParse) : [];
+	const words = tool === "bash" ? bashPathCandidates(command) : powershellPathCandidates(powershellParse as PowerShellParse);
 	return words.every((word) => {
+		// `cd -`, and another user's home, which bash alone can place.
+		if (word === "-" || /^~[^/\\]/.test(word)) return false;
 		if (!word || word.includes("\0") || word.startsWith("/dev/")) return true;
 		const target = resolveForContainment(tool === "bash" ? bashOperandPath(cwd, word, home) : toAbsolute(cwd, powershellSeparators(word), home));
 		return target !== undefined && isWithin(root, target);
