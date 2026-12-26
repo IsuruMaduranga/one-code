@@ -7,7 +7,7 @@
  */
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LspClient, pathToUri } from "../../extensions/tools/lsp/client.ts";
 import type { LspDiagnostic } from "../../extensions/tools/lsp/format.ts";
@@ -113,6 +113,22 @@ describe("files changed on disk", () => {
 
 		expect(await read).toEqual(fresh);
 		expect(visibleAfterOldReply).toBe(false);
+	});
+
+	it.each(["app/(group)/page.ts", "packages/@scope/index.ts", "a+b.ts"])("matches the publication for %s when the server percent-encodes more of its URI", async (name) => {
+		const file = join(dir, name);
+		mkdirSync(dirname(file), { recursive: true });
+		write(file, "broken");
+		await client.request("test/holdDiagnostics", null);
+		const read = client.getDiagnostics(file, "src", 2000);
+		// vscode-uri's spelling, which typescript-language-server publishes under.
+		const spelled = pathToUri(file).replace(/[@()+]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+		expect(spelled).not.toBe(pathToUri(file));
+		const found = [diag("type error")];
+		await publish(spelled, found);
+
+		expect(await read).toEqual(found);
+		expect([...client.allDiagnostics().keys()]).toEqual([pathToUri(file)]);
 	});
 
 	it("withholds the previous publication after a refresh and keeps it for an explicit timeout", async () => {

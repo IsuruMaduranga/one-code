@@ -25,7 +25,7 @@
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { readFileSync, type Stats, statSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { LspFailureError, LspResponseError } from "./failure.ts";
 import type { LspDiagnostic } from "./format.ts";
 import type { LspFailure } from "./text.ts";
@@ -55,7 +55,21 @@ export interface LspClientOptions {
 }
 
 export function pathToUri(path: string): string {
-	return pathToFileURL(path).toString();
+	return pathToFileURL(path.replace(/^[a-z]:/, (drive) => drive.toUpperCase())).toString();
+}
+
+/**
+ * A server's `file:` URI in `pathToUri`'s spelling, which every map here is
+ * keyed by. Servers built on vscode-uri also percent-encode `@`, `(`, `)`, `+`
+ * and more, and write a Windows drive as `c%3A`, so their URI for
+ * `packages/@scope/x.ts` or `app/(group)/page.tsx` is not the one sent to them.
+ */
+function ownUri(uri: string): string {
+	try {
+		return pathToUri(fileURLToPath(uri));
+	} catch {
+		return uri; // Not a file URI.
+	}
 }
 
 /**
@@ -225,13 +239,14 @@ export class LspClient {
 		if (message.method === "textDocument/publishDiagnostics") {
 			const params = message.params as { uri: string; version?: number; diagnostics: LspDiagnostic[] };
 			this.publishes++;
-			const document = this.open.get(params.uri);
+			const uri = ownUri(params.uri);
+			const document = this.open.get(uri);
 			// A reply for text we already replaced cannot satisfy a fresh read.
 			if (document && typeof params.version === "number" && params.version < document.version) return;
-			this.diagnostics.set(params.uri, { items: params.diagnostics ?? [], awaitingPublish: false });
-			const waiting = this.waiters.get(params.uri);
+			this.diagnostics.set(uri, { items: params.diagnostics ?? [], awaitingPublish: false });
+			const waiting = this.waiters.get(uri);
 			if (waiting) {
-				this.waiters.delete(params.uri);
+				this.waiters.delete(uri);
 				for (const resolve of waiting) resolve();
 			}
 			return;
