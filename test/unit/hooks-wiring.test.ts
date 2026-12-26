@@ -135,11 +135,12 @@ describe("hooks wiring", () => {
 		invalidatePluginsCache();
 		onTestFinished(() => invalidatePluginsCache());
 		// The unbraced form is the shell's to expand, and the script reads the environment.
-		const command = script("plugin-env.sh", `cat >/dev/null\nprintf '%s|%s|%s' "$1" "$CLAUDE_PLUGIN_ROOT" "$CLAUDE_PLUGIN_DATA" > "${join(root, "seen")}"\n`);
+		const command = script("plugin-env.sh", `cat >/dev/null\nprintf '%s|%s|%s' "$1" "$CLAUDE_PLUGIN_ROOT" "$CLAUDE_PLUGIN_DATA" > "${join(root, "seen")}"\nprintf x > "$CLAUDE_PLUGIN_DATA/state"\n`);
 		writeFileSync(join(installPath, "hooks", "hooks.json"), JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ type: "command", command: `${command} "$CLAUDE_PLUGIN_ROOT"` }] }] } }));
 		mount();
 		await fake.fireOne("tool_call", { toolName: "bash", toolCallId: "env", input: { command: "echo test" } }, ctx());
 		expect(readFileSync(join(root, "seen"), "utf-8")).toBe([installPath, installPath, join(plugins, "data", "fixture")].join("|"));
+		expect(readFileSync(join(plugins, "data", "fixture", "state"), "utf-8")).toBe("x");
 	});
 
 	it("disableAllHooks skips installed plugin commands as well as settings hooks", async () => {

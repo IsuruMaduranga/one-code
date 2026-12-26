@@ -30,9 +30,9 @@
 
 import { brand, brandedId } from "../profile/brand.mjs";
 import { featureEnabled } from "../profile/profile.ts";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import os from "node:os";
-import { basename, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { readJsonFile } from "../core/atomic-write.ts";
 import { isPlainObject } from "../core/plain-object.ts";
 import { readEnabledPlugins } from "../profile/settings-files.ts";
@@ -82,9 +82,27 @@ export function pluginVariables(plugin: PluginPaths): PluginVariables {
 	return { CLAUDE_PLUGIN_ROOT: plugin.path, CLAUDE_PLUGIN_DATA: join(plugin.dataRoot, sanitizePathSegment(plugin.name)) };
 }
 
+/** A path to write into text that bash may read, where a Windows path's `\` would escape the next letter. */
+export const pathInText = (path: string, platform: NodeJS.Platform = process.platform): string => (platform === "win32" ? path.replaceAll("\\", "/") : path);
+
 /** `${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_PLUGIN_DATA}` in the plugin's own text (a hook command, a command's or skill's body). */
-export function expandPluginVariables(text: string, plugin: PluginPaths): string {
-	return Object.entries(pluginVariables(plugin)).reduce((out, [name, value]) => out.replaceAll(`\${${name}}`, () => value), text);
+export function expandPluginVariables(text: string, plugin: PluginPaths, platform: NodeJS.Platform = process.platform): string {
+	return Object.entries(pluginVariables(plugin)).reduce((out, [name, value]) => out.replaceAll(`\${${name}}`, () => pathInText(value, platform)), text);
+}
+
+/**
+ * Create the data folder a plugin's variables name, before anything of the
+ * plugin's uses it. Only under our own plugin root: the folder of a plugin
+ * installed elsewhere belongs to the tool that installed it.
+ */
+export function createPluginDataDir(variables: Partial<PluginVariables> | undefined, agentDir: string): void {
+	const dir = variables?.CLAUDE_PLUGIN_DATA;
+	if (!dir || dirname(dir) !== join(pluginRoot(agentDir), "data")) return;
+	try {
+		mkdirSync(dir, { recursive: true });
+	} catch {
+		// The plugin's own write then fails and names the folder.
+	}
 }
 
 export interface PluginResources {

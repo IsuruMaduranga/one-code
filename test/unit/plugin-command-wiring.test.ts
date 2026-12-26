@@ -88,7 +88,9 @@ describe("plugin command user turns", () => {
 		fake.events.emit(SUBAGENT_GATE_CHANNEL, { decide });
 		await fake.commands.get("fixture:ping")!.handler("", createFakeCtx({ cwd: home, mode: "tui" }));
 		expect(decide).toHaveBeenCalledWith(expect.objectContaining({ input: { command: `printf '%s' '${plugin}/setup.sh'` } }));
-		expect(fake.sentUserMessages[0].content).toBe(promptCommandText("fixture:ping", "", `${plugin}/setup.sh keeps state in ${join(home, "agent", "plugins", "data", "fixture")}`));
+		const data = join(home, "agent", "plugins", "data", "fixture");
+		expect(fake.sentUserMessages[0].content).toBe(promptCommandText("fixture:ping", "", `${plugin}/setup.sh keeps state in ${data}`));
+		expect(existsSync(data)).toBe(true);
 	});
 
 	it("runs an approved placeholder, and asks the gate, in the entered worktree", async () => {

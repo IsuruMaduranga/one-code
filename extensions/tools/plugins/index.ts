@@ -37,7 +37,9 @@ import {
 	defaultDiscoverRoots,
 	type DiscoveredPlugins,
 	discoverPlugins,
+	createPluginDataDir,
 	expandPluginVariables,
+	pluginVariables,
 	findPluginSkills,
 	invalidatePluginsCache,
 	type Plugin,
@@ -567,6 +569,7 @@ function registerPluginCommand(pi: ExtensionAPI, plugin: Plugin, name: string, p
 			try {
 				const parsed = parseFrontmatterLoosely(readFileSync(path, "utf-8")) as { body: string };
 				body = expandPluginVariables(parsed.body, plugin);
+				createPluginDataDir(pluginVariables(plugin), getAgentDir());
 			} catch (error) {
 				notifyOrPrint(ctx, `Could not read ${path}: ${(error as Error).message}. Restore the command file or reinstall the ${plugin.name} plugin, then retry.`, "error");
 				// A one-shot run must not exit 0 for a command that never ran (request/run-status/index.ts).
