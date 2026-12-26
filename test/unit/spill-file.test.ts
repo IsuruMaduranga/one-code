@@ -10,8 +10,9 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { createBashToolDefinition } from "@earendil-works/pi-coding-agent";
-import { boundSpillIn, dropSpill, keepSpillReadable, piSpillPath } from "../../extensions/lib/shell-run/spill-file.ts";
+import { createBashToolDefinition, createLocalBashOperations } from "@earendil-works/pi-coding-agent";
+import { detachable, ForegroundRun } from "../../extensions/lib/shell-run/foreground-run.ts";
+import { boundSpillIn, dropSpill, keepSpillReadable, overLimitError, piSpillPath } from "../../extensions/lib/shell-run/spill-file.ts";
 import { decide } from "../../extensions/lib/rules/matcher.ts";
 import { createFakeCtx } from "./helpers/fake-pi.ts";
 import { toolResultsText } from "../../extensions/lib/request/tool-results-text.ts";
@@ -46,6 +47,26 @@ const savedPath = (text: string) =>
 		.find((file) => statSync(file).isFile() && text.includes(persistedLine(file)));
 /** The profile's heading over a 2 KB preview, with the line break the block puts after it. */
 const previewHeading = () => `${toolResultsText.previewHeading({ kb: 2 })}\n`;
+
+describe("a foreground run past the output limit", () => {
+	const spills = () => readdirSync(tmpdir()).filter((name) => /^pi-bash-[0-9a-f]{16}\.log$/.test(name)).sort();
+	const limited = createBashToolDefinition(cwd, { operations: detachable(createLocalBashOperations({})) });
+	const text = { earlierTruncated: "", spoolLost: () => "", emptyOutput: "" };
+
+	it("ends with the end of its output and the limit, and leaves no spill file", async () => {
+		const before = spills();
+		const run = new ForegroundRun(undefined, text, undefined, { outputLimit: 200_000, detaches: false });
+		const error = await limited.execute("t1", { command: "yes runaway" }, run.signal, undefined, createFakeCtx({ cwd }) as never).catch((error: unknown) => overLimitError(error, "Command stopped."));
+		expect(run.overLimit).toBe(true);
+		expect((error as Error).message).toMatch(/runaway\nrunaway[\s\S]*\n\nCommand stopped\.$/);
+		expect((error as Error).message).not.toContain("Full output");
+		expect(spills().filter((name) => !before.includes(name))).toEqual([]);
+	});
+
+	it("says only the limit when the run printed nothing pi kept", () => {
+		expect((overLimitError(new Error("Command aborted"), "Command stopped.") as Error).message).toBe("Command stopped.");
+	});
+});
 
 describe("keepSpillReadable", () => {
 	it("points the text, details and structured result to the same readable spill file", async () => {

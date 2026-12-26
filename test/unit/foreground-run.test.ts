@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { detachable, ForegroundRun, type ShellOperations } from "../../extensions/lib/shell-run/foreground-run.ts";
 
-const text = { earlierTruncated: "[earlier output truncated]\n", spoolLost: () => "[lost]", emptyOutput: "(no output)", overOutputLimit: "Command stopped: too much output." };
+const text = { earlierTruncated: "[earlier output truncated]\n", spoolLost: () => "[lost]", emptyOutput: "(no output)" };
 
 /** Operations whose one command the test drives: it prints, then exits or is aborted. */
 function fakeOperations() {
@@ -118,21 +118,30 @@ describe("a detachable foreground run", () => {
 		await expect(result).rejects.toThrow("timeout:2");
 	});
 
-	it("stops a command that prints more than the output limit, and says so", async () => {
+	it("leaves the deadline to pi for a run nothing can detach", async () => {
 		const fake = fakeOperations();
-		const run = new ForegroundRun(logPath, text, undefined, 10);
+		const { result } = start(new ForegroundRun(undefined, text, undefined, { detaches: false }), fake.inner, 2);
+		expect(fake.seen.timeout).toBe(2);
+		fake.exit(0);
+		await expect(result).resolves.toEqual({ exitCode: 0 });
+	});
+
+	it("stops a command that prints more than the output limit, and marks the run", async () => {
+		const fake = fakeOperations();
+		const run = new ForegroundRun(logPath, text, undefined, { outputLimit: 10 });
 		const { result } = start(run, fake.inner);
 		fake.print("0123456789");
 		expect(fake.seen.signal?.aborted).toBe(false);
 		fake.print("x");
-		await expect(result).rejects.toThrow("Command stopped: too much output.");
+		await expect(result).rejects.toThrow("aborted");
+		expect(run.overLimit).toBe(true);
 		await run.discard();
 		expect(existsSync(logPath)).toBe(false);
 	});
 
 	it("reports the output limit as the end of a run already in the background", async () => {
 		const fake = fakeOperations();
-		const run = new ForegroundRun(logPath, text, undefined, 10);
+		const run = new ForegroundRun(logPath, text, undefined, { outputLimit: 10 });
 		const { result } = start(run, fake.inner);
 		run.detach();
 		await expect(result).rejects.toThrow("aborted");

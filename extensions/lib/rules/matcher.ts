@@ -1723,15 +1723,20 @@ export function decide(params: DecideInput): Decision {
 		lineEvidence ??= shellEvidence(subject);
 		return lineEvidence.globWrites.some((glob) => glob.matches === undefined);
 	};
-	/** The bash line's commands, each with the folder it runs in as far as the line's `cd`s say. */
+	/** The bash line's commands, each with the folder it runs in as far as the line's `cd`s say; `lost` once one leads where only bash knows (`cd -`, `cd "$X"`). */
 	const placedSegments = () => {
 		const folders = scopedTracker(cwd);
+		const lostIn = scopedTracker(false);
 		return parseCommand(subject).segments.map((segment) => {
 			const { command, args } = resolvePayload(leadTokens(segment));
 			const folder = folders.get(segment);
-			const target = movesDirectory(segment) ? args.findLast((arg) => !arg.value.startsWith("-")) : undefined;
-			if (target) folders.set(segment, toAbsoluteBash(folder, target.value, homedir()));
-			return { segment, command, args, folder };
+			const lost = lostIn.get(segment);
+			if (movesDirectory(segment)) {
+				const target = args.findLast((arg) => !arg.value.startsWith("-"));
+				if (target) folders.set(segment, toAbsoluteBash(folder, target.value, homedir()));
+				lostIn.set(segment, !target || target.dynamic !== undefined || command === "popd" || (lost && !/^[/~]/.test(target.value)));
+			}
+			return { segment, command, args, folder, lost };
 		});
 	};
 	/**
@@ -1759,7 +1764,8 @@ export function decide(params: DecideInput): Decision {
 	 * The patterns of `Read` rules that name a file a recursive search on the
 	 * line would read (`grep -r key .` with `Read(.env)` and a `.env` there).
 	 * Only a file that exists counts, so a search of folders without one is
-	 * untouched. A folder too large to walk counts as holding every one. Each
+	 * untouched. A folder too large to walk counts as holding every one that
+	 * may lie in it, and one only bash can name as holding all. Each
 	 * folder is walked once, for the deny and ask rules together, and no
 	 * further than a file an ask rule names, since asking wins.
 	 */
@@ -1769,27 +1775,35 @@ export function decide(params: DecideInput): Decision {
 		const patterns = [...new Set([...asked, ...patternsOf(deny)])];
 		const fed = new Set(parseCommand(subject).pipelines.flatMap((members) => members.slice(1)));
 		const searches = new Map<string, ((relative: string) => boolean)[]>();
-		for (const { segment, command, args, folder } of placedSegments()) {
-			const search = searchedFolders(command, args, segment.inputs.length > 0 || segment.scopes.some((scope) => fed.has(scope)));
+		for (const { segment, command, args, folder, lost } of placedSegments()) {
+			// `rg` reads a file on its input, never a device such as `/dev/null`.
+			const input = segment.inputs.at(-1);
+			const piped = input ? !input.dynamic && !/^\/dev\/(?!stdin$|fd\/)/.test(input.value) : segment.scopes.some((scope) => fed.has(scope));
+			const search = searchedFolders(command, args, piped);
 			if (!search) continue;
+			if (search.unknown || lost) return new Set(patterns);
 			for (const path of new Set(search.folders.map((word) => bashOperandPath(folder, word, homedir())))) searches.set(path, [...(searches.get(path) ?? []), search.reads]);
 		}
 		const met = new Set<string>();
 		const decided = () => (asked.size === 0 ? met.size > 0 : [...met].some((pattern) => asked.has(pattern)));
 		for (const [folder, readers] of searches) {
 			if (!isDirectory(folder)) continue;
-			const naming = patternsNamingUnder(patterns, folder, cwd);
+			const real = resolveForContainment(folder) ?? folder;
+			const realCwd = resolveForContainment(cwd) ?? cwd;
+			const within = patterns.filter((pattern) => writeTargetMeetsPathPattern(pattern, folder, cwd) || writeTargetMeetsPathPattern(pattern, real, realCwd));
+			if (within.length === 0) continue;
+			const naming = patternsNamingUnder(within, folder, cwd);
 			const outcome = walkTree(
 				folder,
 				(path, entry) => {
-					if (entry.isDirectory()) return staysOutOf(entry.name, patterns) ? "skip" : undefined;
+					if (entry.isDirectory()) return staysOutOf(entry.name, within) ? "skip" : undefined;
 					if (!readers.some((reads) => reads(path))) return undefined;
 					for (const pattern of naming(path)) met.add(pattern);
 					return decided() ? "stop" : undefined;
 				},
 				RULE_WALK_BUDGET,
 			);
-			if (outcome === "over budget") return new Set(patterns);
+			if (outcome === "over budget") for (const pattern of within) met.add(pattern);
 			if (decided()) break;
 		}
 		return met;

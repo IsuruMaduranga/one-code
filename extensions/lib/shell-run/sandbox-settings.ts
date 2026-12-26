@@ -280,7 +280,7 @@ function anyDepthDenyPaths(pattern: string, cwd: string, platform: NodeJS.Platfo
  * The files each glob matches now, as literal entries for the runtime: what
  * a Linux write-deny glob becomes for one command, the way the runtime
  * expands a read-deny glob for each command. Globs that start in the same
- * directory share one walk of it ({@link walkTree}: no symbolic link
+ * directory and reach as far share one walk of it ({@link walkTree}: no symbolic link
  * followed, `node_modules` and `.git` left out unless a glob names them, at
  * most `budget` entries). A path is matched as
  * the permission gate matches it (`pathGlobRegex`), so the sandbox denies
@@ -297,13 +297,15 @@ function anyDepthDenyPaths(pattern: string, cwd: string, platform: NodeJS.Platfo
  * expansion runs again for the next command.
  */
 export function expandDenyGlobs(globs: readonly string[], budget = RULE_WALK_BUDGET): Map<string, SandboxPathEntry[]> {
-	const byBase = new Map<string, string[]>();
+	// A glob with `**` walks apart from one without: running out of budget below must not widen the glob that never reaches there.
+	const groups = new Map<string, string[]>();
 	for (const glob of new Set(globs)) {
-		const base = literalDirectory(glob);
-		byBase.set(base, [...(byBase.get(base) ?? []), glob]);
+		const key = `${glob.includes("**")} ${literalDirectory(glob)}`;
+		groups.set(key, [...(groups.get(key) ?? []), glob]);
 	}
 	const expanded = new Map<string, SandboxPathEntry[]>();
-	for (const [base, group] of byBase) {
+	for (const group of groups.values()) {
+		const base = literalDirectory(group[0]);
 		const readings = group.map((glob) => ({
 			glob,
 			whole: pathGlobRegex(glob, false),

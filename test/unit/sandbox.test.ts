@@ -219,6 +219,9 @@ describe.skipIf(process.platform === "win32")("the permission deny rules in the 
 			const deny = (walkBudget?: number) => sandboxCommandFilesystem(settings, scope, { home, platform: "linux", walkBudget }).denyWrite;
 			expect(deny()).toEqual(expect.arrayContaining([join(root, ".env"), { path: join(root, "a", ".env"), literal: true }]));
 			expect(deny(2)).toEqual([join(root, ".env")]);
+			// The root reading of a wildcard name is one level, whatever the deeper one costs.
+			writeUnder(root, "top.pem");
+			expect(sandboxCommandFilesystem({ ...ON, denyRulePaths: { write: ["*.pem"], read: [] } }, scope, { home, platform: "linux", walkBudget: 4 }).denyWrite).toEqual([{ path: join(root, "top.pem"), literal: true }]);
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}

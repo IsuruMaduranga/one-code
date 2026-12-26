@@ -24,7 +24,7 @@ import { sandboxConfigured, sandboxedCommand, sandboxRefusalLine } from "./sandb
 import { COMMAND_HOST_MAX_LENGTH, COMMAND_HOSTS_MAX } from "./sandbox-settings.ts";
 import { bashParserReady } from "../shell/bash-parser.ts";
 import type { ShellSpawn } from "./shell-spawn.ts";
-import { dropSpill, keepSpillReadable } from "./spill-file.ts";
+import { dropSpill, keepSpillReadable, overLimitError } from "./spill-file.ts";
 import { ForegroundRun } from "./foreground-run.ts";
 import { isKeyRelease, keyId } from "../ui/key-input.ts";
 import { ccWrapBuiltinRenderers, elbowIndent, linesComponent, shownLine, withResultDisplay } from "../ui/tui-render.ts";
@@ -313,50 +313,49 @@ export function registerShellTool<P extends TObject>(pi: ExtensionAPI, spec: She
 			};
 
 			if (!params.run_in_background) {
-				// The run writes `tasks/<id>.output` from its first byte and can be let
-				// go of while it runs (foreground-run.ts). Only where the key is
-				// offered: a one-shot run has nowhere to deliver a completion, and
-				// a child session has no terminal.
-				const run = stopListening ? new ForegroundRun(logPath, words(), signal) : undefined;
-				if (run) foreground.add(run);
-				const executing = (viaBash ? viaBash.foreground(ctx.cwd) : spec.foreground(ctx.cwd)).execute(toolCallId, { command: sandboxed.command, timeout: timeoutSeconds }, run?.signal ?? signal, onUpdate, ctx);
-				if (run) {
-					const ended = executing.then(() => "ended" as const, () => "ended" as const);
-					const first = await Promise.race([ended, run.detached.then(() => "detached" as const)]);
-					foreground.delete(run);
-					if (first === "detached") {
-						// pi's tool ends with an abort nobody reads; a spill file it wrote is dropped.
-						void executing.then(undefined, (error: unknown) => dropSpill(error));
-						const task: BackgroundTask = shellTask({
-							id,
-							description,
-							command: params.command,
-							logPath: () => run.outputFile(),
-							output: () => run.output(),
-							stop: () => run.stop(),
-							startedAt: run.startedAt,
-							// Settled before the completion is sent, as a background run's is: `finished` never rejects.
-							finished: run.ended.then((end) => {
-								task.status = end.stopped ? "stopped" : end.exitCode === 0 && !end.overLimit ? "completed" : "failed";
-								task.finishedAt = Date.now();
-							}),
-						});
-						void run.ended.then((end) => task.finished.then(() => notifyFinished(task, { exitCode: end.exitCode, signal: null, stopped: end.stopped, timedOut: false, overLimit: end.overLimit, output: run.output(), logPath: task.logPath })));
-						pi.events.emit(TASK_REGISTER_CHANNEL, task);
-						return {
-							// The file as the spool names it now: a write that failed already dropped it.
-							content: [{ type: "text" as const, text: words().manuallyBackgrounded({ id, ...(task.logPath ? { logPath: task.logPath } : {}) }) }],
-							details: { taskId: id, logPath: task.logPath },
-						};
-					}
-					await run.discard();
+				// The run stops a command at the output limit. Where the key is
+				// offered it also writes `tasks/<id>.output` from its first byte and
+				// can be let go of while it runs (foreground-run.ts): a one-shot run
+				// has nowhere to deliver a completion, and a child session has no
+				// terminal.
+				const run = new ForegroundRun(stopListening ? logPath : undefined, words(), signal, { detaches: !!stopListening });
+				if (stopListening) foreground.add(run);
+				const executing = (viaBash ? viaBash.foreground(ctx.cwd) : spec.foreground(ctx.cwd)).execute(toolCallId, { command: sandboxed.command, timeout: timeoutSeconds }, run.signal, onUpdate, ctx);
+				const ended = executing.then(() => "ended" as const, () => "ended" as const);
+				const settled = await Promise.race([ended, run.detached.then(() => "detached" as const)]);
+				foreground.delete(run);
+				if (settled === "detached") {
+					// pi's tool ends with an abort nobody reads; a spill file it wrote is dropped.
+					void executing.then(undefined, (error: unknown) => dropSpill(error));
+					const task: BackgroundTask = shellTask({
+						id,
+						description,
+						command: params.command,
+						logPath: () => run.outputFile(),
+						output: () => run.output(),
+						stop: () => run.stop(),
+						startedAt: run.startedAt,
+						// Settled before the completion is sent, as a background run's is: `finished` never rejects.
+						finished: run.ended.then((end) => {
+							task.status = end.stopped ? "stopped" : end.exitCode === 0 && !end.overLimit ? "completed" : "failed";
+							task.finishedAt = Date.now();
+						}),
+					});
+					void run.ended.then((end) => task.finished.then(() => notifyFinished(task, { exitCode: end.exitCode, signal: null, stopped: end.stopped, timedOut: false, overLimit: end.overLimit, output: run.output(), logPath: task.logPath })));
+					pi.events.emit(TASK_REGISTER_CHANNEL, task);
+					return {
+						// The file as the spool names it now: a write that failed already dropped it.
+						content: [{ type: "text" as const, text: words().manuallyBackgrounded({ id, ...(task.logPath ? { logPath: task.logPath } : {}) }) }],
+						details: { taskId: id, logPath: task.logPath },
+					};
 				}
+				await run.discard();
 				// pi spills a long output to os.tmpdir(), outside every readable root;
 				// move it where the model's read of it is a working-space read, and
 				// cut the output Claude Code's way (its head, not pi's tail). Then
 				// Claude Code's result text (`Exit code N` first, trimmed output).
 				const result = await keepSpillReadable(
-					() => executing,
+					() => executing.catch((error: unknown) => Promise.reject(run.overLimit ? overLimitError(error, words().overOutputLimit) : error)),
 					sessionResultsDir(ctx),
 					{ inlineMax: INLINE_OUTPUT_CAP, id },
 				)

@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { closeSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -51,15 +51,15 @@ describe("a deny or ask rule's path, read as gitignore reads it", () => {
 
 describe("a shell search of a folder that holds a file a Read rule names", () => {
 	const verdict = (command: string, rule = "Read(.env)", mode: PermissionMode = "auto", list: "deny" | "ask" = "deny") =>
-		decide({ mode, toolName: "bash", subject: command, cwd, allow: parseRules(["Bash(grep:*)", "Bash(rg:*)"]), deny: [], ask: [], [list]: parseRules([rule]) } as Parameters<typeof decide>[0]).decision;
+		decide({ mode, toolName: "bash", subject: command, cwd, allow: parseRules(["Bash(grep:*)", "Bash(rg:*)", "Bash(cd:*)", "Bash(cat:*)", "Bash(pwd)"]), deny: [], ask: [], [list]: parseRules([rule]) } as Parameters<typeof decide>[0]).decision;
 
-	it.each(["grep -r KEY .", "grep -rn KEY", "grep -R KEY packages", "cd packages && grep -r KEY .", "rg --hidden KEY", "rg -uu KEY .", "rg -g '.e*' KEY", "grep -r --include='.*' KEY ."])("is not approved by itself: %s", (command) => {
+	it.each(["grep -r KEY .", "grep -rn KEY", "grep -R KEY packages", "cd packages && grep -r KEY .", "rg --hidden KEY", "rg -uu KEY .", "rg -g '.e*' KEY", "grep -r --include='.*' KEY .", "grep -2rn KEY .", "rg -u -u KEY", "rg --hidden KEY < /dev/null", "cat x | rg --hidden --files", "cat x | rg --hidden -f -", 'grep -r KEY "$PWD"', "grep -r KEY $(pwd)", "cd src && cd - && grep -r KEY .", "grep -r KEY pack*", "grep -r KEY {packages,src}", "grep -r --exclude='{.env,x}' KEY ."])("is not approved by itself: %s", (command) => {
 		expect(verdict(command)).toBe("classify");
 		expect(verdict(command, "Read(.env)", "default")).toBe("ask");
 		expect(verdict(command, "Read(.env)", "dontAsk")).toBe("deny");
 	});
 
-	it.each(["grep -r KEY src", "grep KEY src/main.ts", "rg KEY", "rg KEY .", "grep -r --include='*.ts' KEY .", "grep -r --exclude=.env KEY .", "grep -r --exclude .env KEY .", "rg --hidden -g '!.env' KEY", "rg --hidden -g '*.{ts,js}' KEY", "cat src/main.ts | rg --hidden KEY"])(
+	it.each(["grep -r KEY src", "grep KEY src/main.ts", "rg KEY", "rg KEY .", "grep -r --include='*.ts' KEY .", "grep -r --exclude=.env KEY .", "grep -r --exclude .env KEY .", "rg --hidden -g '!.env' KEY", "rg --hidden -g '*.{ts,js}' KEY", "cat src/main.ts | rg --hidden KEY", "rg --hidden KEY < src/main.ts", "cd src && grep -r KEY .", "grep -r KEY src/*"])(
 		"runs when it cannot read one: %s",
 		(command) => {
 			expect(verdict(command)).toBe("allow");
@@ -71,6 +71,21 @@ describe("a shell search of a folder that holds a file a Read rule names", () =>
 		expect(verdict("rg KEY src", "Read(secrets/**)")).toBe("allow");
 		expect(verdict("rg KEY", "Read(secrets)", "auto", "ask")).toBe("ask");
 	});
+
+	it("counts a folder too large to walk as holding only what may lie in it", () => {
+		const big = realpathSync(mkdtempSync(join(tmpdir(), "read-rules-big-")));
+		try {
+			for (let folder = 0; folder < 21; folder++) {
+				mkdirSync(join(big, `d${folder}`));
+				for (let file = 0; file < 1000; file++) closeSync(openSync(join(big, `d${folder}`, `f${file}`), "w"));
+			}
+			const over = (rule: string) => decide({ mode: "auto", toolName: "bash", subject: "rg KEY", cwd: big, allow: parseRules(["Bash(rg:*)"]), deny: parseRules([rule]), ask: [] } as Parameters<typeof decide>[0]).decision;
+			for (const rule of ["Read(~/.ssh/**)", "Read(//etc/shadow)"]) expect(over(rule), rule).toBe("allow");
+			expect(over("Read(secrets/**)")).toBe("classify");
+		} finally {
+			rmSync(big, { recursive: true, force: true });
+		}
+	}, 30_000);
 
 	it("reads a linked folder as the folder it leads to", () => {
 		for (const rule of ["Read(secrets/**)", "Read(secrets/key.txt)", "Read(key.txt)"]) expect(verdict("grep -r KEY link/", rule), rule).toBe("classify");

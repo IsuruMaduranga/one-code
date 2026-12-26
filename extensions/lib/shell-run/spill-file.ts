@@ -33,7 +33,7 @@ const PI_SPILL_NAME = /^pi-[a-z]+-[0-9a-f]{16}\.log$/;
 /** The note pi ends a cut output with: `\n\n[Showing lines …` or `\n\n[Showing last …`. */
 const PI_NOTE = "\n\n[Showing ";
 /** pi can append the shell's exit details to the timeout line when a child keeps the output pipe open. */
-const PI_STATUS = /(?:^|\n\n)Command (?:exited with code -?\d+|timed out after \S+ seconds(?:\. The shell exited with code -?\d+ [^\n]*)?|aborted|terminated without an exit code)$/;
+const PI_STATUS = /(?:^|\n\n)Command (?:exited with code -?\d+|timed out after \S+ seconds(?:\. The shell exited with code -?\d+ [^\n]*)?|aborted|terminated without an exit code|stopped: its output exceeded [^\n]*)$/;
 
 /** How a shell's output is cut: whole up to `inlineMax` bytes, past it persisted as `<id>.txt` when pi did not spill it. */
 export interface OutputBound {
@@ -119,6 +119,20 @@ export function dropSpill(error: unknown): void {
 	} catch {
 		// Best effort: a file that cannot be deleted (held open, on Windows) is left behind.
 	}
+}
+
+/**
+ * The error of a run stopped for writing too much: the end of its output,
+ * then `status` in place of pi's "Command aborted". Its spill file, as large
+ * as the limit, is deleted, and pi's note naming it goes with it.
+ */
+export function overLimitError(error: unknown, status: string): unknown {
+	if (!(error instanceof Error)) return error;
+	const spilled = piSpillPath(error.message) !== undefined;
+	dropSpill(error);
+	const end = PI_STATUS.exec(error.message)?.index ?? error.message.length;
+	const output = error.message.slice(0, end);
+	return new Error([spilled ? output.slice(0, output.lastIndexOf(PI_NOTE)) : output, status].filter(Boolean).join("\n\n"));
 }
 
 type TextResult = { content: Array<{ type: string; text?: string }>; details?: unknown; structuredContent?: unknown; isError?: boolean };

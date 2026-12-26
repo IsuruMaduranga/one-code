@@ -100,8 +100,9 @@ path. A shell command that names it, such as `cat secrets/key.txt`, isn't
 refused, but it's never approved automatically: you are asked, or in auto mode
 the classifier decides. The same goes for a `grep -r` or `rg` over a folder
 that holds the file. A search that skips the file, such as
-`grep -r --exclude=.env key .`, runs as usual. In a very large folder, One Code
-can't check every file, so it treats the search as one that reaches it. The
+`grep -r --exclude=.env key .`, runs as usual. In a very large folder, or one
+only the shell can name (`grep -r key "$DIR"`), One Code can't check the
+files, so it treats the search as one that reaches it. The
 `grep` and `find` tools, which small models use, leave out files a `deny` rule
 covers and say so.
 

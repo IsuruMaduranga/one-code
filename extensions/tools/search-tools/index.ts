@@ -20,6 +20,8 @@
 import { homedir } from "node:os";
 
 import { feature } from "../../lib/profile/feature.ts";
+import { followWorkCwd } from "../../lib/agents/worktree-channel.ts";
+import { findProjectRoot } from "../../lib/context/git.ts";
 import { sessionView } from "../../lib/agents/child-extensions.ts";
 import { searchToolsEnabled } from "../../lib/models/model-tier.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -36,6 +38,7 @@ function searchToolsExtension(pi: ExtensionAPI) {
 	// (pi's tool flags never reach a child), and the bash description is told
 	// from the same view.
 	const view = sessionView(pi);
+	const workCwd = followWorkCwd(pi.events);
 	const apply = () => {
 		const tier = requestTier();
 		const active = pi.getActiveTools();
@@ -55,8 +58,11 @@ function searchToolsExtension(pi: ExtensionAPI) {
 		const first = event.content?.[0];
 		if (first?.type !== "text" || typeof first.text !== "string") return undefined;
 		const input = event.input as { context?: unknown; path?: unknown } | undefined;
-		const folder = typeof input?.path === "string" && input.path ? openedToolPath(input.path, ctx.cwd, { tool: event.toolName }) : ctx.cwd;
-		const denied = deniedRead(loadPermissionSettings(ctx.cwd, homedir()).deny, folder, ctx.cwd);
+		const cwd = workCwd(ctx.cwd);
+		const folder = typeof input?.path === "string" && input.path ? openedToolPath(input.path, cwd, { tool: event.toolName }) : cwd;
+		// A subagent's own worktree has no copy of the main checkout's untracked settings.
+		const roots = new Set([ctx.cwd, findProjectRoot(ctx.cwd) ?? ctx.cwd]);
+		const denied = deniedRead([...roots].flatMap((root) => loadPermissionSettings(root, homedir()).deny), folder, cwd);
 		const allowed = denied ? withoutDeniedRows(event.toolName, first.text, denied) : first.text;
 		const text = event.toolName === "grep" && Number(input?.context) > 0 ? mergeGrepWindows(allowed) : allowed;
 		return text === first.text ? undefined : { content: [{ ...first, text }, ...event.content.slice(1)] };

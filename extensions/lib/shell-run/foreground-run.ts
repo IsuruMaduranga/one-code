@@ -21,7 +21,6 @@
 import { rmSync } from "node:fs";
 import { whenAborted } from "../core/abort.ts";
 import { createOutputSpool, type OutputSpool, type StartBackgroundBashOptions } from "./bash-background.ts";
-import type { ShellResultText } from "./shell-text.ts";
 
 /** pi's shell operations (`BashOperations`), structurally. */
 export interface ShellOperations {
@@ -52,28 +51,29 @@ export class ForegroundRun {
 	/** After a detach: resolves when the command ends, its output file flushed. Never rejects. */
 	readonly ended: Promise<ForegroundRunEnd>;
 
+	/** It wrote more than the output limit and was stopped for it. pi's tool reports that as an abort, with the output so far. */
+	overLimit = false;
+
 	/** When the run was made, for the task a detach turns it into. */
 	readonly startedAt = Date.now();
 
 	private readonly process = new AbortController();
 	private readonly spool: OutputSpool;
 	private readonly unhook: () => void;
-	private readonly overLimitText: string;
 	private state: "idle" | "running" | "detached" | "ended" = "idle";
 	private timer: NodeJS.Timeout | undefined;
 	private timedOut = false;
 	private stopRequested = false;
-	private overLimit = false;
 	private markDetached!: () => void;
 	private markEnded!: (end: ForegroundRunEnd) => void;
 
 	constructor(
 		readonly logPath: string | undefined,
-		text: StartBackgroundBashOptions["text"] & Pick<ShellResultText, "overOutputLimit">,
+		text: StartBackgroundBashOptions["text"],
 		caller?: AbortSignal,
-		outputLimit?: number,
+		/** `detaches: false`: nothing can send this run to the background, so pi keeps the deadline. */
+		private readonly options: { outputLimit?: number; detaches?: boolean } = {},
 	) {
-		this.overLimitText = text.overOutputLimit;
 		// pi's tool sees a signal of the run's own, which follows the caller's
 		// abort only while the run is attached. Should pi ever hand its
 		// operations another signal, the lookup misses and the command runs
@@ -81,7 +81,7 @@ export class ForegroundRun {
 		const tool = new AbortController();
 		this.signal = tool.signal;
 		this.spool = createOutputSpool(logPath, text, {
-			bytes: outputLimit,
+			bytes: options.outputLimit,
 			reached: () => {
 				this.overLimit = true;
 				this.process.abort();
@@ -158,21 +158,23 @@ export class ForegroundRun {
 		if (this.process.signal.aborted) throw new Error(ABORTED);
 		this.state = "running";
 		const spool = this.spool.appender();
-		const seconds = options.timeout;
+		const ownsDeadline = this.options.detaches !== false;
+		const seconds = ownsDeadline ? options.timeout : undefined;
 		if (seconds !== undefined && seconds > 0) {
 			this.timer = setTimeout(() => {
 				this.timedOut = true;
 				this.process.abort();
 			}, seconds * 1000);
 		}
-		// pi gets no timeout: its own timer could not be cleared at a detach.
+		// pi gets no timeout for a run that may be detached: its own timer could not be cleared then.
 		const settled = inner
 			.exec(command, cwd, {
 				onData: (data) => {
 					spool(data);
-					if (this.state === "running") options.onData(data);
+					if (this.state === "running" && !this.overLimit) options.onData(data);
 				},
 				signal: this.process.signal,
+				...(ownsDeadline ? {} : { timeout: options.timeout }),
 				env: options.env,
 			})
 			.then(
@@ -194,7 +196,7 @@ export class ForegroundRun {
 		if (this.timer) clearTimeout(this.timer);
 		this.state = "ended";
 		if ("result" in first) return first.result;
-		if (this.overLimit) throw new Error(this.overLimitText);
+		if (this.overLimit) throw new Error(ABORTED);
 		// The deadline stopped it: the error pi words as a timeout.
 		if (this.timedOut && first.error instanceof Error && first.error.message === ABORTED) throw new Error(`timeout:${seconds}`);
 		throw first.error;
