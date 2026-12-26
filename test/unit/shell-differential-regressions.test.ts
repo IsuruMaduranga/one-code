@@ -105,3 +105,21 @@ describe("deny forms", () => {
 	});
 });
 
+describe("options that do not take the next word", () => {
+	it("sees the option after one whose value is only ever attached", () => {
+		for (const command of ["git diff -U --output=f", "git diff --unified --output=f", "git log --min-parents --output=f", "git log --max-parents --output=f", "git show --format --output=f"]) {
+			expect(verdict(command), command).toBe("escalate");
+		}
+	});
+
+	it("read-checks the file after BSD grep's --context", () => {
+		expect(verdict("grep --context root /etc/passwd")).toBe("escalate");
+		expect(verdict("grep --context=3 root a.txt")).toBe("safe");
+	});
+
+	it("reads every letter of a tree cluster", () => {
+		for (const command of ["tree -Lo 1 out.txt", "tree -Po x out.txt"]) expect(verdict(command), command).toBe("escalate");
+		for (const command of ["tree -L2", "tree -aL 2 .", "tree -L 2 -I node_modules"]) expect(verdict(command), command).toBe("safe");
+	});
+});
+
