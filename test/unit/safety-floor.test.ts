@@ -9,8 +9,10 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isSafetyControlTarget, safetyControlWrite, safetyFloorBlockText, safetyFloorReason } from "../../extensions/safety/permissions/auto-mode/safety-floor.ts";
+import { readToolPathsAsPi } from "../../extensions/lib/rules/tool-path.ts";
 import { analyzeShellCommand } from "../../extensions/lib/shell/shell-analysis.ts";
 import { brand, envName } from "../../extensions/lib/profile/brand.mjs";
 import { productProjectSettingsPath } from "../../extensions/lib/profile/product-settings.ts";
@@ -33,6 +35,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	readToolPathsAsPi("1.12.0");
 	rmSync(home, { recursive: true, force: true });
 	rmSync(cwd, { recursive: true, force: true });
 });
@@ -48,6 +51,14 @@ describe("safetyControlWrite: writing tools", () => {
 		expect(check("write", { path: join(home, ".claude", "settings.json") })).toMatchObject({ kind: "control" });
 		expect(check("edit", { file_path: join(home, ".claude", "settings.json") })).toBeDefined();
 		expect(check("write", { path: "~/.claude/settings.json" })).toBeDefined();
+	});
+
+	it("floors the spellings pi's file tools read as a settings file", () => {
+		expect(check("write", { path: pathToFileURL(join(home, ".claude", "settings.json")).href })).toMatchObject({ kind: "control" });
+		// Before pi 1.11 the tools drop one leading @.
+		readToolPathsAsPi("1.10.0");
+		expect(check("write", { path: "@.claude/settings.json" })).toMatchObject({ kind: "control" });
+		expect(check("edit", { path: "@~/.claude/settings.json" })).toBeDefined();
 	});
 
 	it("floors project-scope settings files, in this checkout or another", () => {
