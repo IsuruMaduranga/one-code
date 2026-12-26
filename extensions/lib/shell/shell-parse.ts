@@ -637,6 +637,7 @@ class Walker {
 		// A quoted delimiter (`<<'EOF'`, `<<"EOF"`, `<<E\OF`) makes the body literal.
 		const start = node.namedChildren.find((child) => child.type === "heredoc_start");
 		const literal = !start || /['"\\]/.test(start.text);
+		if (!start || !this.endsWhereBashEnds(node, start)) this.failed = true;
 		for (const child of node.namedChildren) {
 			if (child.type === "heredoc_start" || child.type === "heredoc_end") continue;
 			if (child.type === "heredoc_body") {
@@ -651,8 +652,28 @@ class Walker {
 			// `cat <<EOF > out`, `cat <<EOF | sh`: the grammar nests the rest of the
 			// line inside the heredoc redirect.
 			if (child.type === "file_redirect" || child.type === "herestring_redirect") this.redirect(child, segment, ctx);
-			else this.statement(child, ctx);
+			else if (STATEMENTS.has(child.type) || child.type === "comment" || child.type === "ERROR") this.statement(child, ctx);
+			// `cat <<EOF ../x`: a word after the delimiter is the command's own argument.
+			else this.addWord(segment, child, this.word(child, ctx));
 		}
+	}
+
+	/**
+	 * Whether the grammar ends a heredoc's body on the line bash does: the one
+	 * that is exactly the delimiter, after leading tabs for `<<-`. The grammar
+	 * reads the delimiter up to the next blank (`<<EOF;ls` waits for `EOF;ls`),
+	 * accepts an indented one, and can end the body at other text. Commands
+	 * past bash's end of the body are then body text to the grammar.
+	 */
+	private endsWhereBashEnds(node: SyntaxNode, start: SyntaxNode): boolean {
+		const end = node.namedChildren.find((child) => child.type === "heredoc_end");
+		const quoted = /\\([^])|'([^']*)'|"([^"]*)"/g;
+		if (!end || /[;&|()<>\s]/.test(start.text.replace(quoted, ""))) return false;
+		const delimiter = start.text.replace(quoted, (_, escaped, single, double) => escaped ?? single ?? double);
+		const lineEnd = this.source.indexOf("\n", end.endIndex - 1);
+		const line = this.source.slice(this.source.lastIndexOf("\n", end.startIndex - 1) + 1, lineEnd < 0 ? undefined : lineEnd);
+		const stripsTabs = node.children.some((child) => !child.isNamed && child.type.endsWith("<<-"));
+		return (stripsTabs ? line.replace(/^\t+/, "") : line) === delimiter;
 	}
 
 	/**

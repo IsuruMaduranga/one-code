@@ -58,3 +58,19 @@ describe("words the grammar splits where bash does not", () => {
 	});
 });
 
+describe("heredocs", () => {
+	it("reads the words after a heredoc delimiter as arguments", () => {
+		expect(parseCommand("cat <<EOF ../x -n\nEOF").segments[0].tokens.map((token) => token.value)).toEqual(["cat", "../x", "-n"]);
+		for (const command of ["cat <<EOF /etc/hosts\nEOF", "git diff <<EOF --output=f\nEOF", "sort <<EOF -o f\nEOF"]) expect(verdict(command), command).toBe("escalate");
+		expect(denied("rm <<EOF -rf x\nEOF")).toBe(true);
+	});
+
+	it("ends a heredoc only on the line bash ends it", () => {
+		for (const command of ["cat <<A;ls\nx\nA\nrm x\necho $(date) y", 'cat <<A\n A\necho "\nA\nrm x #"', "cat <<-A\n\tx\n  A\nrm x\n\tA"]) {
+			expect(parseCommand(command).parseFailed, command).toBe(true);
+			expect(denied(command), command).toBe(true);
+		}
+		for (const command of ["cat <<'A B'\nx\nA B\nls", "cat <<-A\n\tx\n\tA\nls", "cat <<A | cat\n$(date) x\nA", "cat << A && ls\nx\nA\n"]) expect(verdict(command), command).toBe("safe");
+	});
+});
+
