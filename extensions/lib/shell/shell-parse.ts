@@ -645,7 +645,7 @@ class Walker {
 		// A quoted delimiter (`<<'EOF'`, `<<"EOF"`, `<<E\OF`) makes the body literal.
 		const start = node.namedChildren.find((child) => child.type === "heredoc_start");
 		const literal = !start || /['"\\]/.test(start.text);
-		if (!start || !this.endsWhereBashEnds(node, start)) this.failed = true;
+		if (!start || !this.bodyIsBashs(node, start)) this.failed = true;
 		for (const child of node.namedChildren) {
 			if (child.type === "heredoc_start" || child.type === "heredoc_end") continue;
 			if (child.type === "heredoc_body") {
@@ -654,7 +654,7 @@ class Walker {
 				for (const part of child.namedChildren) {
 					if (part.type !== "heredoc_content" && this.word(part, ctx).dynamic === "variable") segment.expandsIntoInput = true;
 				}
-				this.heredocBackticks(child, ctx);
+				this.heredocExpansions(child, segment, ctx);
 				continue;
 			}
 			// `cat <<EOF > out`, `cat <<EOF | sh`: the grammar nests the rest of the
@@ -667,16 +667,19 @@ class Walker {
 	}
 
 	/**
-	 * Whether the grammar ends a heredoc's body on the line bash does: the one
-	 * that is exactly the delimiter, after leading tabs for `<<-`. The grammar
-	 * reads the delimiter up to the next blank (`<<EOF;ls` waits for `EOF;ls`),
-	 * accepts an indented one, and can end the body at other text. Commands
-	 * past bash's end of the body are then body text to the grammar.
+	 * Whether the grammar takes the lines bash does for a heredoc's body: from
+	 * the line after the operator's to the one that is exactly the delimiter,
+	 * after leading tabs for `<<-`. The grammar skips a first line that is a
+	 * lone backslash, reads the delimiter up to the next blank (`<<EOF;ls` waits
+	 * for `EOF;ls`), accepts an indented one, and can end the body at other
+	 * text. Commands past bash's end of the body are then body text to it.
 	 */
-	private endsWhereBashEnds(node: SyntaxNode, start: SyntaxNode): boolean {
+	private bodyIsBashs(node: SyntaxNode, start: SyntaxNode): boolean {
 		const end = node.namedChildren.find((child) => child.type === "heredoc_end");
 		const quoted = /\\([^])|'([^']*)'|"([^"]*)"/g;
 		if (!end || /[;&|()<>\s]/.test(start.text.replace(quoted, ""))) return false;
+		const body = node.namedChildren.find((child) => child.type === "heredoc_body") ?? end;
+		if (!/^[^\n]*\n[ \t\n]*$/.test(this.source.slice(start.endIndex, body.startIndex))) return false;
 		const delimiter = start.text.replace(quoted, (_, escaped, single, double) => escaped ?? single ?? double);
 		const lineEnd = this.source.indexOf("\n", end.endIndex - 1);
 		const line = this.source.slice(this.source.lastIndexOf("\n", end.startIndex - 1) + 1, lineEnd < 0 ? undefined : lineEnd);
@@ -686,11 +689,12 @@ class Walker {
 
 	/**
 	 * The grammar parses `$(…)` in an unquoted heredoc body but leaves
-	 * backticks as plain text (findings §30), though bash runs them. The body's
-	 * text outside its parsed expansions is scanned, each backtick body parsed
-	 * on its own, and its commands join the segments.
+	 * backticks as plain text (findings §30), and every expansion that only
+	 * blanks separate from the start of a line, though bash runs them all. The
+	 * body's text outside its parsed expansions is scanned, each expansion found
+	 * is parsed on its own, and its commands join the segments.
 	 */
-	private heredocBackticks(body: SyntaxNode, ctx: Context): void {
+	private heredocExpansions(body: SyntaxNode, segment: Segment, ctx: Context): void {
 		let text = "";
 		let at = body.startIndex;
 		for (const part of body.namedChildren) {
@@ -705,27 +709,40 @@ class Walker {
 				i++;
 				continue;
 			}
-			if (text[i] !== "`") continue;
+			let inner: ParseResult | undefined;
 			let end = i + 1;
-			while (end < text.length && text[end] !== "`") end += text[end] === "\\" ? 2 : 1;
-			if (end >= text.length) {
-				// An unterminated backtick: bash reports a syntax error.
+			if (text[i] === "`") {
+				while (end < text.length && text[end] !== "`") end += text[end] === "\\" ? 2 : 1;
+				if (end < text.length) inner = parseCommand(text.slice(i + 1, end));
+			} else if (text[i] === "$" && /[({[]/.test(text[end] ?? "")) {
+				if (text[end] !== "(") segment.expandsIntoInput = true;
+				const close = { "(": ")", "{": "}", "[": "]" }[text[end]] as string;
+				// The expansion ends at the first closer that makes it parse, as an argument of `:`.
+				for (let tries = 0; !inner && tries < 100 && (end = text.indexOf(close, end + 1)) > 0; tries++) {
+					const parsed = parseCommand(`: ${text.slice(i, end + 1)}`);
+					if (!parsed.parseFailed) inner = { ...parsed, segments: parsed.segments.slice(1) };
+				}
+			} else {
+				if (text[i] === "$" && /[\w@*#?$!-]/.test(text[end] ?? "")) segment.expandsIntoInput = true;
+				continue;
+			}
+			if (!inner) {
+				// An unterminated expansion (bash reports a syntax error), or one that does not parse.
 				this.failed = true;
 				return;
 			}
-			const inner = parseCommand(text.slice(i + 1, end));
-			const scope = this.enterSubstitution(ctx, "command_substitution", text.slice(i + 1, end));
+			const scope = this.enterSubstitution(ctx, "command_substitution", text.slice(text[i] === "`" ? i + 1 : i + 2, end));
 			// The body's `&&` lists are numbered by its own parse, not this one: dropped.
-			for (const { andList: _andList, ...segment } of inner.segments) {
+			for (const { andList: _andList, ...parsed } of inner.segments) {
 				this.segments.push({
-					...segment,
-					// These words were parsed from a backtick body, not from this line.
+					...parsed,
+					// These words were parsed from the expansion's text, not from this line.
 					wordRanges: undefined,
-					enclosing: [...scope.enclosing, ...segment.enclosing],
-					scopes: [...scope.scopes, ...segment.scopes],
+					enclosing: [...scope.enclosing, ...parsed.enclosing],
+					scopes: [...scope.scopes, ...parsed.scopes],
 					substitution: scope.substitution,
-					...(segment.pipelineShell ? { pipelineShell: [...scope.scopes, ...segment.pipelineShell] } : {}),
-					...(scope.conditional || segment.conditional ? { conditional: true } : {}),
+					...(parsed.pipelineShell ? { pipelineShell: [...scope.scopes, ...parsed.pipelineShell] } : {}),
+					...(scope.conditional || parsed.conditional ? { conditional: true } : {}),
 					start: body.startIndex + i,
 				});
 			}

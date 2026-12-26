@@ -65,8 +65,19 @@ describe("heredocs", () => {
 		expect(denied("rm <<EOF -rf x\nEOF")).toBe(true);
 	});
 
+	it("sees every expansion bash runs in a heredoc body", () => {
+		for (const body of ["  $(rm x)", "a\n\t$(rm x) b", "  $(echo \")\"; rm x)", "  ${a:-$(rm x)}", "  $[$(rm x)]", "  $((1+$(rm x)))"]) {
+			const command = `cat <<A\n${body}\nA`;
+			expect(verdict(command), command).toBe("escalate");
+			expect(denied(command), command).toBe(true);
+		}
+		for (const body of ["  $TOKEN", "a\n  ${TOKEN}"]) expect(verdict(`cat <<A\n${body}\nA`), body).toBe("escalate");
+		for (const body of ["  $(cat a.txt)", "  costs 5$ (each)"]) expect(verdict(`cat <<A\n${body}\nA`), body).toBe("safe");
+		expect(verdict("cat <<'A'\n  $(rm x)\nA")).toBe("safe");
+	});
+
 	it("ends a heredoc only on the line bash ends it", () => {
-		for (const command of ["cat <<A;ls\nx\nA\nrm x\necho $(date) y", 'cat <<A\n A\necho "\nA\nrm x #"', "cat <<-A\n\tx\n  A\nrm x\n\tA"]) {
+		for (const command of ["cat <<A;ls\nx\nA\nrm x\necho $(date) y", 'cat <<A\n A\necho "\nA\nrm x #"', "cat <<-A\n\tx\n  A\nrm x\n\tA", 'echo a <<"A"\n\\\nA\n\\\n\nrm x\nA\n']) {
 			expect(parseCommand(command).parseFailed, command).toBe(true);
 			expect(denied(command), command).toBe(true);
 		}
