@@ -77,7 +77,7 @@ declare module "*/replaced-builtins.mjs" {
 	export function builtinEnabled(name: string, userExtensions: unknown, projectExtensions: unknown, matches?: GlobMatcher): boolean;
 	export function builtinsLeftOn(userExtensions: unknown, projectExtensions: unknown, matches?: GlobMatcher): BuiltinLeftOn[];
 	export function withReplacedBuiltinsOff(userExtensions: unknown): { extensions: unknown[]; changed: boolean };
-	export function replacedBuiltinsNotice(left: readonly BuiltinLeftOn[], configCommand?: string): string | undefined;
+	export function replacedBuiltinsNotice(left: readonly BuiltinLeftOn[], configCommand?: string, doctor?: boolean): string | undefined;
 	export function replacedBuiltinsFix(left: readonly BuiltinLeftOn[], paths: { user: string; project: string }, configCommand?: string): string;
 	export function withBuiltinsTurnedOff(userExtensions: unknown, names: readonly string[]): unknown[];
 	export const TURN_OFF_YES: string;

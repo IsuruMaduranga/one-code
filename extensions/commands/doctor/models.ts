@@ -13,7 +13,7 @@
 import { brand, envName } from "../../lib/profile/brand.mjs";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { modeCycleKey } from "../../lib/ui/keys.ts";
-import { toolLive } from "../../lib/profile/profile.ts";
+import { featureEnabled, toolLive } from "../../lib/profile/profile.ts";
 import { loadAutoModeConfig } from "../../lib/rules/auto-mode-config.ts";
 import { type ClassifierFallback, classifierCandidates, describeCandidate, type ClassifierNotice, isSilentFallback } from "../../lib/models/classifier-model.ts";
 import { chosenModelWarnings, type ChosenModelWarning } from "../../lib/models/model-choice-warnings.ts";
@@ -278,7 +278,7 @@ export function modelsSection(facts: ModelFacts, session: SessionView, findings:
 		findings.push({
 			level: "warn",
 			text: `${modelSpec(main)} is classed as a tiny-tier model (a small model); automatic alternatives exclude tiny models, but the session model remains the classifier fallback.`,
-			fix: "For coding work pick a cheap- or workhorse-tier model with /model; see /doctor presets.",
+			fix: `For coding work pick a cheap- or workhorse-tier model with /model${featureEnabled("doctor") ? "; see /doctor presets" : ""}.`,
 		});
 	}
 	if (pricedInput(main) === undefined) {

@@ -16,6 +16,7 @@ import os from "node:os";
 import { type ExtensionContext, getAgentDir, SettingsManager, VERSION as PI_VERSION } from "@earendil-works/pi-coding-agent";
 import { configCommand, installKind, replacedBuiltinsView } from "../../commands/doctor/builtins.ts";
 import { tildify } from "../../lib/profile/paths.ts";
+import { featureEnabled } from "../../lib/profile/profile.ts";
 import { declined, recordDeclined } from "./declined.ts";
 import { replacedBuiltinsNotice, TURN_OFF_NO, TURN_OFF_YES, turnOffPrompt, withBuiltinsTurnedOff } from "../../lib/app/replaced-builtins.mjs";
 
@@ -33,7 +34,7 @@ export async function handleReplacedBuiltins(ctx: ExtensionContext): Promise<voi
 		const install = installKind();
 		const command = configCommand(install);
 		const notice = () => {
-			const text = replacedBuiltinsNotice(view.left, command);
+			const text = replacedBuiltinsNotice(view.left, command, featureEnabled("doctor"));
 			if (text) ctx.ui.notify(text, "info");
 		};
 		// Only the user's own file is ours to offer: a project's `+builtin` entry stays.

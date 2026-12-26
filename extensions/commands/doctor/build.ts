@@ -31,6 +31,7 @@ import { collectModelFacts, modelsSection } from "./models.ts";
 import { computePresets, presetsSection } from "./presets.ts";
 import {
 	countNoun,
+	doctorAgain,
 	type DoctorEnvironment,
 	type DoctorReport,
 	type Finding,
@@ -270,7 +271,7 @@ function summaryText(input: {
 	const warnings = input.findings.length - errors;
 	const config = `${countNoun(input.files, "settings file")} and ${countNoun(input.contextFiles, "instruction file")} are in use.`;
 	if (input.providersReady === 0 || !input.main) {
-		return `Not ready: no model provider has credentials, so nothing can run yet. Connect one with /login (or an API-key environment variable), then rerun /doctor. ${config}`;
+		return `Not ready: no model provider has credentials, so nothing can run yet. Connect one with /login (or an API-key environment variable), then rerun ${doctorAgain()}. ${config}`;
 	}
 	const roles = `Main model ${modelSpec(input.main)}${input.subagent ? `, subagents on ${modelSpec(input.subagent)}` : ""}${input.classifier ? `, auto-mode classifier ${modelSpec(input.classifier)}` : ""}.`;
 	if (!input.ready) return `${countNoun(errors, "problem")} need${errors === 1 ? "s" : ""} attention (listed at the bottom). ${roles} ${config}`;
