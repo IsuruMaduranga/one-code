@@ -461,7 +461,7 @@ function mcpExtension(pi: ExtensionAPI) {
 		const configErrors: string[] = [];
 		const notes: string[] = [];
 		servers = loadServers(ctx.cwd, home, process.env, [...pluginConfigPaths], {
-			pluginNames: plugins.mcpConfigPlugins,
+			plugins: plugins.mcpConfigPlugins,
 			onError: (path, message) => configErrors.push(`${path}: ${message}`),
 			piConfigs: piMcpConfigs(ctx.cwd),
 			onNote: (message) => notes.push(message),

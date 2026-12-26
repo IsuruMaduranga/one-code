@@ -37,7 +37,7 @@ import { readJsonFile } from "../core/atomic-write.ts";
 import { isPlainObject } from "../core/plain-object.ts";
 import { readEnabledPlugins } from "../profile/settings-files.ts";
 import { readOverrides } from "./plugin-overrides.ts";
-import { pluginRoot } from "./plugin-root.ts";
+import { pluginRoot, sanitizePathSegment } from "./plugin-root.ts";
 import { isSkillEnabled, readSkillStates, skillOverrideKey } from "./skill-overrides.ts";
 import { openSources } from "../profile/sources.ts";
 
@@ -67,6 +67,19 @@ export interface Plugin {
 	dataRoot: string;
 	/** Raw `enabled` from the installed_plugins.json entry (meaningful only for the product origin). */
 	rawEnabled?: boolean;
+}
+
+/** The part of a plugin its variables come from. */
+export type PluginPaths = Pick<Plugin, "name" | "path" | "dataRoot">;
+
+/** The variables a plugin's commands and server configs reference, also set in the environment of what they start. */
+export interface PluginVariables {
+	CLAUDE_PLUGIN_ROOT: string;
+	CLAUDE_PLUGIN_DATA: string;
+}
+
+export function pluginVariables(plugin: PluginPaths): PluginVariables {
+	return { CLAUDE_PLUGIN_ROOT: plugin.path, CLAUDE_PLUGIN_DATA: join(plugin.dataRoot, sanitizePathSegment(plugin.name)) };
 }
 
 export interface PluginResources {
@@ -315,8 +328,8 @@ export interface DiscoveredPlugins {
 	skills: PluginSkill[];
 	commands: PluginCommand[];
 	mcpConfigs: string[];
-	/** The plugin each `mcpConfigs` path belongs to, so its servers can be namespaced `plugin:<name>:<server>`. */
-	mcpConfigPlugins: Map<string, string>;
+	/** The plugin each `mcpConfigs` path belongs to, so its servers can be named `plugin:<name>:<server>` and read its variables. */
+	mcpConfigPlugins: Map<string, PluginPaths>;
 	/** Per-plugin summary keyed by plugin id, for status output. */
 	byPlugin: Map<string, { agents: boolean; skills: number; commands: number; mcp: boolean; lsp: boolean }>;
 }
@@ -422,7 +435,7 @@ export function discoverPlugins(roots: DiscoverRoots): DiscoveredPlugins {
 			result.commands.push(...commands);
 			if (resources.mcpConfig) {
 				result.mcpConfigs.push(resources.mcpConfig);
-				result.mcpConfigPlugins.set(resources.mcpConfig, plugin.name);
+				result.mcpConfigPlugins.set(resources.mcpConfig, plugin);
 			}
 		} catch (error) {
 			console.error(`${brand.name}: skipping plugin "${plugin.id}" — its resources could not be read: ${(error as Error).message}`);

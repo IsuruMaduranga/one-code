@@ -33,6 +33,8 @@ import { dirname, join, resolve } from "node:path";
 import { expandTilde } from "../../lib/profile/paths.ts";
 import { featureEnabled } from "../../lib/profile/profile.ts";
 import { type McpFile, openSources } from "../../lib/profile/sources.ts";
+import { type PluginPaths, pluginVariables } from "../../lib/plugins/plugins.ts";
+import { pluginServerName } from "./schema.ts";
 import { hashServerConfig } from "./trust.ts";
 import { isPlainObject } from "../../lib/core/plain-object.ts";
 
@@ -300,8 +302,8 @@ function serverMapOf(file: Record<string, unknown> | undefined, bare: boolean): 
 }
 
 export interface LoadServersOptions {
-	/** Plugin `.mcp.json` paths → plugin name; their servers are named `plugin:<plugin>:<server>` (CC's shape). */
-	pluginNames?: ReadonlyMap<string, string>;
+	/** Plugin `.mcp.json` paths → plugin; their servers are named `plugin:<plugin>:<server>` (CC's shape) and read the plugin's variables. */
+	plugins?: ReadonlyMap<string, PluginPaths>;
 	/** Called for a config file that exists but is not valid JSON (review M11: a silent drop read as "no servers configured"). */
 	onError?: (path: string, message: string) => void;
 	/** pi's own `mcp.json` files (user, then project): read in pi's format, below every Claude Code file. */
@@ -360,11 +362,13 @@ export function loadServers(
 		}
 		const servers = serverMapOf(file, extraPaths.includes(path));
 		if (!servers) continue;
-		const plugin = options.pluginNames?.get(path);
+		const plugin = options.plugins?.get(path);
+		const variables = plugin && pluginVariables(plugin);
+		const fileEnv = variables ? { ...env, ...variables } : env;
 		const piOrigin: PiOrigin | undefined =
 			path === options.piConfigs?.user ? "user" : path === options.piConfigs?.project ? "project" : undefined;
 		for (const [rawName, raw] of Object.entries(servers)) {
-			const name = plugin ? `plugin:${plugin}:${rawName}` : rawName;
+			const name = plugin ? pluginServerName(plugin.name, rawName) : rawName;
 			const problem = piOrigin ? piFormatProblem(raw ?? {}) : undefined;
 			if (problem) {
 				options.onNote?.(`MCP server "${name}" in ${path} is skipped: ${problem}.`);
@@ -372,7 +376,9 @@ export function loadServers(
 			}
 			const note = serverEntryNote(raw ?? {}, piOrigin !== undefined);
 			if (note) options.onNote?.(`MCP server "${name}" in ${path} ${note}.`);
-			const server = parseServer(name, raw ?? {}, path, env, piOrigin ? piFormat : undefined);
+			const server = parseServer(name, raw ?? {}, path, fileEnv, piOrigin ? piFormat : undefined);
+			// A plugin's server process reads the variables from its environment too.
+			if (variables && server?.kind === "stdio") server.env = { ...variables, ...server.env };
 			const inherited = byName.get(name);
 			// The same server kept in both (common while moving between the two) is not worth a warning.
 			if (!piOrigin && server && inherited?.piOrigin && hashServerConfig(server) !== hashServerConfig(inherited)) {
