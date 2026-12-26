@@ -146,11 +146,13 @@ export function parseToolList(raw: unknown): string[] | undefined {
 /**
  * An agent file's `tools` allowlist. Claude Code reads a list containing `*`
  * as "all tools", the same as no list; kept as `["*"]` the allowlist matched
- * no tool and every spawn failed.
+ * no tool and every spawn failed. A list that is there but empty (`tools: []`,
+ * `tools:`) grants none; only a file without the key gets them all.
  */
 function parseAllowlist(raw: unknown): string[] | undefined {
-	const tools = parseToolList(raw);
-	return tools?.includes("*") ? undefined : tools;
+	if (raw === undefined) return undefined;
+	const tools = parseToolList(raw) ?? [];
+	return tools.includes("*") ? undefined : tools;
 }
 
 /**
@@ -409,7 +411,8 @@ export function childMcpTools<T extends { name: string }>(tools: readonly T[]): 
  * "complete" with an excuse.
  */
 export function unusableAllowlistError(agent: AgentDefinition | undefined, registered: string[]): string | undefined {
-	if (!agent?.tools) return undefined;
+	// No list, or one that is empty on purpose.
+	if (!agent?.tools?.length) return undefined;
 	// A tool pi's flags removed is missing on purpose: an agent left with none of its own still starts.
 	const removed = toolsRemovedByFlags(agent);
 	const wanted = agent.tools.filter((name) => !removed.includes(name));

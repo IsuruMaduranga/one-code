@@ -134,7 +134,7 @@ export function createAgentCatalog(pi: ExtensionAPI, webFetchAgent: (resuming?: 
 	const agentTools = (a: AgentDefinition): AgentTools => {
 		const listed = (a.tools ?? []).filter(toolLive);
 		const excluded = (a.excludeTools ?? []).filter(toolLive);
-		if (a.tools && a.tools.length > 0) return { kind: "listed", tools: listed };
+		if (a.tools) return { kind: "listed", tools: listed };
 		if (excluded.length > 0) return { kind: "allExcept", tools: excluded };
 		return { kind: "all", builtIn: a.source === "built-in" || isPathAtOrUnder(a.source, BUNDLED_AGENTS_DIR) };
 	};

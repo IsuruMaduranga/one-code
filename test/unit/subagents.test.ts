@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { requireText } from "../../extensions/lib/profile/profile.ts";
 import { projectConfigDir, userConfigDir } from "../../extensions/lib/profile/sources.ts";
-import { agentDirs, agentSourcesStamp, childToolAllowlist, discoverAgents, parseAgentFile, parseToolList, usableAllowlistedTools } from "../../extensions/lib/agents/agent-catalog.ts";
+import { agentDirs, agentSourcesStamp, agentToolOptions, ALLOWLIST_ESSENTIALS, childToolAllowlist, discoverAgents, parseAgentFile, parseToolList, unusableAllowlistError, usableAllowlistedTools } from "../../extensions/lib/agents/agent-catalog.ts";
 import { subagentResultText } from "../../extensions/lib/agents/subagent-text.ts";
 
 
@@ -29,9 +29,8 @@ You review code.`,
 		});
 	});
 
-	it("accepts a yaml list for tools and omits an empty list", () => {
+	it("accepts a yaml list for tools", () => {
 		expect(parseAgentFile("/x/a.md", "---\ntools:\n  - read\n  - ls\n---\nbody")?.tools).toEqual(["read", "ls"]);
-		expect(parseAgentFile("/x/b.md", "---\ntools:\n---\nbody")?.tools).toBeUndefined();
 	});
 
 	it("reads Claude Code's disallowedTools denylist (the all-except grant shape), normalized to pi names", () => {
@@ -71,6 +70,16 @@ You review code.`,
 	it('reads tools: "*" as all tools, as Claude Code does, instead of an allowlist that matches nothing', () => {
 		expect(parseAgentFile("/x/a.md", '---\ntools: "*"\n---\nbody')?.tools).toBeUndefined();
 		expect(parseAgentFile("/x/b.md", "---\ntools:\n  - Read\n  - \"*\"\n---\nbody")?.tools).toBeUndefined();
+	});
+
+	it("grants no tool for a tools key left empty, and every tool only without the key", () => {
+		for (const line of ["tools: []", "tools:", 'tools: ""']) {
+			const agent = parseAgentFile("/x/thinker.md", `---\ndescription: d\n${line}\n---\nbody`);
+			expect(agent?.tools, line).toEqual([]);
+			expect(agentToolOptions(agent).tools, line).toEqual(ALLOWLIST_ESSENTIALS);
+			expect(unusableAllowlistError(agent, ["read"]), line).toBeUndefined();
+		}
+		expect(parseAgentFile("/x/all.md", "---\ndescription: d\n---\nbody")?.tools).toBeUndefined();
 	});
 
 	it("removes the whole tool for a rule-shaped disallowedTools entry, as Claude Code does", () => {
