@@ -33,8 +33,8 @@ The gate uses your rules, the target of the call, and your permission mode.
 A handful of tools are always allowed because other tools sit behind them:
 `tool_search`, `skill`, `Agent`, `SendMessage`, `list_agents`, `workflow`,
 `ask_user_question`, `lsp_diagnostics`, `list_mcp_resources`, the task-list
-tools, `cron_list`, `cron_delete`, and the plan-mode tools. The tool calls
-these tools make in turn (a subagent's own edits, for example) are still
+tools, `task_stop`, `yield`, `cron_list`, `cron_delete`, and the plan-mode
+tools. The tool calls these tools make in turn (a subagent's own edits, for example) are still
 gated. `cron_create` and `schedule_wakeup` are allowed too, except in auto
 mode, where the classifier reviews what the scheduled prompt asks for unless an
 allow rule names the tool, as in Claude Code. A fired prompt's own tool calls
@@ -438,6 +438,7 @@ configurations or also future servers from the same configuration directory.
 | MCP servers in `.mcp.json`, `.pi/mcp.json`, or `.claude/settings.local.json` | Before connecting unapproved servers. See [Approve a project's servers](skills-plugins-and-mcp.md#approve-a-projects-servers). | `~/.onecode/mcp/project-approvals.json` |
 | `permissions.allow` rules in the project's settings files | The first time such a rule would decide a call: "Trust this repository's allow rules?" | `~/.onecode/permissions/project-allow-approvals.json` |
 | `permissions.additionalDirectories` in the project's settings files | The first time a read inside one of them would skip a prompt. The same question covers the project's allow rules. | `~/.onecode/permissions/project-allow-approvals.json` |
+| The language servers `rust-analyzer` and `jdtls`, which run the project's own build code (and `typescript-language-server` while the command sandbox is on) | The first time one would start in the project: "Start rust-analyzer in this project?". `/lsp trust` answers yes ahead of time. In a run with no terminal interface they stay off. | `~/.onecode/lsp/trusted-projects.json` |
 
 `deny` and `ask` rules from a project never prompt; they only tighten the
 gate. Hooks and servers from your user settings, managed settings, or an
