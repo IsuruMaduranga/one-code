@@ -116,6 +116,23 @@ describe("a Read rule on a folder named like a subcommand", () => {
 	});
 });
 
+describe("a Read rule and the words of a search", () => {
+	const verdict = (subject: string) => decide({ toolName: "bash", subject, cwd: process.cwd(), mode: "default", deny: parseRules(["Read(./key)", "Read(./private/**)"]), ask: [], allow: parseRules(["Bash"]) }).decision;
+
+	it("counts an input redirect for any command", () => {
+		expect(verdict("xxd -p < key")).not.toBe("allow");
+		expect(verdict("xxd -p < other")).toBe("allow");
+	});
+
+	it("knows the pattern from the files, however the pattern is given", () => {
+		for (const command of [
+			"grep -e. private/x", "grep -ePAT private/x", "grep -e PAT private/x", "grep -rne PAT private/x", "grep --regexp=. private/x", "grep --regexp . private/x",
+			"grep -f private/x docs/a.md", "grep -fprivate/x docs/a.md", "grep --file=private/x docs/a.md", "grep -- -x private/x", "rg --files private/x", "grep x private/x",
+		]) expect(verdict(command), command).not.toBe("allow");
+		for (const command of ["grep private/x docs/a.md", "grep -e private/x docs/a.md", "grep --regexp=private/x docs/a.md", "grep -- private/x docs/a.md"]) expect(verdict(command), command).toBe("allow");
+	});
+});
+
 describe("a line that changes folder many times", () => {
 	it("is judged without the work doubling at every cd", () => {
 		const command = Array.from({ length: 40 }, (_, i) => `cd packages/p${i} && npm test && cd ../..`).join("\n");

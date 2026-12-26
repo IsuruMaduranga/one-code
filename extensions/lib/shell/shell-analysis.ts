@@ -190,11 +190,29 @@ const NO_FILE_OPERANDS = new Set([
  */
 const PATTERN_FIRST_COMMANDS = new Set(["grep", "egrep", "fgrep", "rg"]);
 
-/** The arguments of a command that may name a file: none of `echo`'s, and all but the pattern of `grep`'s. */
-export function fileArguments(command: string, args: readonly Token[]): readonly Token[] {
+/**
+ * The words of a command that may name a file: none of `echo`'s, and all but
+ * the pattern of `grep`'s, which is its first operand unless an option gives
+ * it (`-e PAT`, `-f FILE`; `rg --files` takes none). A file attached to its
+ * option (`-fFILE`) is a word of its own here.
+ */
+export function fileArguments(command: string, args: readonly Token[]): readonly { value: string }[] {
 	if (NO_FILE_OPERANDS.has(command)) return [];
-	const pattern = PATTERN_FIRST_COMMANDS.has(command) ? args.find((arg) => !arg.value.startsWith("-")) : undefined;
-	return args.filter((arg) => arg !== pattern);
+	if (!PATTERN_FIRST_COMMANDS.has(command)) return args;
+	const check = checkOptions(READ_ONLY_SPECS[command], args);
+	// Options the table does not know: nothing says which word is the pattern.
+	if (!check.ok) return args;
+	const { positionals, fileValues, seen } = check.parsed;
+	const given = seen.has("--files") || [...seen].some((option) => PATTERN_OPTIONS.has(option));
+	const operands = new Set<{ value: string }>([...positionals, ...fileValues]);
+	return [
+		...args.filter((arg, at) => {
+			if (operands.has(arg)) return given || arg !== positionals[0];
+			// The word after `-e`, or one attached to it, is a pattern.
+			return !/^(?:-[A-Za-z]*e|--regexp)$/.test(args[at - 1]?.value ?? "") && !/^(?:-e.|--regexp=)/.test(arg.value);
+		}),
+		...fileValues.filter((word) => !(args as readonly { value: string }[]).includes(word)),
+	];
 }
 
 /**

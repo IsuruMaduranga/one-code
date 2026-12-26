@@ -1678,7 +1678,7 @@ export function decide(params: DecideInput): Decision {
 	/**
 	 * The paths a bash line's words may name to read: each input redirect and
 	 * operand, from the working directory and from the folder the line has moved
-	 * to by then. A word may be no path at all: a bare one counts only for a
+	 * to by then. An operand may be no path at all: a bare one counts only for a
 	 * command known to take files (`cat build`, not `npm run build`).
 	 */
 	const lineReads = (): { absolute: string; resolved?: string }[] => {
@@ -1689,9 +1689,12 @@ export function decide(params: DecideInput): Decision {
 			const { command, args } = resolvePayload(leadTokens(segment));
 			const folder = folders.get(segment);
 			const takesFiles = gateKnowsCommand(command);
-			for (const { value } of [...segment.inputs, ...fileArguments(command, args)]) {
-				const word = value.replace(/^-[^=]*=/, "");
-				if (!/[/\\.]/.test(word) && !takesFiles) continue;
+			// An input redirect is always a file, whatever the command.
+			const words = [
+				...segment.inputs.map(({ value }) => value),
+				...fileArguments(command, args).map(({ value }) => value.replace(/^-[^=]*=/, "")).filter((word) => takesFiles || /[/\\.]/.test(word)),
+			];
+			for (const word of words) {
 				for (const from of new Set([cwd, folder])) {
 					const absolute = bashOperandPath(from, word, home);
 					reads.push({ absolute, resolved: resolveForContainment(absolute) });
