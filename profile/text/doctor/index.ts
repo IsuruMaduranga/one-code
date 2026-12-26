@@ -1,5 +1,5 @@
 /**
- * One Code's doctor text (the profile's `text.doctor`): the `/doctor fix`
+ * One Code's doctor text (the profile's `text.doctor`): the `/doctor`
  * prompt (fix-prompt.ts).
  */
 

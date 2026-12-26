@@ -410,7 +410,7 @@ export function collectCompat(input: CompatInput): CompatReport {
 		const warning = claudeMdLimitWarning(basename(path), chars);
 		// A skipped file's warning above already names it.
 		if (warning && !skippedPaths.has(path)) {
-			findings.push({ level: "warn", text: `${shortenHome(path, home)}: ${warning}`, fix: `Trim it below ${CLAUDE_MD_CHAR_LIMIT / 1000}k chars${featureEnabled("doctor") ? ", or run /doctor fix to have the model propose what to cut" : ""}.` });
+			findings.push({ level: "warn", text: `${shortenHome(path, home)}: ${warning}`, fix: `Trim it below ${CLAUDE_MD_CHAR_LIMIT / 1000}k chars${featureEnabled("doctor") ? ", or run /doctor to have the model propose what to cut" : ""}.` });
 		}
 		return { path, descriptor, chars, overLimit: warning !== null };
 	});
