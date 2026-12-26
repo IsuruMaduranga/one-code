@@ -97,3 +97,11 @@ describe("words the walker lost or misspelled", () => {
 	});
 });
 
+describe("deny forms", () => {
+	it("see past NAME+=value and NAME[i]=value, eval -- and ${ cmd; }", () => {
+		for (const command of ["A+=b rm x", "A[1]=b rm x", "env A+=b rm x", 'eval -- "rm x"', "echo ${ rm x; }"]) expect(denied(command), command).toBe(true);
+		expect(verdict("LANG+=/x ls")).toBe("escalate");
+		expect(verdict("LANG=C ls")).toBe("safe");
+	});
+});
+

@@ -645,8 +645,7 @@ export function resolvePayload(tokens: Token[], reading: "strict" | "wide" = "st
 	for (;;) {
 		// Leading `VAR=value` assignments are not the command.
 		for (; index < tokens.length; index++) {
-			const assigned = /^([A-Za-z_][A-Za-z0-9_]*)=/.exec(tokens[index].value);
-			if (!assigned) break;
+			if (assignedName(tokens[index].value) === undefined) break;
 			// Before the first word the caller judges it; after a wrapper (`env NAME=value cmd`) nothing else does.
 			if (payload.peeled.length > 0 && !isInertAssignment(tokens[index].value)) payload.opaque.push(tokens[index].value);
 		}
@@ -809,6 +808,11 @@ function looksLikePath(value: string): boolean {
 	return value.startsWith("/") || value.includes("/");
 }
 
+/** The variable a `NAME=value`, `NAME+=value` or `NAME[index]=value` word assigns, or undefined for any other word. */
+function assignedName(word: string): string | undefined {
+	return /^([A-Za-z_][A-Za-z0-9_]*)(?:\[[^\]]*\])?\+?=/.exec(word)?.[1];
+}
+
 /** Leading assignments that change nothing a command runs or reads: locale and display only. */
 const INERT_ASSIGNMENTS = /^(LANG|LANGUAGE|LC_[A-Z]+|TZ|NO_COLOR|FORCE_COLOR|CLICOLOR|CLICOLOR_FORCE|TERM|COLUMNS|LINES)$/;
 
@@ -827,6 +831,7 @@ function isInertValue(name: string, value: string): boolean {
 /** Whether a `NAME=value` word sets an inert variable to a value that keeps it inert. */
 function isInertAssignment(word: string): boolean {
 	const eq = word.indexOf("=");
+	// `TZ+=x` and `TZ[0]=x` keep their `+` and index here, so neither is an inert name.
 	const name = word.slice(0, eq);
 	return INERT_ASSIGNMENTS.test(name) && isInertValue(name, word.slice(eq + 1));
 }
@@ -1421,8 +1426,8 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 		// a bare `PATH=./bin` segment changes which program every later word runs.
 		// Only locale and display variables are inert (SECURITY-REVIEW-2026-09-23 H2).
 		for (const token of segment.tokens) {
-			const assigned = /^([A-Za-z_][A-Za-z0-9_]*)=/.exec(token.value)?.[1];
-			if (!assigned) break;
+			const assigned = assignedName(token.value);
+			if (assigned === undefined) break;
 			if (!isInertAssignment(token.value)) escalate(`sets ${assigned}, which can change what the command runs or reads`);
 		}
 

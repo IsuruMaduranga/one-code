@@ -390,7 +390,7 @@ function braceExpansions(line: string, walk: FormsWalk): string[] {
  */
 function roughPieces(line: string): string[] {
 	return line
-		.split(/[;&|\n()`]|\$\(|[<>]\(/)
+		.split(/[;&|\n()`]|\$\(|\$\{(?=\s)|[<>]\(/)
 		.map((piece) => piece.trim())
 		.filter((piece) => piece && piece !== line);
 }
@@ -476,7 +476,7 @@ function expandForms(command: string, walk: FormsWalk): string[] {
 			nested.push(...(inlineShellScripts(args, "wide") ?? []).filter(Boolean));
 		}
 		// `eval` runs its arguments joined into one command line.
-		if (payload.command === "eval") nested.push(args.join(" "));
+		if (payload.command === "eval") nested.push((args[0] === "--" ? args.slice(1) : args).join(" "));
 		// `trap 'cmd' EXIT` runs its first argument later, as a command line.
 		if (payload.command === "trap") {
 			const handler = args[args[0] === "--" ? 1 : 0];
