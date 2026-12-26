@@ -1696,6 +1696,10 @@ export function analyzeShellCommand({ command, cwd, home, protectedDirs = [], re
 					if (sourceResolved !== undefined && touchesGuardedPath(sourceResolved, bashOperandPath(effectiveCwd, target, home), guarded)) {
 						escalate(`${name === "cp" ? "copies" : "moves"} ${source.value} to ${target}, which puts files on a protected, credential or execution-primitive path`);
 					}
+					// macOS's `cp -r` follows the links inside the directory it copies (`-R` and GNU's `-r` copy the links).
+					if (name === "cp" && process.platform === "darwin" && sourceResolved !== undefined && args.some((token) => /^-[A-Za-z]*r/.test(token.value)) && touchesGuardedPath(sourceResolved, sourceResolved, (_path, entry) => entry.isSymbolicLink())) {
+						escalate(`copies ${source.value} with -r, which reads through the links inside it`);
+					}
 				}
 			}
 		} else if (isDelete) {

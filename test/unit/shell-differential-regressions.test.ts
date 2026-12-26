@@ -132,3 +132,14 @@ describe("a .. after a linked directory", () => {
 		for (const command of ["cat ./sub/../a.txt", "cat ../proj/a.txt"]) expect(verdict(command), command).toBe("safe");
 	});
 });
+
+describe("a copied directory that holds a link", () => {
+	it("is not contained where cp -r follows the link", () => {
+		mkdirSync(join(cwd, "tree"));
+		const contained = (command: string) => analyzeShellCommand({ command, cwd, home: "/home/u" }).containedNonNetwork;
+		expect(contained("cp -r tree copy")).toBe(true);
+		symlinkSync(join(cwd, "link"), join(cwd, "tree", "inner"), process.platform === "win32" ? "junction" : "dir");
+		for (const command of ["cp -r tree copy", "cp -pr tree copy"]) expect(contained(command), command).toBe(process.platform !== "darwin");
+		expect(contained("cp -R tree copy")).toBe(true);
+	});
+});
