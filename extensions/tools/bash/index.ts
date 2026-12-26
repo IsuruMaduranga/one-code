@@ -22,11 +22,11 @@ import { feature } from "../../lib/profile/feature.ts";
 import { searchToolsEnabled } from "../../lib/models/model-tier.ts";
 import { join } from "node:path";
 import type { BashSpawnContext, ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { createBashToolDefinition, createLocalBashOperations, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { createBashToolDefinition, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { childProcessEnv, LAUNCHER_ENV_VAR } from "../../lib/app/app-launch.mjs";
 import { perCwd } from "../../lib/core/per-cwd.ts";
-import { bashSpawn, piShellEnv, withChildProcessEnv } from "../../lib/shell-run/shell-spawn.ts";
+import { bashSpawn, createBashOperations, piShellEnv, withChildProcessEnv } from "../../lib/shell-run/shell-spawn.ts";
 import { detachable } from "../../lib/shell-run/foreground-run.ts";
 import { registerShellTool, sandboxParams } from "../../lib/shell-run/shell-tool.ts";
 import { type DescriptionForm, followDescriptionForm } from "../../lib/profile/tool-variants.ts";
@@ -99,8 +99,8 @@ export function bashTool(pi: ExtensionAPI, { announce }: { announce: boolean }) 
 		parameters: bashParams(text.bashParams, text.sandbox),
 		sandboxText: () => text.sandbox,
 		base,
-		// pi's own local executor, wrapped so a running command can be sent to the background (lib/shell-run/foreground-run.ts).
-		foreground: perCwd((cwd: string) => createBashToolDefinition(cwd, { shellPath, spawnHook, operations: detachable(createLocalBashOperations({ shellPath })) })),
+		// The session's bash, wrapped so a running command can be sent to the background (lib/shell-run/foreground-run.ts).
+		foreground: perCwd((cwd: string) => createBashToolDefinition(cwd, { shellPath, spawnHook, operations: detachable(createBashOperations()) })),
 		guard: bashGuardBlock,
 		words: () => shellResultText(view.live),
 		backgroundShell: () => bash.spawn,
@@ -129,7 +129,7 @@ export function bashTool(pi: ExtensionAPI, { announce }: { announce: boolean }) 
 	pi.on("user_bash", (event, ctx) => {
 		const app = process.env[LAUNCHER_ENV_VAR] !== undefined;
 		if (!app) return undefined;
-		const operations = withChildProcessEnv(createLocalBashOperations({ shellPath }), () => piShellEnv(join(getAgentDir(), "bin")));
+		const operations = withChildProcessEnv(createBashOperations(), () => piShellEnv(join(getAgentDir(), "bin")));
 		if (!turnAfterBashAllowed({ app, mode: ctx.mode })) return { operations };
 		const request: UserBashTurnRequest = { command: event.command, excludeFromContext: event.excludeFromContext };
 		pi.events.emit(USER_BASH_CHANNEL, request);

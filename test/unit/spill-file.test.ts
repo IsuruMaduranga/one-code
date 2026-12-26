@@ -10,8 +10,9 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { createBashToolDefinition, createLocalBashOperations } from "@earendil-works/pi-coding-agent";
+import { createBashToolDefinition } from "@earendil-works/pi-coding-agent";
 import { detachable, ForegroundRun } from "../../extensions/lib/shell-run/foreground-run.ts";
+import { createBashOperations } from "../../extensions/lib/shell-run/shell-spawn.ts";
 import { boundSpillIn, dropSpill, keepSpillReadable, overLimitError, piSpillPath } from "../../extensions/lib/shell-run/spill-file.ts";
 import { decide } from "../../extensions/lib/rules/matcher.ts";
 import { createFakeCtx } from "./helpers/fake-pi.ts";
@@ -49,7 +50,7 @@ const savedPath = (text: string) =>
 const previewHeading = () => `${toolResultsText.previewHeading({ kb: 2 })}\n`;
 
 describe("a foreground run past the output limit", () => {
-	const limited = createBashToolDefinition(cwd, { operations: detachable(createLocalBashOperations({})) });
+	const limited = createBashToolDefinition(cwd, { operations: detachable(createBashOperations()) });
 	const text = { earlierTruncated: "", spoolLost: () => "", emptyOutput: "" };
 
 	it("ends with the end of its output and the limit, and leaves no spill file", async () => {

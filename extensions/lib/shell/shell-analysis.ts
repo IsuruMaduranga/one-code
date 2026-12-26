@@ -231,10 +231,10 @@ function searchesHidden(words: readonly string[]): boolean {
  * A file glob of `grep --include` or `rg -g` as a test on a base name;
  * undefined for one this reads no further (a path, a class, a `?`, for
  * `grep` a brace, which it takes as a plain character, and one of many
- * stars, whose test on a long name could take minutes).
+ * stars or braces, whose test on a long name could take minutes).
  */
 function nameGlob(glob: string, braces: boolean, ignoreCase: boolean): RegExp | undefined {
-	if (/[/?[\]\\]/.test(glob) || (!braces && /[{}]/.test(glob)) || (glob.match(/\*+/g) ?? []).length > 3) return undefined;
+	if (/[/?[\]\\]/.test(glob) || (!braces && /[{}]/.test(glob)) || (glob.match(/\*+|\{/g) ?? []).length > 3) return undefined;
 	const source = glob.replace(/[.+^$()|]/g, "\\$&").replace(/\*+/g, ".*").replace(/\{([^{}]*)\}/g, (_, words: string) => `(?:${words.replace(/,/g, "|")})`);
 	return /[{}]/.test(source) ? undefined : new RegExp(`^${source}$`, ignoreCase ? "i" : "");
 }
