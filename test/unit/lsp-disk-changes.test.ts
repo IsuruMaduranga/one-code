@@ -131,6 +131,15 @@ describe("files changed on disk", () => {
 		expect([...client.allDiagnostics().keys()]).toEqual([pathToUri(file)]);
 	});
 
+	it("rejects a diagnostic read when the server exits instead of answering", async () => {
+		const file = join(dir, "broken.src");
+		write(file, "broken");
+		await client.request("test/holdDiagnostics", null);
+		const read = client.getDiagnostics(file, "src", 5000);
+		client.request("test/crash", null).catch(() => {});
+		await expect(read).rejects.toMatchObject({ failure: { kind: "exited", code: 3 } });
+	});
+
 	it("withholds the previous publication after a refresh and keeps it for an explicit timeout", async () => {
 		const file = join(dir, "refreshed.src");
 		const uri = pathToUri(file);

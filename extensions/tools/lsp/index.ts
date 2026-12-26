@@ -55,7 +55,7 @@ import { activeProfile, requireText } from "../../lib/profile/profile.ts";
 import type { ResolvedFixHints, ResolvedLanguageServer } from "../../lib/profile/language-servers.ts";
 import { withFixHints } from "./fix-hints.ts";
 import { LSP_FILES_CHANGED_CHANNEL, LSP_REQUEST_CHANNEL, type LspFilesChangedEvent, type LspRequestEvent } from "./request-channel.ts";
-import { failureOf } from "./failure.ts";
+import { failureOf, LspFailureError } from "./failure.ts";
 import type { LspFailure } from "./text.ts";
 import { lspResultText } from "./text.ts";
 
@@ -397,7 +397,8 @@ function lspExtension(pi: ExtensionAPI) {
 						try {
 							return { all: await client.getDiagnostics(path, target.languageId) };
 						} catch (error) {
-							if (error instanceof Error) error.message = lspResultText.diagnostics.readError(error as NodeJS.ErrnoException);
+							if (error instanceof LspFailureError) error.message = lspResultText.failure(error.failure);
+							else if (error instanceof Error) error.message = lspResultText.diagnostics.readError(error as NodeJS.ErrnoException);
 							throw error;
 						}
 					})

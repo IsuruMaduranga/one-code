@@ -6,7 +6,8 @@
  * `test/publishDiagnostics` sends the supplied publication. The server
  * publishes nothing on `didClose`, as a server that leaves a closed file's
  * diagnostics standing does. It refuses `test/refuse` with a JSON-RPC error
- * that carries `data`, the way a server reports an unknown method.
+ * that carries `data`, the way a server reports an unknown method, and exits
+ * with code 3 on `test/crash`.
  *
  * `PID_FILE` in its environment makes it write its pid there. `STUBBORN=1`
  * makes it ignore `exit` and a closed stdin, as a JVM server behind a
@@ -47,6 +48,7 @@ process.stdin.on("data", (chunk) => {
 			send({ id: message.id, result: null });
 		}
 		else if (message.method === "test/refuse") send({ id: message.id, error: { code: -32601, message: "Internal error.", data: { detail: "Unsupported request: test/refuse" } } });
+		else if (message.method === "test/crash") process.exit(3);
 		else if (message.method === "shutdown") send({ id: message.id, result: null });
 		else if (message.method === "exit") { if (process.env.STUBBORN === "launcher") { if (process.ppid === launcherPid) process.kill(launcherPid); } else if (!process.env.STUBBORN) process.exit(0); }
 		else if (message.id === undefined && message.method !== "initialized") {

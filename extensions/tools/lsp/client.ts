@@ -441,7 +441,7 @@ export class LspClient {
 	 * Syncs the file, waits for the server's next diagnostics publication, and
 	 * returns what it reported. Servers publish asynchronously and some republish
 	 * nothing when a file is unchanged, hence the timeout plus last-known
-	 * fallback.
+	 * fallback. A server that exits instead of answering rejects.
 	 */
 	async getDiagnostics(path: string, languageId: string, timeoutMs = DIAGNOSTICS_TIMEOUT_MS): Promise<LspDiagnostic[]> {
 		const uri = pathToUri(path);
@@ -455,6 +455,8 @@ export class LspClient {
 		const publication = this.diagnostics.get(uri);
 		if (pushed || !publication || publication.awaitingPublish) {
 			await this.waitForPublish(uri, timeoutMs);
+			// The server's exit ends the wait too, and no answer from it is not a clean file.
+			if (!this.isRunning) throw new LspFailureError(this.failure ?? { kind: "exitedQuietly" });
 		}
 		return this.diagnostics.get(uri)?.items ?? [];
 	}
