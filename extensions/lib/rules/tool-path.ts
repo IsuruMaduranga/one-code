@@ -27,7 +27,7 @@ import { lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compareVersions } from "../app/pi-version.ts";
+import { compareVersions, TESTED_PI_MIN } from "../app/pi-version.ts";
 import { processState } from "../profile/process-state.ts";
 
 const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
@@ -38,11 +38,13 @@ const reading = () => processState("tool-path:reading", () => ({ asWritten: true
 /**
  * Set the reading from the running pi's version. The permissions extension
  * does it as it loads: no session runs without it, and child sessions share
- * the process. Unset, the reading is the tested pi's.
+ * the process. Unset, the reading is the tested pi's, and so it is for a
+ * version that cannot be parsed or is below the supported minimum: pi says
+ * `0.0.0` when it cannot read its own package.json.
  */
 export function readToolPathsAsPi(piVersion: string): void {
-	const order = compareVersions(piVersion, "1.11.0");
-	reading().asWritten = order === undefined || order >= 0;
+	const atLeast = (version: string) => (compareVersions(piVersion, version) ?? 0) >= 0;
+	reading().asWritten = atLeast("1.11.0") || !atLeast(TESTED_PI_MIN);
 }
 
 /** pi's `normalizeWindowsShellPath`: `/c/x`, `/mnt/c/x`, `/cygdrive/c/x` to `C:\x`. */
