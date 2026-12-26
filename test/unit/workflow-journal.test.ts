@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { appendFileSync, mkdtempSync } from "node:fs";
 import os from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -40,6 +40,14 @@ describe("journal file round-trip", () => {
 		const entries = readJournal(path);
 		expect(entries).toHaveLength(2);
 		expect(entries[1].result.value).toBe("result 1");
+	});
+
+	it("keeps the entry a resumed run writes after a torn line", () => {
+		const path = join(mkdtempSync(join(os.tmpdir(), "wf-journal-")), "journal.jsonl");
+		appendJournal(path, entry(0, "aaa"));
+		appendFileSync(path, JSON.stringify(entry(1, "bbb")).slice(0, 40));
+		appendJournal(path, entry(1, "bbb"));
+		expect(readJournal(path).map((e) => e.callIndex)).toEqual([0, 1]);
 	});
 
 	it("returns [] for a missing file", () => {
