@@ -14,6 +14,7 @@ import { brand } from "../../lib/profile/brand.mjs";
 import { join } from "node:path";
 import { CONFIG_DIR_NAME, ModelRegistry, ModelRuntime, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { keepView, replacedBuiltinsView } from "./builtins.ts";
+import { modelSpec } from "../../lib/models/model-policy.ts";
 import { productStateDir } from "../../lib/profile/paths.ts";
 import { featureEnabled, profileSummary } from "../../lib/profile/profile.ts";
 import { loadPermissionSettings } from "../../lib/rules/settings.ts";
@@ -53,12 +54,14 @@ export async function collectDoctorCliReport(options: DoctorCliOptions): Promise
 	const defaultProvider = settings.getDefaultProvider();
 	const defaultModel = settings.getDefaultModel();
 	const saved = defaultProvider && defaultModel ? registry.find(defaultProvider, defaultModel) : undefined;
-	const session: SessionView = saved
-		? { model: saved, modelSource: "default-setting" }
-		: available[0]
-			? { model: available[0], modelSource: "first-available" }
-			: { modelSource: "none" };
-	session.thinkingLevel = settings.getDefaultThinkingLevel();
+	// pi starts on the saved default only while its provider has credentials (its findInitialModel).
+	const session: SessionView =
+		saved && registry.hasConfiguredAuth(saved)
+			? { model: saved, modelSource: "default-setting" }
+			: available[0]
+				? { model: available[0], modelSource: "first-available", ...(saved ? { unusableDefault: modelSpec(saved) } : {}) }
+				: { modelSource: "none" };
+	session.thinkingLevel = (session.model && settings.getModelThinkingLevel(session.model.provider, session.model.id)) ?? settings.getDefaultThinkingLevel();
 	const permissions = loadPermissionSettings(cwd, home);
 	session.permission = {
 		mode: permissions.defaultMode ?? "auto",

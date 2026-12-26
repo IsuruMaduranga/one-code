@@ -156,7 +156,7 @@ export function modelsSection(facts: ModelFacts, session: SessionView, findings:
 			: session.modelSource === "default-setting"
 				? "saved default; the next start uses it"
 				: session.modelSource === "first-available"
-					? "no saved default — pi picks the first available model at startup"
+					? `${session.unusableDefault ? `the saved default ${session.unusableDefault} has no credentials` : "no saved default"} — pi picks the first available model at startup`
 					: "";
 	const details = [priceLabel(main), contextLabel(main.contextWindow), sourceNote].filter(Boolean).join(" · ");
 	lines.push({ text: `Main: ${modelSpec(main)} — ${details}`, level: "ok" });

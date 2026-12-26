@@ -117,6 +117,8 @@ export interface SessionView {
 	promptTier?: PromptTier;
 	/** Where `model` came from: the running session, pi's saved default, or nowhere. */
 	modelSource: "session" | "default-setting" | "first-available" | "none";
+	/** With `first-available`: the saved default pi passes over, because its provider has no credentials. */
+	unusableDefault?: string;
 	thinkingLevel?: string;
 	permission?: { mode: string; classifier?: string; pinned?: boolean; source?: string };
 	mcp?: McpStatusEvent;
