@@ -7,6 +7,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CLASSIFIER_TOOL_META } from "../../extensions/safety/permissions/auto-mode/history.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { brand, envName } from "../../extensions/lib/profile/brand.mjs";
 import { MODE_CHANNEL } from "../../extensions/lib/rules/plan-mode-channels.ts";
@@ -113,5 +114,21 @@ describe("a write through a symlink on a model without the fast paths", () => {
 		expect(await call("auto", "write", { path: "docs/b.md", content: "" })).toBeUndefined();
 		expect(await call("auto", "write", { path: "Makefile", content: "" })).toBeDefined();
 		expect(await call("auto", "write", { path: "notes", content: "" })).toBeDefined();
+	});
+});
+
+describe("what the classifier is told of a refusal", () => {
+	const denied = (call: Awaited<ReturnType<typeof gate>>) => call.entries.filter((entry) => entry.customType === CLASSIFIER_TOOL_META && "deniedSubject" in (entry.data as object)).map((entry) => entry.data);
+
+	it("records a call the user's own deny rule refused", async () => {
+		const call = await gate({ deny: ["Read(secrets/**)"] });
+		await call("auto", "read", { path: "secrets/key.txt" });
+		expect(denied(call)).toMatchObject([{ rule: "Read(secrets/**)" }]);
+	});
+
+	it("does not call an outside read under the block setting a deny rule", async () => {
+		const call = await gate({ blockReadsOutsideWorkingDirectories: true });
+		expect(await call("auto", "read", { path: join(tmpdir(), "elsewhere.txt") })).toBeDefined();
+		expect(denied(call)).toEqual([]);
 	});
 });

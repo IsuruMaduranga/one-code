@@ -699,14 +699,13 @@ function permissionsExtension(pi: ExtensionAPI) {
 	/**
 	 * Record a rule denial as its own `denied` transcript line, so the classifier
 	 * can see that the user's rules already refused this class of action (it also
-	 * switches on the stage-2 denial addendum). Rule denials only — a plan-mode,
-	 * protected-path, working-dir or dontAsk block is a mode fact, not a standing
-	 * user decision about a class of action, and each already has its own
-	 * model-facing text.
+	 * switches on the stage-2 denial addendum). Rule denials only: any other
+	 * block (a protected path, an outside read under the block setting, a tool
+	 * the profile turned off, a secret file) is no rule of the user's about a
+	 * class of action, and each already has its own model-facing text.
 	 */
 	const recordRuleDenial = (result: { cause?: string; rule?: { raw?: string } }, toolCallId: string, subject: string) => {
-		if (mode !== "auto") return;
-		if (result.cause === "plan-mode" || result.cause === "protected-path" || result.cause === "working-dir" || result.cause === "mode") return;
+		if (mode !== "auto" || result.cause !== "rule") return;
 		pi.appendEntry(CLASSIFIER_TOOL_META, { toolCallId, deniedSubject: subject, rule: result.rule?.raw ?? "deny" });
 	};
 
