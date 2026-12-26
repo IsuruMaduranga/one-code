@@ -36,7 +36,7 @@ that explains it.
 | `/plugins` | Browse, install, and toggle plugins and marketplaces. | [Plugins](skills-plugins-and-mcp.md#plugins) |
 | `/mcp` | Manage MCP servers: status, reconnect, authenticate, enable, disable. | [MCP servers](skills-plugins-and-mcp.md#manage-servers) |
 | `/config` | Open the settings panel: turn optional features on or off, change One Code's settings, and change this project's external instruction import approval. | [The /config panel](configuration.md#the-config-panel) |
-| `/lsp` | Show language-server status. | [Language servers](configuration.md#language-server-diagnostics) |
+| `/lsp`, `/lsp trust` | Show language-server status, or trust this project so `rust-analyzer` and `jdtls` may start. | [Language servers](configuration.md#language-server-diagnostics) |
 | `/permissions` | Open the permissions panel: approve calls auto mode denied, and manage rules, auto-mode rules, and workspace directories. | [Manage permissions in the panel](permissions-modes-and-auto-mode.md#manage-permissions-in-the-panel) |
 | `/add-dir [path]` | Add a workspace directory, for this session or remembered. | [Workspace directories](permissions-modes-and-auto-mode.md#workspace-directories) |
 | `/sandbox` | Open the sandbox panel: choose how shell commands are sandboxed and see the rules in force. | [The /sandbox panel](sandbox.md#the-sandbox-panel) |
@@ -48,12 +48,13 @@ that explains it.
 | `/memory` | Open an instruction file or the memory folder, turn auto-memory on or off, or switch config sources. | [Memory](sessions-and-context.md#memory) |
 | `/artifacts` | Pick a saved artifact to open, save to `~/Downloads`, or delete, or open the gallery. | [Artifacts](tools.md#artifacts) |
 | `/tasks` | List background shells, running agents and the agents you've viewed; open or stop one. | [Talk to an agent](subagents-and-workflows.md#talk-to-an-agent) |
+| `/btw <question>` | Ask a side question, answered from the current context while the main agent keeps working. **f** in the answer panel forks it into an agent. | [Talk to an agent](subagents-and-workflows.md#talk-to-an-agent) |
 | `/background` | List background tasks. | [Background](tasks-and-background-work.md#the-background-list) |
 | `/loop <interval> <task>` | Repeat a task at a fixed interval (`5m`, `2h`, `1d`, or `… every 20m`). Ask the model to stop it. | [Loops](tasks-and-background-work.md#scheduled-wake-ups-and-loops) |
 | `/loop <task>` | Repeat a task, letting the model choose the pace. | |
 | `/loop`, `/loop <interval>` | Run the autonomous check, or the tasks in `.claude/loop.md`, on a loop. | |
 | `/tools-deferred` | List deferred tools and whether each is loaded. | [Tools](tools.md#eager-and-deferred-tools) |
-| `/context` | Show what fills the context window: a grid and an estimate by category, then the tools, instruction files, and skills that take the space. It runs no model call; its text goes to the model with your next prompt, like other command output. | [The context window](sessions-and-context.md#the-context-window) |
+| `/context` | Show what fills the context window: a grid and an estimate by category, then the tools, instruction files, and skills that take the space (`/context all` expands every list). It runs no model call; its text goes to the model with your next prompt, like other command output. | [The context window](sessions-and-context.md#the-context-window) |
 | `/init` | Have the model write a `CLAUDE.md` for the project. | [CLAUDE.md](bring-your-claude-code-setup.md#project-instructions-claudemd) |
 | `/clear` | Start a new session (pi's `/new`); the model is told. | [Sessions](sessions-and-context.md#start-over) |
 | `/exit` | Quit (pi's `/quit`). | |
@@ -80,7 +81,8 @@ These come from pi and are available in every One Code session.
 | `/trust` | Save the project trust decision for pi's own project resources. |
 | `/copy` | Copy the last reply to the clipboard. |
 | `/export [file]`, `/import <file>` | Export the session to HTML or JSONL; import a JSONL session. |
-| `/share` | Upload the session as a private GitHub gist. |
+| `/share` | Share the session through Radius when you're signed in to it, otherwise as a private GitHub gist. |
+| `/bug [description]` | Report a bug to the pi developers. |
 | `/reload` | Reload extensions, skills, prompts, themes, and context files. |
 | `/hotkeys` | Show every keyboard shortcut. |
 | `/changelog` | Show pi's version history. |
@@ -97,7 +99,7 @@ These come from pi and are available in every One Code session.
 | **ctrl+x** then **ctrl+k**, twice | Stop every running background agent. Works from the prompt; the first press asks, a second within three seconds stops them. |
 | **x** | Stop the selected agent, shell, or workflow (in a panel). |
 | **?** (empty prompt) | Show the shortcuts under the prompt. The next key closes it. A pasted **?** is text. |
-| **Esc** twice | Clear what you typed in the prompt. It doesn't apply while the model works or a `!` command runs, with a menu open, or on a line that starts with **!**. |
+| **Esc** twice | Clear what you typed in the prompt. It doesn't apply while the model works or a `!` command runs, with a menu open, while you view an agent, or on a line that starts with **!**. |
 | **ctrl+s** | Stash the prompt and empty the editor. The stash comes back after your next submit, or when you press **ctrl+s** again on an empty prompt. |
 | **ctrl+r** | Search earlier prompts: type to narrow, **ctrl+r** again for an older match, **Esc** or **Tab** to keep the match, **ctrl+c** to put back what you had. |
 | **Esc** | Leave a panel, or cancel a dialog. |
@@ -119,7 +121,7 @@ The ones you will use most; `/hotkeys` shows all of them.
 | **alt+t** (**ctrl+\\** on macOS) | Show or hide the task list. |
 | **ctrl+o** | Expand or collapse a tool's output. |
 | **ctrl+b** (twice inside tmux) | Send the running foreground command to the background. |
-| **ctrl+p**, **shift+ctrl+p** | Cycle models forward or backward. |
+| **ctrl+p**, **shift+ctrl+p** (**alt+p** on Windows and WSL) | Cycle models forward or backward. |
 | **ctrl+l** | Open the model picker. |
 | **Esc** | Interrupt the model. |
 | **ctrl+c** | Clear the editor; press twice to exit. |
@@ -127,13 +129,13 @@ The ones you will use most; `/hotkeys` shows all of them.
 | **Enter** while the model works | Queue a message. It reaches the model once the running tool calls finish. |
 | **ctrl+x ctrl+s** | Send queued messages now: interrupt the running turn and send them, with anything in the editor, as your next prompt. Running tools are cancelled. |
 | **alt+enter** (**ctrl+q** on Windows and WSL) | Queue a follow-up message while the model works. |
-| **alt+↑** | Restore queued messages to the editor. |
+| **alt+↑** (**alt+q** on Windows and WSL) | Restore queued messages to the editor. |
 | **ctrl+g** | Edit the prompt in your external editor. |
-| **ctrl+v** | Paste an image or text. |
+| **ctrl+v** (**alt+v** on Windows and WSL) | Paste an image or text. |
 | **shift+enter**, **ctrl+j** | Insert a newline. |
 | **ctrl+x** | Copy the last reply. While a background agent runs, or the model works with a message queued or typed, it starts **ctrl+x ctrl+k** or **ctrl+x ctrl+s** instead. |
 | **PgUp**, **PgDn**, **ctrl+home**, **ctrl+end** | Scroll the transcript in full-screen mode. On pi before 1.0.3, **Home** and **End** jump to the top and bottom instead. |
-| **ctrl+shift+f** | Search the transcript in full-screen mode. |
+| **ctrl+shift+f** (**ctrl+f** on Windows and WSL) | Search the transcript in full-screen mode. |
 | **!** at the start of a line | Run a shell command yourself. In the `onecode` app the model answers it right away when idle; as a pi package the output goes with your next message. **!!** keeps the output out of the context and starts no turn. See [Shell commands you type](terminal-interface.md#shell-commands-you-type). |
 
 Rebind keys in pi's keybindings file; see pi's documentation.
