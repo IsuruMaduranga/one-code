@@ -16,7 +16,7 @@
  */
 
 import { readFileSync, statSync } from "node:fs";
-import { resolve } from "node:path";
+import { resolveToolPath } from "../../lib/rules/tool-path.ts";
 import { isWritingTool, pathArgument } from "../../lib/shell/paths.ts";
 
 /**
@@ -42,7 +42,7 @@ export function fileToolTarget(toolName: string, input: unknown, cwd: string): s
 	if (!isWritingTool(toolName)) return undefined;
 	const raw = pathArgument(input as Record<string, unknown> | undefined);
 	if (!raw?.trim()) return undefined;
-	return resolve(cwd, raw);
+	return resolveToolPath(raw, cwd, { tool: toolName });
 }
 
 export function snapshotFile(path: string): FileSnapshot | undefined {

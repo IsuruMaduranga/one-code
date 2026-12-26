@@ -105,7 +105,7 @@ Start a session with `pi` and use the same slash commands inside it. The
 shell commands `onecode doctor` and `onecode peers` come with the bundled
 app. On your own pi, run `/doctor report` inside the session to see the report.
 
-The extension is tested against pi 1.0.0 through 1.7 and warns at startup when
+The extension is tested against pi 1.0.0 through 1.12 and warns at startup when
 your pi is outside that range. It doesn't load on a pi older than 1.0.0;
 update pi first with `pi update`. pi starts in full-screen mode; see
 [Full-screen mode and themes](configuration.md#full-screen-mode-and-themes).

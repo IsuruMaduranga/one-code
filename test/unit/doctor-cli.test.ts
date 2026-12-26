@@ -53,7 +53,7 @@ describe("onecode doctor (headless)", () => {
 		expect(out.split("\n").every((line) => line.length <= 100)).toBe(true);
 	});
 
-	it("leaves out the /doctor hint when the profile turns the doctor feature off", async () => {
+	it("names no /doctor when the profile turns the doctor feature off", async () => {
 		mkdirSync(join(home, "project"), { recursive: true });
 		const before = activeProfile();
 		setActiveProfileForTest({ ...before, features: new Set([...before.features].filter((id) => id !== "doctor")) });
@@ -61,8 +61,8 @@ describe("onecode doctor (headless)", () => {
 			const chunks: string[] = [];
 			await runDoctorCli(options(), (text) => chunks.push(text));
 			const out = chunks.join("");
-			expect(out).not.toContain("For a full setup checkup");
-			expect(out).not.toContain("/doctor report shows this report alone");
+			expect(out).not.toContain("/doctor");
+			expect(out).toContain(`then rerun ${brand.bin} doctor.`);
 		} finally {
 			setActiveProfileForTest(before);
 		}

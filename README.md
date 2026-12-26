@@ -87,7 +87,7 @@ The [`@one-ai/one-code`](https://www.npmjs.com/package/@one-ai/one-code)
 app package bundles a pinned version of pi and provides the `onecode` command.
 The [`one-code-extension`](https://www.npmjs.com/package/one-code-extension)
 package uses your existing pi installation and is tested against pi versions
-1.0.0 through 1.7. Start an extension session with `pi`. The shell
+1.0.0 through 1.12. Start an extension session with `pi`. The shell
 commands `onecode doctor` and `onecode peers` come with the bundled app.
 You can run `/doctor report` inside either kind of session.
 

@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, renameSync, writeFileSync, readFileSync } from "
 import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { requestSystemPrompt } from "../../lib/ui/prompt-options.ts";
+import { requestSystemPrompt, withoutModelSectionText } from "../../lib/ui/prompt-options.ts";
 import { captureMatches, LAST_REQUEST_CHANNEL, type RequestCapture } from "../../lib/side-calls/request-replay.ts";
 import type { AgentRunRecord } from "./runs.ts";
 import { type ParentTool, withSavedParentTools } from "./fork-cache.ts";
@@ -20,9 +20,10 @@ export function createForkInputs(pi: ExtensionAPI) {
 	 * The prompt a fork inherits: the one this session's next request carries.
 	 * pi's `getSystemPrompt()` is its own stock prompt between turns, before the
 	 * first prompt and in a turn opened from idle, so it is only the fallback
-	 * for a prompt pi builds itself (a named agent's).
+	 * for a prompt pi builds itself (a named agent's), less the `model` section
+	 * that prompt's requests go out without.
 	 */
-	const forkSystemPrompt = (ctx: ExtensionContext): string => requestSystemPrompt(pi.events, ctx) ?? ctx.getSystemPrompt();
+	const forkSystemPrompt = (ctx: ExtensionContext): string => requestSystemPrompt(pi.events, ctx) ?? withoutModelSectionText(ctx.getSystemPrompt());
 
 	/**
 	 * The parent's last provider request (the compaction extension publishes

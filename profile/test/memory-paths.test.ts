@@ -41,7 +41,6 @@ async function mount() {
 const spellings = {
 	absolute: (path: string) => path,
 	tilde: (path: string) => `~/${relative(root, path)}`,
-	at: (path: string) => `@${path}`,
 	url: (path: string) => pathToFileURL(path).href,
 	dot: (path: string) => `${dir}/../memory/${relative(dir, path)}`,
 };

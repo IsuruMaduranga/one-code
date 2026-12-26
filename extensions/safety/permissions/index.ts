@@ -27,7 +27,7 @@ import { feature } from "../../lib/profile/feature.ts";
 import os from "node:os";
 import { dirname, join } from "node:path";
 import type { Api, Model } from "@earendil-works/pi-ai";
-import { type ExtensionAPI, type ExtensionContext, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { type ExtensionAPI, type ExtensionContext, getAgentDir, VERSION as PI_VERSION } from "@earendil-works/pi-coding-agent";
 import { hasReviewableWork, SUBAGENT_ACTIONS_CHANNEL, type SubagentActionsPayload } from "../../lib/rules/auto-mode-actions.ts";
 import { guideDocsDirs } from "../../lib/agents/guide-docs.ts";
 import { TURN_FAILED_CHANNEL, type TurnFailedEvent } from "../../lib/notify/interrupt.ts";
@@ -126,6 +126,7 @@ import {
 	type SourcedDirectory,
 	type SourcedRule,
 } from "../../lib/rules/settings.ts";
+import { readToolPathsAsPi } from "../../lib/rules/tool-path.ts";
 import { isRepoFile, sourceId } from "../../lib/profile/settings-files.ts";
 import type { SettingsFile } from "../../lib/profile/sources.ts";
 import { MODE_ENV, parsePowerShell, protectedPathsByCwd, resolvedOrSelf, runtimeSecretPaths } from "../../lib/agents/permission-gate.ts";
@@ -312,6 +313,8 @@ function originOf(source: SettingsFile, path: string, cwd: string, home: string,
 }
 
 function permissionsExtension(pi: ExtensionAPI) {
+	// Every guard on a file tool's path reads it as this pi's tools do.
+	readToolPathsAsPi(PI_VERSION);
 	// The background hand-back review rides the same steered path as agent
 	// completions; render it the same compact way (full body on ctrl+o).
 	pi.registerFlag("permission-mode", {
@@ -1421,7 +1424,7 @@ function permissionsExtension(pi: ExtensionAPI) {
 		const normalizedTool = normalizeToolName(event.toolName);
 		const conflict = isPathSubjectTool(normalizedTool) ? conflictingPathArguments(event.input as Record<string, unknown>) : undefined;
 		if (conflict) return { block: true, reason: refusalText({ kind: "conflictingPaths", fields: conflict }) };
-		const subject = extractSubject(normalizedTool, event.input as Record<string, unknown>);
+		const subject = extractSubject(normalizedTool, event.input as Record<string, unknown>, ctx.cwd);
 		// In a worktree session, worktree's tool_call handler (which runs before this
 		// one) cd-wraps bash commands for execution and publishes the model's
 		// original command — and the worktree it runs in — over the bus under this
@@ -1772,7 +1775,7 @@ function permissionsExtension(pi: ExtensionAPI) {
 		const normalizedTool = normalizeToolName(toolName);
 		const conflict = isPathSubjectTool(normalizedTool) ? conflictingPathArguments(input) : undefined;
 		if (conflict) return { block: true, reason: refusalText({ kind: "conflictingPaths", fields: conflict }) };
-		const subject = extractSubject(normalizedTool, input);
+		const subject = extractSubject(normalizedTool, input, cwd);
 		const resolvedSubject =
 			isPathSubjectTool(normalizedTool) && subject
 				? resolveForContainment(toAbsolute(cwd, subject, os.homedir()))

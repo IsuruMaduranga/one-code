@@ -15,6 +15,7 @@
 import { childWriteWatcher } from "../../lib/agents/child-writes.ts";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
+import { dirname } from "node:path";
 import { toolResultsDir } from "../../lib/request/persisted-output.ts";
 import { WEB_FETCH_AGENT } from "../../lib/agents/web-fetch-agent.ts";
 import { type AgentSession, type ExtensionAPI, type ExtensionError, getAgentDir, SessionManager, SettingsManager, type ToolDefinition } from "@earendil-works/pi-coding-agent";
@@ -176,7 +177,9 @@ export interface ResidentRunOptions extends Omit<ChildSessionSpec, "sessionFile"
 export function newChildSessionManager(spec: Pick<ChildSessionSpec, "cwd" | "forkFrom" | "forkMessages" | "sessionFile" | "sessionDir">): SessionManager {
 	// The resume cwd is passed explicitly: a worktree run's persisted cwd may
 	// be gone by the time it is messaged (send-message.ts substitutes the parent cwd).
-	if (spec.sessionFile) return SessionManager.open(spec.sessionFile, undefined, spec.cwd);
+	// The file's own folder is named: since pi 1.8.0 an omitted directory means
+	// the cwd's default one, and a resumed child would save its outputs there.
+	if (spec.sessionFile) return SessionManager.open(spec.sessionFile, dirname(spec.sessionFile), spec.cwd);
 	// pi writes a session file with its first assistant reply, so a parent with
 	// no transcript yet (or run with --no-session) has nothing to clone.
 	const manager = spec.forkFrom && existsSync(spec.forkFrom)

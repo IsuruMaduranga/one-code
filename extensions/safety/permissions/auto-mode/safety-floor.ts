@@ -38,6 +38,7 @@ import { CONSENT_STORE_TAIL, consentStorePaths } from "../../../lib/consent/cons
 import { productSettingsPath } from "../../../lib/profile/product-settings.ts";
 import { CATALOG_CACHE_TAIL, catalogCacheFiles } from "../../../lib/models/model-catalog-data.ts";
 import { claudeJsonPath, comparablePath, productStateDir } from "../../../lib/profile/paths.ts";
+import { resolveToolPath } from "../../../lib/rules/tool-path.ts";
 import { isWritingTool, resolveForContainment, toAbsolute, toAbsoluteBash } from "../../../lib/shell/paths.ts";
 import type { FloorTarget } from "./text.ts";
 import { autoModeResultText } from "./text.ts";
@@ -227,7 +228,7 @@ export function safetyControlWrite({ toolName, input, cwd, home, settingsFiles }
 	if (isWritingTool(toolName)) {
 		const raw = input.path ?? input.file_path ?? input.notebook_path;
 		if (typeof raw !== "string" || raw.length === 0) return undefined;
-		const resolved = resolveForContainment(toAbsolute(cwd, raw, home));
+		const resolved = resolveForContainment(resolveToolPath(raw, cwd, { home, tool: toolName }));
 		return resolved && isSafetyControlTarget(resolved, home, sessionFiles) ? REASON(raw) : undefined;
 	}
 

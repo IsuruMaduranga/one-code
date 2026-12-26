@@ -19,7 +19,7 @@ import { pathArgument, resolveForContainment, toAbsolute, toAbsoluteBash } from 
 import { isSensitivePath } from "../shell/sensitive.ts";
 import { isPreapprovedUrl } from "./preapproved-hosts.ts";
 import { isProtectedPath, isWritingTool } from "./protected-paths.ts";
-import { normalizeToolPath } from "./tool-path.ts";
+import { openedToolPath } from "./tool-path.ts";
 import { powershellTreeContainedEdits, powershellTreeNamesWrite, powershellTreeRedirectsToFile, powershellTreeUnlistedOnly } from "../shell/powershell-tree.ts";
 import type { PowerShellParse } from "../shell/powershell-parser.ts";
 import {
@@ -877,9 +877,10 @@ function compactArguments(input: Record<string, unknown>): string {
  * back to a `path` argument, so a `web_fetch`, `monitor` or `enter_worktree`
  * prompt read "(no arguments)" and the user approved blind
  * (PERMISSIONS-REVIEW-2026-09-05 M5). A tool with none of the named fields
- * shows its arguments compactly (MCP tools in particular).
+ * shows its arguments compactly (MCP tools in particular). `cwd` is the folder
+ * the call runs in: a file tool's path is the one it opens from there.
  */
-export function extractSubject(toolName: string, input: Record<string, unknown>): string {
+export function extractSubject(toolName: string, input: Record<string, unknown>, cwd: string): string {
 	const name = normalizeToolName(toolName);
 	const str = (key: string): string | undefined => (typeof input[key] === "string" ? (input[key] as string) : undefined);
 	switch (name) {
@@ -898,16 +899,16 @@ export function extractSubject(toolName: string, input: Record<string, unknown>)
 		case "read_mcp_resource":
 		case "read_mcp_resource_dir":
 			return str("uri") ?? "";
-		case "artifact":
-			// publish names its source; list, open and delete show their arguments.
-			return pathArgument(input) ?? compactArguments(input);
 	}
 	if (isPathSubjectTool(name)) {
-		// The path as pi's file tools read it (`@x`, `file:///x`, `~/x`, a Unicode
-		// space): a rule or a containment check on the raw spelling would judge
-		// `@/etc/hosts` as a file under the working directory while the tool opens `/etc/hosts`.
+		// The path as pi's file tools read it (`file:///x`, `~/x`, another spelling
+		// of an existing name): a rule or a containment check on the raw spelling
+		// would judge `file:///etc/hosts` as a file under the working directory
+		// while the tool opens `/etc/hosts`.
 		const path = pathArgument(input);
-		return path === undefined ? "" : normalizeToolPath(path);
+		if (path !== undefined) return openedToolPath(path, cwd, { tool: name });
+		// An artifact publish names its source; list, open and delete show their arguments.
+		return name === "artifact" ? compactArguments(input) : "";
 	}
 	return pathArgument(input) ?? compactArguments(input);
 }

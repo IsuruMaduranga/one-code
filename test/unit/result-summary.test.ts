@@ -53,6 +53,8 @@ describe("readSummary", () => {
 		expect(readSummary({ content: [text("Read image file [image/png]"), image], details: { imageUnsupportedByModel: "m" } }, {})).toBeUndefined();
 		// pi could not shrink or convert the image: a text notice alone, no isError, no details.
 		expect(readSummary({ content: [text("Read image file [image/png]\n[Image omitted: could not be resized below the inline image size limit.]")] }, {})).toBeUndefined();
+		// Since pi 1.11 the note names the file.
+		expect(readSummary({ content: [text("Read image file shots/a [1].png [image/png]\n[Image omitted: could not be resized below the inline image size limit.]")] }, {})).toBeUndefined();
 		expect(readSummary({ content: [text("Read image file [image/bmp]\n[Image omitted: could not be converted to a supported inline image format.]")] }, {})).toBeUndefined();
 	});
 

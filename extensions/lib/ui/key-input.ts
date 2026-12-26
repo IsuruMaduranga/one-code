@@ -11,7 +11,8 @@
  * `\x1b[1;1:3B`. A decoder that compares legacy bytes misses all of those.
  *
  * `parseKey` is pi-tui's own parser (`dist/keys.js`, MIT; unchanged from
- * 0.87.1 to 1.1.0, then 1.2.0's logical shifted-symbol reading), ported
+ * 0.87.1 to 1.1.0, then 1.2.0's logical shifted-symbol reading and 1.8.0's
+ * DEL and C1 controls never read as typed text), ported
  * verbatim so every panel names a key exactly as pi-tui and pi's
  * keybindings do. It stays here because `lib/` modules
  * import nothing from pi, and the bare `@earendil-works/pi-tui` specifier
@@ -437,6 +438,11 @@ export function isKeyRepeat(data: string): boolean {
 
 const KITTY_PRINTABLE_ALLOWED_MODIFIERS = MODIFIERS.shift | LOCK_MASK;
 
+/** C0, DEL and C1: never typed text (Shift+Backspace arrives as codepoint 127). */
+function isControlCodepoint(codepoint: number): boolean {
+	return codepoint < 32 || codepoint === 0x7f || (codepoint >= 0x80 && codepoint <= 0x9f);
+}
+
 /** pi-tui's `decodePrintableKey`: the character a kitty CSI u or modifyOtherKeys sequence types, if any. */
 export function decodePrintableKey(data: string): string | undefined {
 	const csiU = data.match(KITTY_CSI_U);
@@ -451,7 +457,7 @@ export function decodePrintableKey(data: string): string | undefined {
 		let effective = codepoint;
 		if (modifier & MODIFIERS.shift && typeof shiftedKey === "number") effective = shiftedKey;
 		effective = normalizeKittyFunctionalCodepoint(effective);
-		if (!Number.isFinite(effective) || effective < 32) return undefined;
+		if (!Number.isFinite(effective) || isControlCodepoint(effective)) return undefined;
 		if (effective >= KITTY_FUNCTIONAL_PUA_START && effective <= KITTY_FUNCTIONAL_PUA_END) return undefined;
 		try {
 			return String.fromCodePoint(effective);
@@ -462,7 +468,7 @@ export function decodePrintableKey(data: string): string | undefined {
 	const mok = parseModifyOtherKeysSequence(data);
 	if (!mok) return undefined;
 	if (((mok.modifier & ~LOCK_MASK) & ~MODIFIERS.shift) !== 0) return undefined;
-	if (!Number.isFinite(mok.codepoint) || mok.codepoint < 32) return undefined;
+	if (!Number.isFinite(mok.codepoint) || isControlCodepoint(mok.codepoint)) return undefined;
 	try {
 		return String.fromCodePoint(mok.codepoint);
 	} catch {

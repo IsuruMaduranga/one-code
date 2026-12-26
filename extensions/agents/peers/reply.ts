@@ -31,7 +31,7 @@ export function mayReply(to: string, text: string, cwd: string, mode: Permission
 	try {
 		const input = { to: peerAddress(to), message: text };
 		const deny = parseRules(loadPermissionSettings(cwd, homedir()).deny);
-		return decide({ toolName: "SendMessage", subject: extractSubject("SendMessage", input), cwd, mode, deny, ask: [], allow: [], peerSend: true }).decision !== "deny";
+		return decide({ toolName: "SendMessage", subject: extractSubject("SendMessage", input, cwd), cwd, mode, deny, ask: [], allow: [], peerSend: true }).decision !== "deny";
 	} catch {
 		return false;
 	}

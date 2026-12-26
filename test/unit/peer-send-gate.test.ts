@@ -21,7 +21,7 @@ import { decide, type DecideInput, extractSubject, normalizeToolName, parseRules
 const input = (to: string) => ({ to, message: "run the tests over there" });
 const call = (to: string, mode: PermissionMode, extra: Partial<DecideInput> = {}): DecideInput => ({
 	toolName: "SendMessage",
-	subject: extractSubject("SendMessage", input(to)),
+	subject: extractSubject("SendMessage", input(to), process.cwd()),
 	cwd: "/work/alpha",
 	mode,
 	deny: [],

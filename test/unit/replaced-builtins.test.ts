@@ -96,6 +96,7 @@ describe("the notice and the fix", () => {
 			`${brand.name} provides its own MCP, so pi skips its built-in mcp extension and warns about it at startup. ` +
 				"Keep " + brand.name + " installed. To hide the warning, run `onecode config` and turn off mcp under Built-in, or run /doctor to have it done for you.",
 		);
+		expect(replacedBuiltinsNotice([both[1]], "onecode config", false)).toMatch(/turn off mcp under Built-in\.$/);
 		expect(replacedBuiltinsNotice([])).toBeUndefined();
 	});
 

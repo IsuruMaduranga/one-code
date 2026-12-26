@@ -40,6 +40,7 @@ import { activeProfile, requireText, type ResolvedProfile } from "../profile/pro
 import type { ProfileText } from "../profile/profile-contract.ts";
 
 // Entry files under `extensions/`. A `child.ts` entry is child-specific:
+// `system-prompt/child.ts` keeps pi's `model` section out of an agent's own prompt,
 // `tool-call-corruption/child.ts` blocks damaged OpenRouter calls like the main session's, before the hook and
 // permission gates (which load after these paths), but prints nothing. The
 // shell tools are One Code's, as in the main session: without them a child ran
@@ -48,7 +49,7 @@ import type { ProfileText } from "../profile/profile-contract.ts";
 // (mode "print"), so `run_in_background` runs blocking there and nothing a
 // child starts outlives it (Claude Code kills an agent's shells as it exits).
 export const CHILD_EXTENSIONS = [
-	"request/kept-thinking/index.ts", "request/ledger/index.ts", "request/system-reminder/index.ts", "request/tool-search/index.ts", "request/context-management/index.ts", "context/compaction/index.ts", "request/ledger/wire.ts", "request/cache-marks/index.ts", "context/instructions/index.ts", "request/tool-call-corruption/child.ts",
+	"request/kept-thinking/index.ts", "request/ledger/index.ts", "request/system-reminder/index.ts", "request/tool-search/index.ts", "request/context-management/index.ts", "context/compaction/index.ts", "request/ledger/wire.ts", "request/cache-marks/index.ts", "request/system-prompt/child.ts", "context/instructions/index.ts", "request/tool-call-corruption/child.ts",
 	"safety/file-tracker/index.ts", "safety/sandbox/child.ts", "tools/search-tools/index.ts", "tools/tool-style/child.ts", "tools/skill/index.ts", "tools/bash/child.ts", "tools/powershell/child.ts", "tools/web/index.ts", "tools/web-fetch/index.ts", "tools/notebook/index.ts",
 ];
 

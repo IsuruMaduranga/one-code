@@ -516,7 +516,7 @@ function instructionsExtension(pi: ExtensionAPI) {
 		const raw = pathArgument(event.input);
 		if (!raw) return;
 		const view = files?.view ?? openInstructions(os.homedir(), getAgentDir());
-		const filePath = resolveToolPath(raw, ctx.cwd);
+		const filePath = resolveToolPath(raw, ctx.cwd, { tool: "read" });
 		// In a worktree, the directories between are below the worktree's root (its own root files
 		// are the shared checkout's, which the startup block carries).
 		const nested = view.nested({ filePath, cwd: sessionWorkCwd(entered, ctx.cwd), includeExternal });

@@ -172,9 +172,21 @@ describe("frontier on a known gateway", () => {
 /**
  * Gateway rows that pass the gate and that the pairing table (PAIRINGS_AS_OF)
  * does not know yet: a model released after it goes here until the table is
- * refreshed. Empty since the 2026-11-22 refresh.
+ * refreshed. Empty from the 2026-11-22 refresh until pi 1.10.0 listed GPT-6.3
+ * Astra; pi 1.12.0 added Claude Opus 5.6 and Sonnet 5.6.
  */
-const GATEWAY_FRONTIER_AFTER_TABLE = new Set<string>([]);
+const GATEWAY_FRONTIER_AFTER_TABLE = new Set<string>([
+	"openrouter/openai/gpt-6.3-astra",
+	"vercel-ai-gateway/openai/gpt-6.3-astra",
+	"vercel-ai-gateway/openai/gpt-6.3-astra-fast",
+	"cloudflare-ai-gateway/gpt-6.3-astra",
+	"openrouter/anthropic/claude-opus-5.6",
+	"openrouter/anthropic/claude-sonnet-5.6",
+	"vercel-ai-gateway/anthropic/claude-opus-5.6",
+	"vercel-ai-gateway/anthropic/claude-sonnet-5.6",
+	"cloudflare-ai-gateway/claude-opus-5-6",
+	"cloudflare-ai-gateway/claude-sonnet-5-6",
+]);
 
 describe("Google's frontier rule", () => {
 	// Neon, Carbon and Hydrogen are built from Gemini 4 Argon's record, whatever pi's catalog lists of the line.
@@ -205,7 +217,7 @@ describe("Google's frontier rule", () => {
 		// Cloudflare names a lab only by API route, and its OpenAI-compatible route serves several vendors.
 		expect(resolveModelTier(built("cloudflare-ai-gateway", "gemini-4-carbon", "cloudflare-ai-gateway/gpt-6.1-sol"), noEnv)).not.toBe("frontier");
 		// GitHub Copilot is a host, not a gateway.
-		expect(resolveModelTier(built("github-copilot", "gemini-4-carbon", "github-copilot/gemini-4-argon"), noEnv)).not.toBe("frontier");
+		expect(resolveModelTier(built("github-copilot", "gemini-4-carbon", "github-copilot/gemini-4-neon"), noEnv)).not.toBe("frontier");
 	});
 });
 

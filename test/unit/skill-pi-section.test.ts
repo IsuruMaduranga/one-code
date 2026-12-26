@@ -54,7 +54,7 @@ describe("skill extension: one skills instruction per session", () => {
 	});
 	afterEach(() => vi.unstubAllEnvs());
 
-	const turn = async (active: string[], extra: Array<{ name: string; description: string }> = []) => {
+	const turn = async (active: string[], extra: Array<{ name: string; description: string }> = [], tail = "") => {
 		const fake = createFakePi();
 		skillExtension(fake.pi as never);
 		fake.setActiveTools(active);
@@ -69,7 +69,7 @@ describe("skill extension: one skills instruction per session", () => {
 		const skills = [{ name: "demo", description: "A demo skill" }, ...extra].map((skill) => ({ ...skill, filePath: join(cwd, skill.name, "SKILL.md") }));
 		const result = await fake.fireOne<{ systemPrompt?: string }>(
 			"before_agent_start",
-			{ prompt: "hi", systemPrompt: `You are an agent.${PI_SECTION}`, systemPromptOptions: { skills } },
+			{ prompt: "hi", systemPrompt: `You are an agent.${PI_SECTION}${tail}`, systemPromptOptions: { skills } },
 			ctx,
 		);
 		return { listings, result, cwd };
@@ -79,6 +79,12 @@ describe("skill extension: one skills instruction per session", () => {
 		const { listings, result } = await turn(["read", "skill"]);
 		expect(listings).toEqual([`${skillResultText.listingHeader}\n\n- demo: A demo skill`]);
 		expect(result?.systemPrompt).toBe("You are an agent.");
+	});
+
+	it("the prompt it forces carries no model section: the request-time strip passes a forced text by", async () => {
+		const sections = "\n\n<model>\nYou are powered by the model Sonnet (id: sonnet, provider: anthropic).\n</model>\n\n<cwd>\n/p\n</cwd>";
+		const { result } = await turn(["read", "skill"], [], sections);
+		expect(result?.systemPrompt).toBe("You are an agent.\n\n<cwd>\n/p\n</cwd>");
 	});
 
 	it("without the skill tool: strips pi's section and lists each skill's file to read", async () => {

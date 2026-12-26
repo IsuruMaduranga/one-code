@@ -18,6 +18,7 @@ import {
 	powerShellEdition,
 	resolveBashSpawn,
 	resolvePowerShellSpawn,
+	SHELL_COMMAND_ENV_VAR,
 	type ShellSpawn,
 	spawnShellCommand,
 } from "../../extensions/lib/shell-run/shell-spawn.ts";
@@ -164,6 +165,16 @@ describe("spawnShellCommand", () => {
 		const viaStdin: ShellSpawn = { shell: bash, args: ["-s"], commandTransport: "stdin" };
 		const out2 = await collect(spawnShellCommand(viaStdin, "echo stdin-ok", { stdio: ["ignore", "pipe", "pipe"] }));
 		expect(out2.trim()).toBe("stdin-ok");
+	});
+
+	it("sets the command in pi's variable for env transport and leaves the runner's arguments alone", async () => {
+		// The shape pi 1.8.0 returns for a Windows bash: the runner evaluates the variable and unsets it first.
+		const bash = bashSpawnOrThrow().shell;
+		const runner = `eval -- "unset ${SHELL_COMMAND_ENV_VAR}; $${SHELL_COMMAND_ENV_VAR}"`;
+		const viaEnv: ShellSpawn = { shell: bash, args: ["-c", runner], commandTransport: "env" };
+		const command = `echo "env-ok ${"x".repeat(9000)}"\necho "left:\${${SHELL_COMMAND_ENV_VAR}-unset}"`;
+		const out = await collect(spawnShellCommand(viaEnv, command, { stdio: ["ignore", "pipe", "pipe"] }));
+		expect(out.trim().split("\n")).toEqual([`env-ok ${"x".repeat(9000)}`, "left:unset"]);
 	});
 });
 

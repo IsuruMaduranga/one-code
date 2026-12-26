@@ -63,3 +63,31 @@ export function withSystemHead<M extends TranscriptEntry>(
 	} as unknown as M;
 	return [head, ...messages.filter((message) => message.role !== "system")];
 }
+
+/**
+ * `messages` without pi's `model` section. Since pi 1.9.1 a prompt pi builds
+ * itself names the request's model in a `model` section, and a model switch
+ * appends a system message that patches it. A named agent's own prompt and a
+ * `--system-prompt` launch's reach the model through pi's builder, so the
+ * request drops the section and keeps the prompt those sessions always sent.
+ * The session file keeps pi's messages. A message left with nothing else is
+ * dropped; the same array comes back when no message carries the section.
+ */
+export function withoutModelSection<M extends TranscriptEntry>(messages: M[]): M[] {
+	let changed = false;
+	const kept: M[] = [];
+	for (const message of messages) {
+		const { sections, ...rest } = message as M & { sections?: Record<string, string | null> };
+		if (message.role !== "system" || !sections || !("model" in sections)) {
+			kept.push(message);
+			continue;
+		}
+		changed = true;
+		const { model: _model, ...others } = sections;
+		const system = rest as { content?: string | unknown[]; toolsAdded?: unknown[]; toolsRemoved?: unknown[] };
+		const bare = Object.keys(others).length === 0;
+		if (bare && !system.content?.length && !system.toolsAdded?.length && !system.toolsRemoved?.length) continue;
+		kept.push((bare ? rest : { ...rest, sections: others }) as unknown as M);
+	}
+	return changed ? kept : messages;
+}
