@@ -270,6 +270,7 @@ function hooksExtension(pi: ExtensionAPI) {
 						timeoutSeconds: hook.timeout,
 						shell: hook.shell,
 						projectDir: ctx.cwd,
+						env: source.env,
 						// SessionEnd is fire-and-forget at shutdown: it must not hold a
 						// one-shot process open. Every other hook is awaited work that
 						// must (executor.ts, the event-loop drain).
