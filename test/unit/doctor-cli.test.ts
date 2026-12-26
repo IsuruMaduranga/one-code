@@ -56,6 +56,10 @@ describe("onecode doctor (headless)", () => {
 		expect(used.find((t) => t.startsWith("Main:"))).toMatch(/^Main: anthropic\/claude-sonnet-5 .*saved default; the next start uses it/);
 		// The effort saved for that model wins over the general one, as at startup.
 		expect(used.some((t) => t.startsWith("Effort: low"))).toBe(true);
+		// A level the model does not have is shown as the one pi moves to.
+		const plain = "claude-haiku-4-5";
+		writeFileSync(join(home, "agent", "settings.json"), JSON.stringify({ ...saved, defaultModel: plain, modelThinkingLevels: { [`anthropic/${plain}`]: "max" } }));
+		expect((await lines("anthropic")).find((t) => t.startsWith("Effort:"))).toMatch(/^Effort: high/);
 	});
 
 	it("prints the report with the in-session hint and exits 1 when nothing is ready", async () => {

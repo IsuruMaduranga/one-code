@@ -12,6 +12,7 @@
 
 import { brand } from "../../lib/profile/brand.mjs";
 import { join } from "node:path";
+import { clampThinkingLevel } from "@earendil-works/pi-ai";
 import { CONFIG_DIR_NAME, ModelRegistry, ModelRuntime, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { keepView, replacedBuiltinsView } from "./builtins.ts";
 import { modelSpec } from "../../lib/models/model-policy.ts";
@@ -61,7 +62,9 @@ export async function collectDoctorCliReport(options: DoctorCliOptions): Promise
 			: available[0]
 				? { model: available[0], modelSource: "first-available", ...(saved ? { unusableDefault: modelSpec(saved) } : {}) }
 				: { modelSource: "none" };
-	session.thinkingLevel = (session.model && settings.getModelThinkingLevel(session.model.provider, session.model.id)) ?? settings.getDefaultThinkingLevel();
+	const level = (session.model && settings.getModelThinkingLevel(session.model.provider, session.model.id)) ?? settings.getDefaultThinkingLevel();
+	// pi moves a level the model does not have to the nearest one it has.
+	session.thinkingLevel = session.model && level ? clampThinkingLevel(session.model, level) : level;
 	const permissions = loadPermissionSettings(cwd, home);
 	session.permission = {
 		mode: permissions.defaultMode ?? "auto",
