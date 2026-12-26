@@ -190,10 +190,14 @@ const NO_FILE_OPERANDS = new Set([
  */
 const PATTERN_FIRST_COMMANDS = new Set(["grep", "egrep", "fgrep", "rg"]);
 
+/** Whether an option gives the pattern (`-e PAT`, `-f FILE`) or the command takes none (`rg --files`), so its first operand is a path. */
+function patternGiven(seen: ReadonlySet<string>): boolean {
+	return seen.has("--files") || [...seen].some((option) => PATTERN_OPTIONS.has(option));
+}
+
 /**
- * The words of a command that may name a file: none of `echo`'s, and all but
- * the pattern of `grep`'s, which is its first operand unless an option gives
- * it (`-e PAT`, `-f FILE`; `rg --files` takes none). A file attached to its
+ * The words of a command that may name a file it reads: none of `echo`'s, and
+ * all but the pattern and the `--exclude` names of `grep`'s ({@link patternGiven}). A file attached to its
  * option (`-fFILE`) is a word of its own here.
  */
 export function fileArguments(command: string, args: readonly Token[]): readonly { value: string }[] {
@@ -203,16 +207,81 @@ export function fileArguments(command: string, args: readonly Token[]): readonly
 	// Options the table does not know: nothing says which word is the pattern.
 	if (!check.ok) return args;
 	const { positionals, fileValues, seen } = check.parsed;
-	const given = seen.has("--files") || [...seen].some((option) => PATTERN_OPTIONS.has(option));
+	const given = patternGiven(seen);
 	const operands = new Set<{ value: string }>([...positionals, ...fileValues]);
 	return [
 		...args.filter((arg, at) => {
 			if (operands.has(arg)) return given || arg !== positionals[0];
-			// The word after `-e`, or one attached to it, is a pattern.
-			return !/^(?:-[A-Za-z]*e|--regexp)$/.test(args[at - 1]?.value ?? "") && !/^(?:-e.|--regexp=)/.test(arg.value);
+			// The word after `-e`, or one attached to it, is a pattern; an `--exclude` one names what is not read.
+			return !/^(?:-[A-Za-z]*e|--regexp|--exclude(?:-dir)?)$/.test(args[at - 1]?.value ?? "") && !/^(?:-e.|--regexp=|--exclude(?:-dir)?=)/.test(arg.value);
 		}),
 		...fileValues.filter((word) => !(args as readonly { value: string }[]).includes(word)),
 	];
+}
+
+/** Options with which `rg` searches hidden files too. */
+const RG_HIDDEN = /^(?:--hidden|--unrestricted|-[A-Za-z]*\.[A-Za-z.]*)$/;
+
+/** Whether `rg` searches hidden files too: one of those options, or `-u` twice, together or apart. */
+function searchesHidden(words: readonly string[]): boolean {
+	return words.some((word) => RG_HIDDEN.test(word)) || words.filter((word) => /^-[A-Za-z]+$/.test(word)).join("").replace(/[^u]/g, "").length > 1;
+}
+
+/**
+ * A file glob of `grep --include` or `rg -g` as a test on a base name;
+ * undefined for one this reads no further (a path, a class, a `?`, for
+ * `grep` a brace, which it takes as a plain character, and one of many
+ * stars or braces, whose test on a long name could take minutes).
+ */
+function nameGlob(glob: string, braces: boolean, ignoreCase: boolean): RegExp | undefined {
+	if (/[/?[\]\\]/.test(glob) || (!braces && /[{}]/.test(glob)) || (glob.match(/\*+|\{/g) ?? []).length > 3) return undefined;
+	const source = glob.replace(/[.+^$()|]/g, "\\$&").replace(/\*+/g, ".*").replace(/\{([^{}]*)\}/g, (_, words: string) => `(?:${words.replace(/,/g, "|")})`);
+	return /[{}]/.test(source) ? undefined : new RegExp(`^${source}$`, ignoreCase ? "i" : "");
+}
+
+/**
+ * What a recursive search reads: its folder operands (`.` when it names no
+ * path, the folder a glob or brace operand starts in), and whether it reads a
+ * file there, by its path in the folder. An option this cannot follow never
+ * leaves a file out. `unknown`: an operand's value is known only when bash
+ * runs it (`"$PWD"`). Undefined for a command that searches no folder.
+ * `piped`: its stdin is a pipe or a file, which `rg` then reads in place of
+ * the working directory. `git grep` reads tracked files and is not seen.
+ */
+export function searchedFolders(command: string, args: readonly Token[], piped: boolean): { folders: string[]; unknown: boolean; reads(relative: string): boolean } | undefined {
+	if (!PATTERN_FIRST_COMMANDS.has(command)) return undefined;
+	const words = args.map((arg) => arg.value);
+	const rg = command === "rg";
+	if (!rg && !words.some((word) => /^-[A-Za-z0-9]*[rR]/.test(word) || /^--(?:dereference-)?recursive$/.test(word) || /^(?:-d|--directories)/.test(word))) return undefined;
+	const check = checkOptions(READ_ONLY_SPECS[command], args);
+	// Options the table does not know: any word may be a folder, and there may be none.
+	const operands = check.ok ? check.parsed.positionals.slice(patternGiven(check.parsed.seen) ? 0 : 1) : [{ value: "." }, ...args.filter(({ value }) => !value.startsWith("-"))];
+	// `--files` takes no input, and `-f -` takes the patterns from it.
+	const readsInput = !words.some((word, at) => word === "--files" || /^(?:-[A-Za-z]*f|--file=)-$/.test(word) || (word === "-" && /^(?:-[A-Za-z]*f|--file)$/.test(words[at - 1] ?? "")));
+	if (operands.length === 0 && rg && piped && readsInput) return undefined;
+	const kept: (RegExp | undefined)[] = [];
+	const left: RegExp[] = [];
+	const leftFolders: RegExp[] = [];
+	for (const { option, value } of check.ok ? check.parsed.values : []) {
+		if (!(rg ? /^(?:-g|--i?glob)$/ : /^--(?:include|exclude|exclude-dir)$/).test(option)) continue;
+		const negated = rg && value.startsWith("!");
+		const glob = nameGlob(negated ? value.slice(1) : value, rg, option === "--iglob" || (check.ok && check.parsed.seen.has("--glob-case-insensitive")));
+		if (!negated && !option.startsWith("--exclude")) kept.push(glob);
+		else if (glob) (option === "--exclude-dir" ? leftFolders : left).push(glob);
+	}
+	const hidden = !rg || !check.ok || searchesHidden(words) || kept.length > 0;
+	return {
+		folders: operands.length > 0 ? operands.map(({ value }) => (/[*?[{]/.test(value) ? value.replace(/[^/]*[*?[{].*$/s, "") || "." : value)) : ["."],
+		unknown: operands.some((operand) => "dynamic" in operand && operand.dynamic !== undefined),
+		reads: (relative) => {
+			const parts = relative.split(/[\\/]/);
+			const name = parts.pop() as string;
+			if (!hidden && [...parts, name].some((part) => part.startsWith("."))) return false;
+			// With both kinds given, their order decides, which this does not follow: the excluding ones then leave nothing out.
+			if ((kept.length === 0 && left.some((glob) => glob.test(name))) || parts.some((part) => leftFolders.some((glob) => glob.test(part)))) return false;
+			return kept.length === 0 || kept.some((glob) => !glob || glob.test(name));
+		},
+	};
 }
 
 /**

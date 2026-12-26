@@ -21,9 +21,9 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { isPlainObject } from "../core/plain-object.ts";
 import { isRepoFile, readSettingsFile, settingsSources } from "../profile/settings-files.ts";
-import { EDIT_TOOLS, hasUnescapedWildcard, type PermissionRule, parseRules, pathGlobRegex, unescapeLiteral } from "../rules/matcher.ts";
+import { anyDepthName, EDIT_TOOLS, escapeLiteral, hasUnescapedWildcard, type PermissionRule, parseRules, pathGlobRegex, unescapeLiteral } from "../rules/matcher.ts";
 import { loadPermissionSettings } from "../rules/settings.ts";
-import { walkTree } from "../shell/paths.ts";
+import { walkTree, RULE_WALK_BUDGET, staysOutOf } from "../shell/paths.ts";
 import { tildify } from "../profile/paths.ts";
 import { activeProfile } from "../profile/profile.ts";
 import type { ProductSandbox } from "../profile/product-sandbox.ts";
@@ -208,9 +208,11 @@ export type SandboxPathEntry = string | { path: string; literal: true };
  * holds characters the runtime would read as glob syntax, marked literal for
  * it; `expand` is a glob the runtime cannot hold on this platform, so each
  * command gets the files it matches when its rules are built
- * ({@link expandDenyGlobs}).
+ * ({@link expandDenyGlobs}). `anyDepth` marks the second reading of a single
+ * name, which adds nothing when the project is too large to walk: its root
+ * reading stands, and the gate still judges the rest.
  */
-export type RuleDenyPath = { kind: "path"; path: string } | { kind: "literal"; path: string } | { kind: "expand"; glob: string };
+export type RuleDenyPath = { kind: "path"; path: string } | { kind: "literal"; path: string } | { kind: "expand"; glob: string; anyDepth?: true };
 
 /**
  * The sandbox paths a deny rule's path pattern names, for a command run in
@@ -221,7 +223,9 @@ export type RuleDenyPath = { kind: "path"; path: string } | { kind: "literal"; p
  * - `/x` is read both ways it is meant: the gate matches it as the absolute
  *   path, and Claude Code reads it against the project directory, so both are
  *   denied (a deny only ever narrows);
- * - anything else (`x`, `./x`, `../x`) is relative to `cwd`.
+ * - anything else (`x`, `./x`, `../x`) is relative to `cwd`;
+ * - a single name (`.env`, `*.pem`) is also that name at any depth under
+ *   `cwd` (`anyDepthName`).
  *
  * Every path is absolute, since the runtime would read a relative one
  * against the process's directory, not the command's. A glob passes as
@@ -248,7 +252,7 @@ export function ruleDenyPaths(pattern: string, kind: "write" | "read", cwd: stri
 			: pattern.startsWith("/")
 				? [resolve(pattern), resolve(cwd, `.${pattern}`)]
 				: [resolve(cwd, pattern)];
-	return paths.map((path): RuleDenyPath => {
+	const named = paths.map((path): RuleDenyPath => {
 		if (!hasUnescapedWildcard(path)) {
 			const exact = unescapeLiteral(path);
 			return RUNTIME_GLOB.test(exact) ? { kind: "literal", path: exact } : { kind: "path", path: exact };
@@ -258,16 +262,25 @@ export function ruleDenyPaths(pattern: string, kind: "write" | "read", cwd: stri
 		if (platform === "linux" && (gateLiterals || (kind === "write" && RUNTIME_GLOB.test(path.replace(/\/\*\*$/, ""))))) return { kind: "expand", glob: path };
 		return { kind: "path", path: gateLiterals ? literalDirectory(path) : path };
 	});
+	return [...named, ...anyDepthDenyPaths(pattern, cwd, platform)];
 }
 
-/** The most directory entries one walk of {@link expandDenyGlobs} visits (about 60 ms on a laptop's warm disk). */
-export const DENY_GLOB_WALK_BUDGET = 20_000;
+/** {@link ruleDenyPaths} for the any-depth reading of a single name. */
+function anyDepthDenyPaths(pattern: string, cwd: string, platform: NodeJS.Platform): RuleDenyPath[] {
+	const name = anyDepthName(pattern);
+	if (!name) return [];
+	const deep = `${escapeLiteral(cwd).replace(/\/+$/, "")}/**/${name}`;
+	if (platform === "linux") return [{ kind: "expand", glob: deep, anyDepth: true }];
+	// A gate literal the runtime reads as glob syntax cannot be spelled in a deeper glob; the root reading still names it.
+	if (/[?[\]\\]/.test(deep)) return [];
+	return [deep, `${deep}/**`].map((path) => ({ kind: "path", path }));
+}
 
 /**
  * The files each glob matches now, as literal entries for the runtime: what
  * a Linux write-deny glob becomes for one command, the way the runtime
  * expands a read-deny glob for each command. Globs that start in the same
- * directory share one walk of it ({@link walkTree}: no symbolic link
+ * directory and reach as far share one walk of it ({@link walkTree}: no symbolic link
  * followed, `node_modules` and `.git` left out unless a glob names them, at
  * most `budget` entries). A path is matched as
  * the permission gate matches it (`pathGlobRegex`), so the sandbox denies
@@ -283,22 +296,16 @@ export const DENY_GLOB_WALK_BUDGET = 20_000;
  * the budget). A file created after the rules are built is not covered; the
  * expansion runs again for the next command.
  */
-/**
- * Folders the walk stays out of unless a glob names one: a dependency tree or
- * git's object store alone runs past the budget, which gave every project
- * that has one the folder widening. A match inside them is left to the
- * permission gate.
- */
-const UNWALKED_DIRECTORIES: ReadonlySet<string> = new Set(["node_modules", ".git"]);
-
-export function expandDenyGlobs(globs: readonly string[], budget = DENY_GLOB_WALK_BUDGET): Map<string, SandboxPathEntry[]> {
-	const byBase = new Map<string, string[]>();
+export function expandDenyGlobs(globs: readonly string[], budget = RULE_WALK_BUDGET): Map<string, SandboxPathEntry[]> {
+	// A glob with `**` walks apart from one without: running out of budget below must not widen the glob that never reaches there.
+	const groups = new Map<string, string[]>();
 	for (const glob of new Set(globs)) {
-		const base = literalDirectory(glob);
-		byBase.set(base, [...(byBase.get(base) ?? []), glob]);
+		const key = `${glob.includes("**")} ${literalDirectory(glob)}`;
+		groups.set(key, [...(groups.get(key) ?? []), glob]);
 	}
 	const expanded = new Map<string, SandboxPathEntry[]>();
-	for (const [base, group] of byBase) {
+	for (const group of groups.values()) {
+		const base = literalDirectory(group[0]);
 		const readings = group.map((glob) => ({
 			glob,
 			whole: pathGlobRegex(glob, false),
@@ -318,7 +325,7 @@ export function expandDenyGlobs(globs: readonly string[], budget = DENY_GLOB_WAL
 					whole ||= entry.isDirectory();
 				}
 				if (whole || relative.split(sep).length >= depth) return "skip";
-				return entry.isDirectory() && UNWALKED_DIRECTORIES.has(entry.name) && !group.some((glob) => glob.includes(entry.name)) ? "skip" : undefined;
+				return entry.isDirectory() && staysOutOf(entry.name, group) ? "skip" : undefined;
 			},
 			budget,
 			(relative) => {
@@ -645,6 +652,8 @@ export interface SandboxHost {
 	platform?: NodeJS.Platform;
 	/** Whether something is at a path, asked as a command's rules are built (default {@link pathExists}). */
 	exists?: (path: string) => boolean;
+	/** The most entries a walk for the files a rule names visits (default {@link RULE_WALK_BUDGET}). */
+	walkBudget?: number;
 }
 
 /** One of the scope's protected files, which a Linux command gets as {@link linuxProtectedEntries} reads it. */
@@ -791,14 +800,20 @@ export function sandboxFilesystem(settings: SandboxSettings, scope: SandboxScope
 export function sandboxCommandFilesystem(settings: SandboxSettings, scope: SandboxScope, host: SandboxHost = {}): SandboxFilesystem<SandboxPathEntry> {
 	const rules = filesystemRules(settings, scope, host);
 	const linux = (host.platform ?? process.platform) === "linux";
-	const globs = [...rules.denyWrite, ...rules.denyRead].flatMap((entry) => (typeof entry !== "string" && entry.kind === "expand" ? [entry.glob] : []));
-	const expanded = globs.length > 0 ? expandDenyGlobs(globs) : new Map<string, SandboxPathEntry[]>();
+	// Each list walks apart: a folder one denies whole ends its walk there, and the other may name a file inside.
+	const expanded = new Map<string, SandboxPathEntry[]>();
+	for (const list of [rules.denyWrite, rules.denyRead]) {
+		const globs = list.flatMap((entry) => (typeof entry !== "string" && entry.kind === "expand" ? [entry.glob] : []));
+		for (const [glob, found] of globs.length > 0 ? expandDenyGlobs(globs, host.walkBudget) : []) expanded.set(glob, [...(expanded.get(glob) ?? []), ...found]);
+	}
 	const entries = (entry: string | RuleDenyPath | ProtectedPath): SandboxPathEntry[] => {
 		if (typeof entry === "string") return [entry];
 		if (entry.kind === "protected") return linux ? linuxProtectedEntries(entry.path, host.exists) : [entry.path];
 		if (entry.kind === "path") return [entry.path];
 		if (entry.kind === "literal") return [{ path: entry.path, literal: true }];
-		return expanded.get(entry.glob) ?? [literalDirectory(entry.glob)];
+		const found = expanded.get(entry.glob) ?? [literalDirectory(entry.glob)];
+		// A string is the folder widening of a walk that ran out of budget: for a name, the whole project.
+		return entry.anyDepth ? found.filter((path) => typeof path !== "string") : found;
 	};
 	return uniqueLists(mapLists(rules, entries));
 }

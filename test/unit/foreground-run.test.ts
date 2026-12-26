@@ -77,7 +77,7 @@ describe("a detachable foreground run", () => {
 		await run.detached;
 		fake.print("after\n");
 		fake.exit(0);
-		expect(await run.ended).toEqual({ exitCode: 0, stopped: false });
+		expect(await run.ended).toEqual({ exitCode: 0, stopped: false, overLimit: false });
 		expect(shown).toEqual(["before\n"]);
 		expect(readFileSync(logPath, "utf8")).toBe("before\nafter\n");
 		expect(run.output()).toBe("before\nafter\n");
@@ -95,7 +95,7 @@ describe("a detachable foreground run", () => {
 		await vi.advanceTimersByTimeAsync(5_000);
 		expect(fake.seen.signal?.aborted).toBe(false);
 		run.stop();
-		expect(await run.ended).toEqual({ exitCode: null, stopped: true });
+		expect(await run.ended).toEqual({ exitCode: null, stopped: true, overLimit: false });
 	});
 
 	it("stops the command on the caller's abort while attached", async () => {
@@ -116,6 +116,37 @@ describe("a detachable foreground run", () => {
 		const { result } = start(run, fake.inner, 2);
 		await vi.advanceTimersByTimeAsync(2_000);
 		await expect(result).rejects.toThrow("timeout:2");
+	});
+
+	it("leaves the deadline to pi for a run nothing can detach", async () => {
+		const fake = fakeOperations();
+		const { result } = start(new ForegroundRun(undefined, text, undefined, { detaches: false }), fake.inner, 2);
+		expect(fake.seen.timeout).toBe(2);
+		fake.exit(0);
+		await expect(result).resolves.toEqual({ exitCode: 0 });
+	});
+
+	it("stops a command that prints more than the output limit, and marks the run", async () => {
+		const fake = fakeOperations();
+		const run = new ForegroundRun(logPath, text, undefined, { outputLimit: 10 });
+		const { result } = start(run, fake.inner);
+		fake.print("0123456789");
+		expect(fake.seen.signal?.aborted).toBe(false);
+		fake.print("x");
+		await expect(result).rejects.toThrow("aborted");
+		expect(run.overLimit).toBe(true);
+		await run.discard();
+		expect(existsSync(logPath)).toBe(false);
+	});
+
+	it("reports the output limit as the end of a run already in the background", async () => {
+		const fake = fakeOperations();
+		const run = new ForegroundRun(logPath, text, undefined, { outputLimit: 10 });
+		const { result } = start(run, fake.inner);
+		run.detach();
+		await expect(result).rejects.toThrow("aborted");
+		fake.print("0123456789x");
+		await expect(run.ended).resolves.toEqual({ exitCode: null, stopped: false, overLimit: true });
 	});
 
 	it("never starts a command whose caller aborted first", async () => {

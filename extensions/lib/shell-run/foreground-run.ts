@@ -36,6 +36,8 @@ export interface ForegroundRunEnd {
 	exitCode: number | null;
 	/** A stop ended it, not the command. */
 	stopped: boolean;
+	/** It wrote more than the output limit and was stopped for it. */
+	overLimit: boolean;
 }
 
 const ABORTED = "aborted";
@@ -48,6 +50,9 @@ export class ForegroundRun {
 	readonly detached: Promise<void>;
 	/** After a detach: resolves when the command ends, its output file flushed. Never rejects. */
 	readonly ended: Promise<ForegroundRunEnd>;
+
+	/** It wrote more than the output limit and was stopped for it. pi's tool reports that as an abort, with the output so far. */
+	overLimit = false;
 
 	/** When the run was made, for the task a detach turns it into. */
 	readonly startedAt = Date.now();
@@ -66,6 +71,8 @@ export class ForegroundRun {
 		readonly logPath: string | undefined,
 		text: StartBackgroundBashOptions["text"],
 		caller?: AbortSignal,
+		/** `detaches: false`: nothing can send this run to the background, so pi keeps the deadline. */
+		private readonly options: { outputLimit?: number; detaches?: boolean } = {},
 	) {
 		// pi's tool sees a signal of the run's own, which follows the caller's
 		// abort only while the run is attached. Should pi ever hand its
@@ -73,7 +80,13 @@ export class ForegroundRun {
 		// undetachable, but an Esc still stops it.
 		const tool = new AbortController();
 		this.signal = tool.signal;
-		this.spool = createOutputSpool(logPath, text);
+		this.spool = createOutputSpool(logPath, text, {
+			bytes: options.outputLimit,
+			reached: () => {
+				this.overLimit = true;
+				this.process.abort();
+			},
+		});
 		this.detached = new Promise((resolve) => {
 			this.markDetached = resolve;
 		});
@@ -145,21 +158,23 @@ export class ForegroundRun {
 		if (this.process.signal.aborted) throw new Error(ABORTED);
 		this.state = "running";
 		const spool = this.spool.appender();
-		const seconds = options.timeout;
+		const ownsDeadline = this.options.detaches !== false;
+		const seconds = ownsDeadline ? options.timeout : undefined;
 		if (seconds !== undefined && seconds > 0) {
 			this.timer = setTimeout(() => {
 				this.timedOut = true;
 				this.process.abort();
 			}, seconds * 1000);
 		}
-		// pi gets no timeout: its own timer could not be cleared at a detach.
+		// pi gets no timeout for a run that may be detached: its own timer could not be cleared then.
 		const settled = inner
 			.exec(command, cwd, {
 				onData: (data) => {
 					spool(data);
-					if (this.state === "running") options.onData(data);
+					if (this.state === "running" && !this.overLimit) options.onData(data);
 				},
 				signal: this.process.signal,
+				...(ownsDeadline ? {} : { timeout: options.timeout }),
 				env: options.env,
 			})
 			.then(
@@ -173,7 +188,7 @@ export class ForegroundRun {
 			void settled.then(async (outcome) => {
 				this.state = "ended";
 				await this.spool.close();
-				this.markEnded({ exitCode: "result" in outcome ? outcome.result.exitCode : null, stopped: this.stopRequested });
+				this.markEnded({ exitCode: "result" in outcome ? outcome.result.exitCode : null, stopped: this.stopRequested, overLimit: this.overLimit });
 			});
 			// pi's tool ends its wait; the caller already took the detach and drops this result.
 			throw new Error(ABORTED);
@@ -181,6 +196,7 @@ export class ForegroundRun {
 		if (this.timer) clearTimeout(this.timer);
 		this.state = "ended";
 		if ("result" in first) return first.result;
+		if (this.overLimit) throw new Error(ABORTED);
 		// The deadline stopped it: the error pi words as a timeout.
 		if (this.timedOut && first.error instanceof Error && first.error.message === ABORTED) throw new Error(`timeout:${seconds}`);
 		throw first.error;

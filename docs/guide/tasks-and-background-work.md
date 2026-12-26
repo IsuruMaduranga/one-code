@@ -43,7 +43,10 @@ detached and the model gets a task id at once. A background command has no
 time limit: it runs until it exits or is stopped, even if the model passed a
 `timeout`, so a dev server started this way keeps running. (In a `-p` or
 `--mode json` run, the command runs in the foreground instead and stops at
-its timeout; see [Non-interactive runs](#non-interactive-runs).) The log
+its timeout; see [Non-interactive runs](#non-interactive-runs).) The one
+limit is on output: a command that prints more than 5 GB is stopped, so a
+runaway command can't fill your disk. The same limit holds for commands in the
+foreground and for monitors. The log
 is `tasks/<id>.output` in the session's temporary folder. When the command
 finishes, the model gets the result. While it runs, the model can read the log file
 with `read` or stop the command with `task_stop`. There's no separate tool

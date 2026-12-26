@@ -98,10 +98,36 @@ automatic approval, like the folder case.
 A `Read` rule with a path also covers the search and listing tools on that
 path. A shell command that names it, such as `cat secrets/key.txt`, isn't
 refused, but it's never approved automatically: you are asked, or in auto mode
-the classifier decides. A search of a parent folder (`grep -r key .`) or a
-wildcard (`cat sec*/key.txt`) can still reach the file. To close those, turn
-the [command sandbox](sandbox.md) on. Path rules in `deny` and `ask` also hold
-when the path goes through a symlink.
+the classifier decides. The same goes for a `grep -r` or `rg` over a folder
+that holds the file. A search that skips the file, such as
+`grep -r --exclude=.env key .`, runs as usual. In a very large folder, or one
+only the shell can name (`grep -r key "$DIR"`), One Code can't check the
+files, so it treats the search as one that reaches it. The
+`grep` and `find` tools, which small models use, leave out files a `deny` rule
+covers and say so.
+
+A wildcard (`cat sec*/key.txt`), `git grep`, a script, or a PowerShell command
+can still reach the file. To close those, turn the
+[command sandbox](sandbox.md) on. A search can also reach a file inside
+`node_modules` or `.git`, because One Code doesn't look in there unless the
+rule names the folder. On Linux the sandbox doesn't either, so name the folder
+in the rule, as in `Read(node_modules/**/secret.txt)`. Path rules in `deny` and
+`ask` also hold when the path goes through a symlink.
+
+In `deny` and `ask` rules, paths work like the lines of a `.gitignore` file:
+
+- A single name covers that name at any depth in your project. `Read(.env)`
+  covers `.env` and `packages/api/.env`, and `Read(*.pem)` covers every `.pem`
+  file.
+- A folder covers everything in it: `Edit(config)`, `Edit(config/)`, and
+  `Edit(config/**)` all protect `config/prod.yaml`.
+- A path with a slash in it stays where it says. `Edit(config/prod.yaml)`
+  doesn't cover `packages/api/config/prod.yaml`; write
+  `Edit(**/config/prod.yaml)` for that.
+
+With a single-name `Edit` rule such as `Edit(.env)`, a command that removes or
+writes into an existing folder is never approved automatically, because the
+folder might hold a file with that name.
 
 A path that starts with one slash, such as `Edit(/config/prod.yaml)`, means
 a file in your project in Claude Code, where `//` starts an absolute path.
@@ -110,7 +136,8 @@ In `deny` and `ask` rules One Code reads it both ways, as the project's
 from Claude Code protects the same file. In `allow` rules it stays the
 absolute path; write `config/prod.yaml` to allow the project's file.
 
-`allow` rules stay exact: `Edit(src/**)` in `allow` does not allow `Write`.
+`allow` rules stay exact: `Edit(src/**)` in `allow` does not allow `Write`, and
+`Read(.env)` in `allow` covers only the `.env` at the top of your project.
 
 ### Bash rule patterns
 
@@ -644,9 +671,9 @@ Session grants from the approval prompt don't apply in auto mode either.
 
 The classifier stays on your session's provider unless you choose otherwise.
 For the models people use most, a pairing table built from measured scores
-picks it: an Opus 5.5 session screens with Sonnet 5.5, a Sonnet 5.5 session
-with Haiku 5.5, and GPT-6.2 Astra with GPT-6.2 Sol. Where no cheaper model of the
-same vendor comes close enough, like Fable 5.2 or GPT-6.1 Terra, your own model
+picks it: a Fable 5.2 session screens with Sonnet 5.6, a Sonnet 5.5 session
+with Haiku 5.5, and GPT-6.3 Astra with GPT-6.2 Sol. Where no cheaper model of the
+same vendor comes close enough, like Opus 5.6 or GPT-6.1 Terra, your own model
 screens. For any
 other model, it runs on the cheapest model in your session's tier or above that
 costs less than your own: there's no point screening a model with a weaker or

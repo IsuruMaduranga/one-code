@@ -35,6 +35,8 @@ export type ShellEnd =
 	| { kind: "stopped" }
 	| { kind: "completed" }
 	| { kind: "timedOut"; seconds?: number }
+	/** Stopped for writing more than the output limit ({@link OUTPUT_LIMIT_BYTES}). */
+	| { kind: "overLimit" }
 	| { kind: "signal"; signal?: string }
 	| { kind: "exitCode"; code: number | null };
 
@@ -118,6 +120,8 @@ export interface ShellResultText {
 	}): string;
 	/** A finished background command that printed nothing (never a blank, which reads as still running). */
 	emptyOutput: string;
+	/** A foreground command stopped for writing more than the output limit. */
+	overOutputLimit: string;
 	/** Heads output cut to its last characters. */
 	earlierTruncated: string;
 	/** Heads a background command's output when its spool file could not be written. */
@@ -185,8 +189,17 @@ function blocked(block: ShellBlock, live: LiveTools): string {
 	}
 }
 
+/**
+ * The most output a command may write to its file before it is stopped: a
+ * runaway one (`yes`) has no deadline in the background and fills the disk in
+ * seconds.
+ */
+export const OUTPUT_LIMIT_BYTES = 5 * 1024 ** 3;
+const OVER_OUTPUT_LIMIT = `stopped: its output exceeded ${OUTPUT_LIMIT_BYTES / 1024 ** 3} GB`;
+
 function failureDetail(end: ShellEnd): string | undefined {
 	if (end.kind === "timedOut") return `timed out after ${end.seconds}s`;
+	if (end.kind === "overLimit") return OVER_OUTPUT_LIMIT;
 	if (end.kind === "signal") return `terminated by ${end.signal ?? "unknown signal"}`;
 	return undefined;
 }
@@ -226,6 +239,7 @@ export const shellResultWords = (live: LiveTools): ShellResultText => ({
 		return `${label} task ${id} (${description}) ${finish(end)}. ${note}${stopped}${logPath ? ` Log: ${logPath}.` : ""}\n\n${output}`;
 	},
 	emptyOutput: "(no output — the command wrote nothing to stdout or stderr)",
+	overOutputLimit: `Command ${OVER_OUTPUT_LIMIT}.`,
 	earlierTruncated: "… (earlier output truncated)\n",
 	spoolLost: ({ keptChars }) => `[The command's spool file could not be written, so only the last ${keptChars.toLocaleString("en-US")} characters of its output were kept.]\n`,
 });

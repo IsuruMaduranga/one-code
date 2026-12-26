@@ -30,6 +30,7 @@ import { bashSpawn } from "../../lib/shell-run/shell-spawn.ts";
 import { sandboxedCommand, type SandboxRun } from "../../lib/shell-run/sandbox.ts";
 import { trackOriginalCommands } from "../../lib/shell/original-command.ts";
 import { commandHosts } from "../../lib/shell-run/sandbox-settings.ts";
+import { shellResultText } from "../../lib/shell-run/shell-text.ts";
 import { sandboxParams } from "../../lib/shell-run/shell-tool.ts";
 import { ClickToggles, clickToExpand, dimMarkedLine, hiddenToolRenderers, shownLine, withResultDisplay, TURN_MARK, toolRenderers, customMessageText, expandHintFor, formatDuration, formatFireTime, notificationComponent, scheduledTaskComponent } from "../../lib/ui/tui-render.ts";
 import {
@@ -115,7 +116,7 @@ import { makeRecord, RECORD } from "../../lib/request/ledger/records.ts";
 import { recordState, stateSinceCompaction } from "../../lib/request/ledger/state.ts";
 import { processState } from "../../lib/profile/process-state.ts";
 import { extensionVersion } from "../../lib/app/package-version.ts";
-import { spawnOwnedShell, STORED_OUTPUT_CAP, tailCap } from "../../lib/shell-run/bash-background.ts";
+import { outputLimiter, spawnOwnedShell, STORED_OUTPUT_CAP, tailCap } from "../../lib/shell-run/bash-background.ts";
 import { REMINDER_CHANNEL, type ReminderPayload } from "../../lib/request/reminders.ts";
 import type { YieldEnd } from "./text.ts";
 import { waitForBackground } from "./yield-wait.ts";
@@ -483,6 +484,12 @@ function backgroundExtension(pi: ExtensionAPI) {
 			let log: WriteStream | undefined;
 			let spoolFailed = false;
 			let overflowed = false;
+			// A command that writes more than a background shell may is stopped the same way.
+			let overLimit = false;
+			const within = outputLimiter(() => {
+				overLimit = true;
+				stop();
+			});
 			const record = (chunk: string) => {
 				if (stored.length + chunk.length > STORED_OUTPUT_CAP) overflowed = true;
 				stored = tailCap(`${stored}${chunk}`, STORED_OUTPUT_CAP, text.monitor.earlierTruncated);
@@ -561,8 +568,10 @@ function backgroundExtension(pi: ExtensionAPI) {
 				flushTimer ??= setTimeout(() => flush(), agentBusy ? MONITOR_BATCH_BUSY_MS : MONITOR_BATCH_IDLE_MS);
 			};
 
-			const end = (finalStatus: BackgroundTask["status"], note?: string) => {
+			const end = (endStatus: BackgroundTask["status"], endNote?: string) => {
 				if (status !== "running") return;
+				const finalStatus = overLimit ? "failed" : endStatus;
+				const note = overLimit ? shellResultText().failureDetail({ kind: "overLimit" }) : endNote;
 				status = finalStatus;
 				clearTimeout(deadline);
 				if (flushTimer) clearTimeout(flushTimer);
@@ -634,7 +643,9 @@ function backgroundExtension(pi: ExtensionAPI) {
 				// Streaming decoders: a UTF-8 character split across reads stays whole.
 				const stdoutText = new StringDecoder("utf8");
 				const stderrText = new StringDecoder("utf8");
+				// Counted as received: the splitter drops blank lines and overwritten progress.
 				child.stdout?.on("data", (chunk: Buffer) => {
+					if (!within(chunk.length)) return;
 					for (const line of lines.push(stdoutText.write(chunk))) onEvent(line);
 				});
 				const stderrRecord = (text: string) => {
@@ -642,6 +653,7 @@ function backgroundExtension(pi: ExtensionAPI) {
 					record(stopRequested ? withoutJobReport(text) : text);
 				};
 				child.stderr?.on("data", (chunk: Buffer) => {
+					if (!within(chunk.length)) return;
 					stderrRecord(stderrText.write(chunk));
 				});
 				// Exit plus a short stdio grace, not `close` (lib/shell-run/process-tree.ts).
@@ -675,6 +687,7 @@ function backgroundExtension(pi: ExtensionAPI) {
 					return startFailed({ kind: "socketFailed", url: params.ws!.url, osMessage: (error as Error).message });
 				}
 				ws.addEventListener("message", (event) => {
+					if (!within(typeof event.data === "string" ? Buffer.byteLength(event.data) : binaryFrameBytes(event.data))) return;
 					onEvent(typeof event.data === "string" ? event.data : `[binary frame, ${binaryFrameBytes(event.data)} bytes]`);
 				});
 				ws.addEventListener("error", () => end("failed", "websocket error"));
@@ -723,7 +736,8 @@ function backgroundExtension(pi: ExtensionAPI) {
 				const kept = overflowed && !spooled ? `${spoolLost}${stored.trim()}` : stored.trim() || text.monitor.noEvents;
 				const shown = spooled ?? persistIfLarge(kept, { dir: sessionResultsDir(ctx), id: `monitor-${id}` });
 				// What the sandbox denied the command follows its events.
-				const output = sandboxRun ? sandboxRun.withViolations(shown) : shown;
+				const said = sandboxRun ? sandboxRun.withViolations(shown) : shown;
+				const output = overLimit ? `${said}\n\n${shellResultText().overOutputLimit}` : said;
 				const finalStatus = task.status;
 				const end: MonitorEnd =
 					finalStatus !== "stopped"

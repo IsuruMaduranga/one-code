@@ -29,6 +29,8 @@ const ANTHROPIC: FixtureModel[] = [
 	{ id: "anthropic/claude-fable-5-1", released: "2026-09-01", price: [10, 50] },
 	{ id: "anthropic/claude-opus-5-5", released: "2026-09-22", price: [4, 20], servedAs: ["openrouter/anthropic/claude-opus-5.5"] },
 	{ id: "anthropic/claude-sonnet-5-5", released: "2026-09-28", price: [2, 10] },
+	{ id: "anthropic/claude-sonnet-5-6", released: "2026-12-21", price: [2, 10] },
+	{ id: "anthropic/claude-fable-5-2", released: "2026-11-09", price: [8, 40] },
 	// Not in the model pairing table: the cost algorithm picks for it.
 	{ id: "anthropic/claude-opus-4-9", released: "2026-09-22", price: [4, 20] },
 	{ id: "anthropic/claude-sonnet-5", released: "2026-06-29", price: [2, 10] },
@@ -123,13 +125,13 @@ describe("classifierCandidates: containment, tier and context floors", () => {
 
 	it("screens a frontier session the table names with its pairing, the cost algorithm's picks behind it, the session last", () => {
 		const opus = model("anthropic", "claude-opus-5-5", 4, 200_000);
-		const sonnet = model("anthropic", "claude-sonnet-5-5", 2, 200_000);
+		const sonnet = model("anthropic", "claude-sonnet-5-6", 2, 200_000);
+		const fable = model("anthropic", "claude-fable-5-2", 8, 200_000);
 		const haiku = model("anthropic", "claude-haiku-4-5", 1, 200_000);
-		const fable = model("anthropic", "claude-fable-5-1", 10, 200_000);
-		// Sonnet 5.5 stays as a backup, in case the provider refuses Opus 5.5 to this account.
+		// Opus 5.5 stays as a backup, in case the provider refuses Sonnet 5.6 to this account.
 		expect(pickFull([fable, opus, sonnet, haiku], fable).candidates).toEqual([
-			{ model: opus, source: "paired" },
-			{ model: sonnet, source: "economical" },
+			{ model: sonnet, source: "paired" },
+			{ model: opus, source: "economical" },
 			{ model: fable, source: "session" },
 		]);
 		expect(pickFull([opus, sonnet, haiku], opus).candidates).toEqual([{ model: sonnet, source: "paired" }, { model: opus, source: "session" }]);

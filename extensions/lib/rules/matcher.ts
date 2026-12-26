@@ -12,10 +12,10 @@ import { commandNamesSecretFile, isSecretFilePath } from "../profile/secrets.ts"
 import { commandTouchesSecretFile } from "../shell/secret-files.ts";
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { domainToASCII } from "node:url";
-import { analyzeShellCommand, bashOperandPath, fileArguments, gateKnowsCommand, INLINE_SCRIPT_SHELLS, inlineShellScripts, isUnknownTilde, leadTokens, movesDirectory, namesWrite, parseCommand, programName, resolvePayload, scopedTracker, type ShellEvidence } from "../shell/shell-analysis.ts";
-import { pathArgument, resolveForContainment, toAbsolute, toAbsoluteBash } from "../shell/paths.ts";
+import { analyzeShellCommand, bashOperandPath, fileArguments, gateKnowsCommand, INLINE_SCRIPT_SHELLS, inlineShellScripts, isUnknownTilde, leadTokens, movesDirectory, namesWrite, parseCommand, programName, resolvePayload, scopedTracker, searchedFolders, type ShellEvidence } from "../shell/shell-analysis.ts";
+import { pathArgument, resolveForContainment, toAbsolute, toAbsoluteBash, staysOutOf, RULE_WALK_BUDGET, walkTree } from "../shell/paths.ts";
 import { isSensitivePath } from "../shell/sensitive.ts";
 import { isPreapprovedUrl } from "./preapproved-hosts.ts";
 import { isProtectedPath, isWritingTool } from "./protected-paths.ts";
@@ -720,35 +720,65 @@ export function findBashAllowRule(
  * `C:/Users/x/docs/a.md`, so a rule spelled with the drive letter works too.
  * darwin and win32 compare case-insensitively, like their filesystems.
  *
- * `restricts` marks a deny or ask rule, which reads a single leading `/` both
- * ways it may be meant ({@link pathPatternReading}); an allow rule leaves it
- * unset and keeps the one absolute reading, so it never widens.
+ * `restricts` marks a deny or ask rule, which is read as gitignore reads a
+ * pattern, and a single leading `/` both ways it may be meant
+ * ({@link pathPatternReading}); an allow rule leaves it unset and keeps the
+ * one exact reading, so it never widens.
  */
 export function matchesPathPattern(pattern: string, subject: string, cwd: string, restricts = false): boolean {
-	const { globs, absolute } = pathPatternReading(pattern, subject, cwd, restricts);
-	const candidates = pathCandidates(absolute, cwd);
-	// Case-insensitive where the filesystem is (darwin, win32): `Read(~/Notes/**)`
-	// covers `~/notes/a.md`, the same file there — the rule every other
-	// containment check in this file compares by (comparablePath).
-	return globs.some((glob) => {
-		const regex = globToRegex(glob, true, foldsCase());
-		for (const candidate of candidates) {
-			if (regex.test(candidate)) return true;
-		}
-		return false;
-	});
+	const candidates = [...pathCandidates(absoluteSubject(subject, cwd), cwd)];
+	return pathPatternRegexes(pattern, cwd, restricts).some((regex) => candidates.some((candidate) => regex.test(candidate)));
 }
 
 /**
- * A path pattern as {@link matchesPathPattern} reads it, and the subject made
- * absolute. A pattern has one reading, except that a deny or ask rule
+ * Case-insensitive where the filesystem is (darwin, win32): `Read(~/Notes/**)`
+ * covers `~/notes/a.md`, the same file there, the rule every other
+ * containment check in this file compares by (comparablePath).
+ */
+function pathPatternRegexes(pattern: string, cwd: string, restricts: boolean): RegExp[] {
+	const { globs, anyDepth } = pathPatternReading(pattern, cwd, restricts);
+	return [...globs, ...anyDepth].map((glob) => globToRegex(glob, true, foldsCase()));
+}
+
+function absoluteSubject(subject: string, cwd: string): string {
+	const expanded = expandTilde(subject, homedir());
+	return isAbsolute(expanded) ? resolve(expanded) : resolve(cwd, expanded);
+}
+
+/**
+ * Which of `patterns` (of deny or ask rules) names a file under `folder`, by
+ * its path there: as spelled, or where the folder really is (a link to
+ * `secrets` holds what `Read(secrets/**)` names). For many files: the
+ * patterns are compiled once.
+ */
+export function patternsNamingUnder(patterns: readonly string[], folder: string, cwd: string): (relative: string) => string[] {
+	const spelled = { folder: absoluteSubject(folder, cwd), cwd };
+	const real = resolveForContainment(spelled.folder);
+	const linked = real === undefined || real === comparablePath(spelled.folder) ? [] : [{ folder: real, cwd: resolveForContainment(cwd) ?? cwd }];
+	const readings = [spelled, ...linked].map((at) => ({
+		...at,
+		compiled: patterns.map((pattern) => pathPatternRegexes(pattern, at.cwd, true)),
+	}));
+	return (path) => {
+		const tests = readings.map((at) => ({ compiled: at.compiled, candidates: [...pathCandidates(join(at.folder, path), at.cwd)] }));
+		return patterns.filter((_, index) => tests.some(({ compiled, candidates }) => compiled[index].some((regex) => candidates.some((candidate) => regex.test(candidate)))));
+	};
+}
+
+/**
+ * A path pattern as {@link matchesPathPattern} reads it. A pattern has one reading, except that a deny or ask rule
  * (`restricts`) written with a single leading `/` has two: the absolute path
  * this matcher has always read it as, and the path under the working
  * directory, which is how Claude Code reads it (`//path` is its absolute
  * form). A rule copied from Claude Code then protects the file it named there,
  * and a rule written for this matcher keeps protecting what it did.
+ *
+ * A deny or ask rule also covers everything beneath the path it names
+ * (`Edit(config/)`), and one that is a single name (`Read(.env)`,
+ * `Read(*.pem)`) covers it at any depth under the working directory, as in
+ * gitignore: that reading is `anyDepth`.
  */
-function pathPatternReading(pattern: string, subject: string, cwd: string, restricts = false): { globs: string[]; absolute: string } {
+function pathPatternReading(pattern: string, cwd: string, restricts: boolean): { globs: string[]; anyDepth: string[] } {
 	const home = homedir();
 	// Claude Code's rule syntax: `//path` is an absolute filesystem path (the
 	// doubled slash distinguishes it from `/path`, which CC reads relative to
@@ -766,9 +796,24 @@ function pathPatternReading(pattern: string, subject: string, cwd: string, restr
 	const glob = expandHome(plain.startsWith("//") ? plain.slice(1) : plain);
 	// The working directory spelled as a literal glob prefix (`C:/x` on Windows,
 	// matching the `C:/…` candidate), so `/config/prod.yaml` also names `<cwd>/config/prod.yaml`.
-	const underCwd = restricts && /^\/(?!\/)/.test(plain) ? [`${escapeLiteral(forwardSlashes(cwd)).replace(/\/+$/, "")}${plain}`] : [];
-	const expandedSubject = expandTilde(subject, home);
-	return { globs: [glob, ...underCwd], absolute: isAbsolute(expandedSubject) ? resolve(expandedSubject) : resolve(cwd, expandedSubject) };
+	const root = escapeLiteral(forwardSlashes(cwd)).replace(/\/+$/, "");
+	const underCwd = restricts && /^\/[^/]/.test(plain) ? [`${root}${plain}`] : [];
+	const name = restricts ? anyDepthName(plain) : undefined;
+	const andBeneath = (path: string) => {
+		const named = path.replace(/\/+$/, "");
+		return !restricts || named === "" || named.endsWith("/**") ? [path] : [named, `${named}/**`];
+	};
+	return { globs: [glob, ...underCwd].flatMap(andBeneath), anyDepth: name ? andBeneath(`${root}/**/${name}`) : [] };
+}
+
+/**
+ * The name a deny or ask rule's pattern covers at any depth under the working
+ * directory: a pattern with no slash but a leading `./` or a trailing one
+ * (`.env`, `*.pem`, `secrets/`). Undefined for one that names a path.
+ */
+export function anyDepthName(pattern: string): string | undefined {
+	const name = pattern.replace(/^(?:\.\/+)+/, "").replace(/\/+$/, "");
+	return name === "" || name.includes("/") || /^(?:~|\.\.?|\*\*)$/.test(name) ? undefined : name;
 }
 
 /**
@@ -811,16 +856,19 @@ function isAtOrInside(path: string, dir: string): boolean {
  * first wildcard or escape) and the directory's prefix must agree as far as
  * the shorter one goes, in either direction; an exact pattern must start with
  * the directory's prefix. For the deny and ask write check only: it may only
- * withhold an allow, and allow rules stay exact, so a single leading `/` is
- * read both ways a deny or ask rule reads it.
+ * withhold an allow, and allow rules stay exact, so the pattern is read as a
+ * deny or ask rule reads it. The any-depth reading of a single name counts
+ * only for a directory that exists: any new path could otherwise come to hold
+ * the name, and no write would keep its fast path.
  */
 export function writeTargetMeetsPathPattern(pattern: string, target: string, cwd: string): boolean {
 	if (matchesPathPattern(pattern, target, cwd, true)) return true;
-	const { globs, absolute } = pathPatternReading(pattern, target, cwd, true);
+	const { globs, anyDepth } = pathPatternReading(pattern, cwd, true);
+	const absolute = absoluteSubject(target, cwd);
 	if (!mayBeDirectory(absolute)) return false;
 	const fold = (p: string) => (foldsCase() ? p.toLowerCase() : p);
 	const prefixes = [...pathCandidates(absolute, cwd, true)].map(fold);
-	return globs.some((glob) => {
+	return [...globs, ...(isDirectory(absolute) ? anyDepth : [])].some((glob) => {
 		const cut = glob.search(/[*\\]/);
 		const literal = fold(cut < 0 ? glob : glob.slice(0, cut));
 		return prefixes.some((dir) => {
@@ -1675,49 +1723,108 @@ export function decide(params: DecideInput): Decision {
 		lineEvidence ??= shellEvidence(subject);
 		return lineEvidence.globWrites.some((glob) => glob.matches === undefined);
 	};
+	/** The bash line's commands, each with the folder it runs in as far as the line's `cd`s say; `lost` once one leads where only bash knows (`cd -`, `cd "$X"`). */
+	const placedSegments = () => {
+		const folders = scopedTracker(cwd);
+		const lostIn = scopedTracker(false);
+		return parseCommand(subject).segments.map((segment) => {
+			const { command, args } = resolvePayload(leadTokens(segment));
+			const folder = folders.get(segment);
+			const lost = lostIn.get(segment);
+			if (movesDirectory(segment)) {
+				const target = args.findLast((arg) => !arg.value.startsWith("-"));
+				if (target) folders.set(segment, toAbsoluteBash(folder, target.value, homedir()));
+				lostIn.set(segment, !target || target.dynamic !== undefined || command === "popd" || (lost && !/^[/~]/.test(target.value)));
+			}
+			return { segment, command, args, folder, lost };
+		});
+	};
 	/**
 	 * The paths a bash line's words may name to read: each input redirect and
 	 * operand, from the working directory and from the folder the line has moved
 	 * to by then. An operand may be no path at all: a bare one counts only for a
 	 * command known to take files (`cat build`, not `npm run build`).
 	 */
-	const lineReads = (): { absolute: string; resolved?: string }[] => {
-		const home = homedir();
-		const folders = scopedTracker(cwd);
-		const reads: { absolute: string; resolved?: string }[] = [];
-		for (const segment of parseCommand(subject).segments) {
-			const { command, args } = resolvePayload(leadTokens(segment));
-			const folder = folders.get(segment);
+	const lineReads = (): { absolute: string; resolved?: string }[] =>
+		placedSegments().flatMap(({ segment, command, args, folder }) => {
 			const takesFiles = gateKnowsCommand(command);
 			// An input redirect is always a file, whatever the command.
 			const words = [
 				...segment.inputs.map(({ value }) => value),
 				...fileArguments(command, args).map(({ value }) => value.replace(/^-[^=]*=/, "")).filter((word) => takesFiles || /[/\\.]/.test(word)),
 			];
-			for (const word of words) {
-				for (const from of new Set([cwd, folder])) {
-					const absolute = bashOperandPath(from, word, home);
-					reads.push({ absolute, resolved: resolveForContainment(absolute) });
-				}
-			}
-			const target = movesDirectory(segment) ? args.findLast((arg) => !arg.value.startsWith("-")) : undefined;
-			if (target) folders.set(segment, toAbsoluteBash(folder, target.value, home));
+			return words.flatMap((word) =>
+				[...new Set([cwd, folder])].map((from) => {
+					const absolute = bashOperandPath(from, word, homedir());
+					return { absolute, resolved: resolveForContainment(absolute) };
+				}),
+			);
+		});
+	/**
+	 * The patterns of `Read` rules that name a file a recursive search on the
+	 * line would read (`grep -r key .` with `Read(.env)` and a `.env` there).
+	 * Only a file that exists counts, so a search of folders without one is
+	 * untouched. A folder too large to walk counts as holding every one that
+	 * may lie in it, and one only bash can name as holding all. Each
+	 * folder is walked once, for the deny and ask rules together, and no
+	 * further than a file an ask rule names, since asking wins.
+	 */
+	const searchedPatterns = (): ReadonlySet<string> => {
+		const patternsOf = (rules: readonly PermissionRule[]) => rules.flatMap((rule) => (rule.tool === "read" && rule.pattern ? [rule.pattern] : []));
+		const asked = new Set(patternsOf(ask));
+		const patterns = [...new Set([...asked, ...patternsOf(deny)])];
+		const fed = new Set(parseCommand(subject).pipelines.flatMap((members) => members.slice(1)));
+		const searches = new Map<string, ((relative: string) => boolean)[]>();
+		for (const { segment, command, args, folder, lost } of placedSegments()) {
+			// `rg` reads a file on its input, never a device such as `/dev/null`.
+			const input = segment.inputs.at(-1);
+			const piped = input ? !input.dynamic && !/^\/dev\/(?!stdin$|fd\/)/.test(input.value) : segment.scopes.some((scope) => fed.has(scope));
+			const search = searchedFolders(command, args, piped);
+			if (!search) continue;
+			if (search.unknown || lost) return new Set(patterns);
+			for (const path of new Set(search.folders.map((word) => bashOperandPath(folder, word, homedir())))) searches.set(path, [...(searches.get(path) ?? []), search.reads]);
 		}
-		return reads;
+		const met = new Set<string>();
+		const decided = () => (asked.size === 0 ? met.size > 0 : [...met].some((pattern) => asked.has(pattern)));
+		for (const [folder, readers] of searches) {
+			if (!isDirectory(folder)) continue;
+			const real = resolveForContainment(folder) ?? folder;
+			const realCwd = resolveForContainment(cwd) ?? cwd;
+			const within = patterns.filter((pattern) => writeTargetMeetsPathPattern(pattern, folder, cwd) || writeTargetMeetsPathPattern(pattern, real, realCwd));
+			if (within.length === 0) continue;
+			const naming = patternsNamingUnder(within, folder, cwd);
+			const outcome = walkTree(
+				folder,
+				(path, entry) => {
+					if (entry.isDirectory()) return staysOutOf(entry.name, within) ? "skip" : undefined;
+					if (!readers.some((reads) => reads(path))) return undefined;
+					for (const pattern of naming(path)) met.add(pattern);
+					return decided() ? "stop" : undefined;
+				},
+				RULE_WALK_BUDGET,
+			);
+			if (outcome === "over budget") for (const pattern of within) met.add(pattern);
+			if (decided()) break;
+		}
+		return met;
 	};
+	let searched: ReturnType<typeof searchedPatterns> | undefined;
 	let namedReads: ReturnType<typeof lineReads> | undefined;
 	/**
 	 * The first of the `Read` rules with a path that a bash line names
-	 * ({@link lineReads}). A match refuses nothing by itself: it keeps the line
+	 * ({@link lineReads}) or reads in a folder it searches
+	 * ({@link searchedPatterns}). A match refuses nothing by itself: it keeps the line
 	 * from the allow rules, the read-only fast path and the sandbox auto-allow,
-	 * and the classifier or a prompt reads it. A search of a folder that merely
-	 * holds the path is not seen.
+	 * and the classifier or a prompt reads it.
 	 */
 	const readPathRule = (rules: readonly PermissionRule[]): PermissionRule | undefined => {
 		const named = rules.filter((r) => !!r.pattern && r.tool === "read");
 		if (!runsBashLine || named.length === 0) return undefined;
 		namedReads ??= lineReads();
-		return pathRuleMet(named, namedReads, readRuleNames);
+		const byName = pathRuleMet(named, namedReads, readRuleNames);
+		if (byName) return byName;
+		const found = (searched ??= searchedPatterns());
+		return named.find((rule) => found.has(rule.pattern as string));
 	};
 	/**
 	 * Whether a line's write targets meet an edit-family deny or ask rule: a

@@ -157,6 +157,21 @@ export function touchesGuardedPath(source: string, target: string, guarded: (pat
 }
 
 /**
+ * Folders a walk for the files a rule names stays out of unless the rule
+ * names one: a dependency tree or git's object store alone runs past any
+ * budget.
+ */
+const UNWALKED_DIRECTORIES: ReadonlySet<string> = new Set(["node_modules", ".git"]);
+
+/** Whether a walk for the files `patterns` name stays out of this directory. */
+export function staysOutOf(directory: string, patterns: readonly string[]): boolean {
+	return UNWALKED_DIRECTORIES.has(directory) && !patterns.some((pattern) => pattern.includes(directory));
+}
+
+/** The most directory entries one walk for the files a rule names visits (about 60 ms on a laptop's warm disk). */
+export const RULE_WALK_BUDGET = 20_000;
+
+/**
  * Walk the tree under `root` without following symbolic links, visiting at
  * most `budget` entries. `visit` gets each entry's path relative to `root`
  * and its directory entry, and answers `stop` to end the walk or `skip` to

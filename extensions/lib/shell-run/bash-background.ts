@@ -18,9 +18,20 @@ import type { BackgroundTask } from "../agents/task-registry.ts";
 import { whenAborted } from "../core/abort.ts";
 import { KILL_GRACE_MS, type OwnedTree, spawnOwnedTree, waitForChildExit } from "./process-tree.ts";
 import { bashSpawnOrThrow, type ShellSpawn, spawnShellCommand } from "./shell-spawn.ts";
-import type { ShellResultText } from "./shell-text.ts";
+import { OUTPUT_LIMIT_BYTES, type ShellResultText } from "./shell-text.ts";
 
 export const STORED_OUTPUT_CAP = 200_000;
+
+/** Counts a command's output: false for a chunk past the limit, to be dropped. `reached` is called once, when the limit is passed. */
+export function outputLimiter(reached: () => void, bytes = OUTPUT_LIMIT_BYTES): (size: number) => boolean {
+	let received = 0;
+	return (size) => {
+		if (received > bytes) return false;
+		received += size;
+		if (received > bytes) reached();
+		return true;
+	};
+}
 
 /** The last `cap` characters, headed by `marker` when anything was cut. */
 export function tailCap(text: string, cap: number, marker: string): string {
@@ -34,6 +45,8 @@ export interface BashFinishSummary {
 	stopped: boolean;
 	/** The `timeout` deadline killed it. */
 	timedOut: boolean;
+	/** It wrote more than the output limit and was stopped for it. */
+	overLimit?: boolean;
 	/** Exactly what task.output() returns — never empty. */
 	output: string;
 	/** The flushed spool, absent if writing it failed. */
@@ -60,6 +73,8 @@ export interface StartBackgroundBashOptions {
 	 * test runs it there).
 	 */
 	text: Pick<ShellResultText, "earlierTruncated" | "spoolLost" | "emptyOutput">;
+	/** Default {@link OUTPUT_LIMIT_BYTES}. */
+	outputLimit?: number;
 	onFinished(task: BackgroundTask, summary: BashFinishSummary): void;
 }
 
@@ -92,7 +107,9 @@ export interface OutputSpool {
 	close(): Promise<void>;
 }
 
-export function createOutputSpool(logPath: string | undefined, text: StartBackgroundBashOptions["text"]): OutputSpool {
+/** `limit` as {@link outputLimiter} takes it. */
+export function createOutputSpool(logPath: string | undefined, text: StartBackgroundBashOptions["text"], limit: { bytes?: number; reached(): void }): OutputSpool {
+	const within = outputLimiter(limit.reached, limit.bytes);
 	let stored = "";
 	let overflowed = false;
 	let path = logPath;
@@ -113,6 +130,7 @@ export function createOutputSpool(logPath: string | undefined, text: StartBackgr
 			const decoder = new StringDecoder("utf8");
 			decoders.push(decoder);
 			return (chunk) => {
+				if (!within(chunk.length)) return;
 				add(decoder.write(chunk));
 				// The log gets the raw bytes.
 				if (path) log?.write(chunk);
@@ -177,7 +195,14 @@ export function startBackgroundBash(options: StartBackgroundBashOptions): Backgr
 	let ended = false;
 	let stopRequested = false;
 	let timedOut = false;
-	const spool = createOutputSpool(options.logPath, options.text);
+	let overLimit = false;
+	const spool = createOutputSpool(options.logPath, options.text, {
+		bytes: options.outputLimit,
+		reached: () => {
+			overLimit = true;
+			tree.stop(KILL_GRACE_MS);
+		},
+	});
 	child.stdout?.on("data", spool.appender());
 	child.stderr?.on("data", spool.appender());
 
@@ -219,14 +244,14 @@ export function startBackgroundBash(options: StartBackgroundBashOptions): Backgr
 			task.status = status;
 			task.finishedAt = Date.now();
 			finish();
-			options.onFinished(task, { exitCode, signal, stopped: stopRequested, timedOut, output: task.output(), logPath: task.logPath });
+			options.onFinished(task, { exitCode, signal, stopped: stopRequested, timedOut, overLimit, output: task.output(), logPath: task.logPath });
 		});
 	};
 
 	// Exit plus a short stdio grace, not `close`: a descendant the stop missed
 	// must not keep the task "running" for its whole life (lib/shell-run/process-tree.ts).
 	waitForChildExit(child).then(
-		({ code, signal }) => end(stopRequested ? "stopped" : timedOut || code !== 0 ? "failed" : "completed", code, signal),
+		({ code, signal }) => end(stopRequested ? "stopped" : timedOut || overLimit || code !== 0 ? "failed" : "completed", code, signal),
 		(error: Error) => {
 			spool.note(error.message);
 			end("failed", null, null);

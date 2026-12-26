@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import { localPwsh, windowsPowerShell } from "./helpers/local-pwsh.ts";
 import {
 	bashSpawnOrThrow,
+	createBashOperations,
 	createPowerShellOperations,
 	gitBashOverride,
 	isBashBinaryName,
@@ -181,6 +182,28 @@ describe("spawnShellCommand", () => {
 const pwsh = localPwsh();
 
 // pwsh's cold start took over 5 s on the Ubuntu CI runner; the suite's default timeout is too tight for it.
+describe("createBashOperations", { timeout: 30_000 }, () => {
+	// The Windows form runs here too; on a Windows runner it is the real one.
+	const ops = createBashOperations("win32");
+	const run = (command: string, options: { signal?: AbortSignal; timeout?: number } = {}, dir = process.cwd()) => {
+		let output = "";
+		return ops.exec(command, dir, { onData: (data) => void (output += output.length < 1_000 ? data : ""), ...options }).then((result) => ({ ...result, output }));
+	};
+
+	it("runs a command and reports its output and exit code", async () => {
+		expect(await run("echo out; exit 3")).toEqual({ exitCode: 3, output: "out\n" });
+	});
+
+	it("ends a program that prints without end, on an abort and on a deadline", async () => {
+		await expect(run("yes; echo end", { signal: AbortSignal.timeout(500) })).rejects.toThrow("aborted");
+		await expect(run("yes", { timeout: 1 })).rejects.toThrow("timeout:1");
+	});
+
+	it("names bash when the working directory is gone", async () => {
+		await expect(run("true", {}, join(process.cwd(), "no-such-folder"))).rejects.toThrow("Cannot execute bash commands.");
+	});
+});
+
 describe.skipIf(!pwsh)("createPowerShellOperations (real pwsh)", { timeout: 30_000 }, () => {
 	const ops = createPowerShellOperations(() => pwsh);
 	const run = async (command: string, extra: { signal?: AbortSignal; timeout?: number } = {}) => {

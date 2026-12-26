@@ -393,7 +393,8 @@ describe("spawnOwnedTree", { timeout: LOADED_MS }, () => {
 		try {
 			expect(member).toBeGreaterThan(0);
 			expect(await until(() => !alive(member), 200)).toBe(true);
-			expect(tree.alive()).toBe(false);
+			// The system may clear the group a moment after its last process.
+			expect(await until(() => !tree.alive(), 200)).toBe(true);
 		} finally {
 			tree.kill("SIGKILL");
 		}

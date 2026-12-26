@@ -32,7 +32,7 @@ import { access } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, delimiter, join } from "node:path";
 import * as piCodingAgent from "@earendil-works/pi-coding-agent";
-import { getAgentDir, getPowerShellConfig, getShellConfig } from "@earendil-works/pi-coding-agent";
+import { createLocalBashOperations, getAgentDir, getPowerShellConfig, getShellConfig } from "@earendil-works/pi-coding-agent";
 import { childProcessEnv } from "../app/app-launch.mjs";
 import { readSettingsEnv } from "../profile/settings-files.ts";
 import { PowerShellParser, sharedPowerShellParser } from "../shell/powershell-parser.ts";
@@ -333,6 +333,7 @@ function resolveTimeoutMs(timeout: number | undefined): number | undefined {
  */
 export function createPowerShellOperations(resolve: () => ShellSpawn | undefined = powerShellSpawn): ShellOperations {
 	return shellOperations(resolve, {
+		tool: "PowerShell",
 		prefix: POWERSHELL_TOOL_PREFIX,
 		missing: () =>
 			process.platform === "win32"
@@ -348,7 +349,20 @@ export function createPowerShellOperations(resolve: () => ShellSpawn | undefined
  * the line.
  */
 export function createSandboxedPowerShellOperations(): ShellOperations {
-	return shellOperations(() => bashSpawn().spawn, { prefix: "", missing: () => "No bash was found to run the sandboxed PowerShell command." });
+	return shellOperations(() => bashSpawn().spawn, { tool: "PowerShell", prefix: "", missing: () => "No bash was found to run the sandboxed PowerShell command." });
+}
+
+/**
+ * Operations for the session's bash: pi's own, except on Windows. A program
+ * Git Bash starts there has no living parent `taskkill /T` could find it by,
+ * so it outlives the kill, and pi waits for as long as it prints: a stopped
+ * `yes` never returned. Ours stop waiting after `EXIT_STDIO_MAX_MS` and close
+ * the pipes, which ends a program that prints.
+ */
+export function createBashOperations(platform: NodeJS.Platform = process.platform): ShellOperations {
+	const bash = bashSpawn();
+	if (platform === "win32") return shellOperations(() => bash.spawn, { tool: "bash", prefix: "", missing: () => bash.error ?? "No bash shell found." });
+	return createLocalBashOperations({ shellPath: bash.spawn?.shell });
 }
 
 /** The bash line that runs `command` in the PowerShell `spec` names, as the PowerShell tool itself would. */
@@ -356,7 +370,7 @@ export function powerShellBashLine(spec: ShellSpawn, command: string): string {
 	return [spec.shell, ...spec.args, `${POWERSHELL_TOOL_PREFIX}${command}`].map(shellQuote).join(" ");
 }
 
-function shellOperations(resolve: () => ShellSpawn | undefined, opts: { prefix: string; missing: () => string }): ShellOperations {
+function shellOperations(resolve: () => ShellSpawn | undefined, opts: { tool: string; prefix: string; missing: () => string }): ShellOperations {
 	return {
 		exec: async (command, cwd, { onData, signal, timeout, env }) => {
 			const timeoutMs = resolveTimeoutMs(timeout);
@@ -366,7 +380,7 @@ function shellOperations(resolve: () => ShellSpawn | undefined, opts: { prefix: 
 			try {
 				await access(cwd, constants.F_OK);
 			} catch {
-				throw new Error(`Working directory does not exist: ${cwd}\nCannot execute PowerShell commands.`);
+				throw new Error(`Working directory does not exist: ${cwd}\nCannot execute ${opts.tool} commands.`);
 			}
 			const child = spawnShellCommand(spec, `${opts.prefix}${command}`, {
 				cwd,

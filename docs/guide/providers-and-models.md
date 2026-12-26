@@ -93,34 +93,36 @@ role has its own rule, built on the model tiers that
   so a pick is the cheapest model of the same vendor that comes close enough
   to your main model. Subagents get a looser bar than the classifier, which
   judges your tool calls with thinking off. The table uses scores checked on
-  2026-11-29.
+  2026-12-26.
 
   | Main model | Subagents | Classifier |
   |---|---|---|
-  | Fable 5.2 | Sonnet 5.5 | main model |
-  | Opus 5.5 | Sonnet 5.5 | Sonnet 5.5 |
-  | Fable 5.1 | Haiku 5.5 | Opus 5.5 |
-  | Opus 5 | Haiku 5.5 | Haiku 5.5 |
+  | Opus 5.6 | Sonnet 5.6 | main model |
+  | Fable 5.2, Opus 5.5 | Sonnet 5.6 | Sonnet 5.6 |
   | Sonnet 5.5 | main model | Haiku 5.5 |
-  | GPT-6.2 Astra, GPT-6 Astra | GPT-6.1 Terra | GPT-6.2 Sol |
+  | Opus 5 | Haiku 5.5 | Haiku 5.5 |
+  | GPT-6.3 Astra, GPT-6.2 Astra, GPT-6 Astra | GPT-6.1 Terra | GPT-6.2 Sol |
   | GPT-6.2 Sol | GPT-6.1 Terra | main model |
   | GPT-6.1 Sol, GPT-6 Sol | GPT-6.1 Terra | GPT-6.1 Terra |
   | GPT-5.6 Terra, GPT-5.6 Luna | GPT-6 Luna | GPT-6 Luna |
   | Gemini 4 Neon, Gemini 4 Carbon | Gemini 4 Hydrogen | main model |
   | Gemini 4 Argon | Gemini 4 Hydrogen | Gemini 4 Hydrogen |
-  | DeepSeek V4 Pro 0813 | DeepSeek V4.1 Flash 1017 | DeepSeek V4.1 Flash 1017 |
-  | GLM-5.3 | GLM-5.3 Flash | GLM-5.3 Flash |
+  | GLM-5.4, GLM-5.3 | GLM-5.3 Flash | GLM-5.3 Flash |
   | MiMo V2.6 Pro | MiMo V2.6 Flash | MiMo V2.6 Flash |
   | MiniMax M3 | MiniMax M3.1 Flash | MiniMax M3.1 Flash |
-  | Muse Spark 1.3, Muse Spark Open | Muse Ember | Muse Ember |
-  | Muse Wonder | Muse Ember | Muse Ember |
+  | Muse Wonder, Muse Glimmer 1.5 | Muse Ember 1.1 | Muse Ember 1.1 |
+  | Kimi K3.1 Pro | Kimi K3.2 Flash | Kimi K3.2 Flash |
+  | Tencent Hy4 | Tencent Hy4 Flash | Tencent Hy4 Flash |
+  | Mistral Large 4 | Mistral 5 Flash | Mistral 5 Flash |
+  | Qwen4 Max | Qwen4 35B A3B | main model |
   | Qwen3.8 Max (0902) | Qwen4 Max | Qwen4 Max |
 
-  Haiku 5.5, GPT-6.1 Terra, GPT-6 Luna, Gemini 4 Hydrogen, Gemini 3.8 Flash, DeepSeek V4.1
-  Flash 1017, GLM-5.3 Flash, MiMo V2.6 Flash, MiniMax M3.1 Flash, Muse
-  Ember, Qwen4 Max, Kimi K3.1 Pro, Tencent Hy4, Grok 4.7, Step 5
-  and Mistral Large 4 keep their own model for both: no cheaper model of
-  theirs comes close enough. Both models in a pairing need published scores.
+  Sonnet 5.6, Haiku 5.5, GPT-6.1 Terra, GPT-6 Luna, Gemini 4 Hydrogen, Gemini
+  Helium, DeepSeek V4.1 Flash (1017 and 1214), GLM-5.3 Flash, MiMo V2.6 Flash,
+  MiniMax M4 and M3.1 Flash, Muse Ember 1.1, Kimi K3.2 Flash, Tencent Hy4
+  Flash, Mistral 5 Flash, Qwen4 35B A3B, Grok 4.7 and Step 5 keep their own
+  model for both: no cheaper model of theirs comes close enough. Both models in
+  a pairing need published scores.
   Your provider must serve the paired model. When your provider lists both
   prices, the paired model must cost no more than your main model. A pairing
   can also work on a flat-rate plan without list prices. A classifier must

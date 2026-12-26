@@ -73,7 +73,8 @@ function corruptStream(session: AgentSession) {
 	return requests;
 }
 
-describe("OpenRouter corruption guard in a child session", () => {
+// The first child session loads every extension, which takes over 5 s on a busy machine.
+describe("OpenRouter corruption guard in a child session", { timeout: 30_000 }, () => {
 	it("loads in the package's order, from its child entry file", () => {
 		const entry = CHILD_EXTENSION_PATHS.find((path) => path.includes("tool-call-corruption"));
 		expect(entry).toMatch(/tool-call-corruption[\\/]child\.ts$/);

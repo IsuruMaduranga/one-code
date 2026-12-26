@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { closeSync, constants, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
+import { closeSync, constants, mkdtempSync, openSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -9,13 +9,15 @@ import {
 	startBackgroundBash,
 	tailCap,
 } from "../../extensions/lib/shell-run/bash-background.ts";
+import { OUTPUT_LIMIT_BYTES } from "../../extensions/lib/shell-run/shell-text.ts";
 import type { BackgroundTask } from "../../extensions/lib/agents/task-registry.ts";
 import { localPwsh } from "./helpers/local-pwsh.ts";
+import { shellFinish } from "../../extensions/lib/shell-run/shell-tool.ts";
 import { shellResultText } from "../../extensions/lib/shell-run/shell-text.ts";
 
 const text = shellResultText();
 
-function start(command: string, extra?: { timeoutSeconds?: number; logPath?: string }) {
+function start(command: string, extra?: { timeoutSeconds?: number; logPath?: string; outputLimit?: number }) {
 	let summary: BashFinishSummary | undefined;
 	const task = startBackgroundBash({
 		text,
@@ -86,6 +88,19 @@ describe("startBackgroundBash", () => {
 		await task.finished;
 		expect(task.status).toBe("failed");
 		expect(summary()?.timedOut).toBe(true);
+	});
+
+	it("stops a command that writes more than the output limit, and says so", async () => {
+		dir = mkdtempSync(join(tmpdir(), "bg-limit-"));
+		const logPath = join(dir, "output.log");
+		const { task, summary } = start("while :; do echo runaway; done", { logPath, outputLimit: 1_000 });
+		await task.finished;
+		expect(task.status).toBe("failed");
+		expect(summary()).toMatchObject({ overLimit: true, stopped: false, timedOut: false, logPath });
+		// The read that crossed the limit is kept whole; nothing after it is.
+		expect(statSync(logPath).size).toBeLessThan(1_000 + 1024 * 1024);
+		expect(shellFinish(summary() as BashFinishSummary)).toEqual({ status: "failed", detail: "stopped: its output exceeded 5 GB" });
+		expect(OUTPUT_LIMIT_BYTES).toBe(5 * 1024 ** 3);
 	});
 
 	it("spools output to the log file", async () => {
