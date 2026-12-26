@@ -63,6 +63,17 @@ describe("the base's instruction files without a provider", () => {
 		expect(contextFiles[0]?.imported).toEqual([join(cwd, "inside.md")]);
 	});
 
+	it("inlines a file once when imported documents link to each other", () => {
+		const names = ["a.md", "b.md", "c.md", "d.md"];
+		for (const name of names) write(join(cwd, name), `BODY-${name}\nSee ${names.filter((other) => other !== name).map((other) => `@${other}`).join(" ")}\n`);
+		write(join(cwd, "AGENTS.md"), names.map((name) => `@${name}\n`).join(""));
+		const { contextFiles } = openInstructions(home, undefined).sections({ cwd, homeProductDir: state, includeExternal: false });
+		for (const name of names) expect(contextFiles[0]?.content.split(`BODY-${name}`)).toHaveLength(2);
+		// A later reference stays as written, so the model still sees the link.
+		expect(contextFiles[0]?.content.endsWith("@b.md\n@c.md\n@d.md\n")).toBe(true);
+		expect([...(contextFiles[0]?.imported ?? [])].sort()).toEqual(names.map((name) => join(cwd, name)));
+	});
+
 	it("confines an AGENTS.md import to the project", () => {
 		write(join(root, "outside.md"), "OUTSIDE\n");
 		write(join(cwd, "inside.md"), "INSIDE\n");
@@ -110,11 +121,14 @@ describe("the base's instruction files without a provider", () => {
 			"Show \\\\`` @example.md \\`` then @rule.md",
 			"Unmatched ` @rule.md ``",
 			"Unmatched `` @rule.md `",
-		].join("\n\n");
-		write(join(cwd, "AGENTS.md"), examples);
-		const [file] = openInstructions(home, undefined).sections({ cwd, homeProductDir: state, includeExternal: false }).contextFiles;
-		expect(file.content).toBe(examples.replaceAll("@rule.md", "Use integer cents."));
-		expect(file.imported).toEqual([rule]);
+		];
+		// One example per file: a document inlines each import once.
+		for (const example of examples) {
+			write(join(cwd, "AGENTS.md"), example);
+			const [file] = openInstructions(home, undefined).sections({ cwd, homeProductDir: state, includeExternal: false }).contextFiles;
+			expect(file.content).toBe(example.replace("@rule.md", "Use integer cents."));
+			expect(file.imported).toEqual([rule]);
+		}
 	});
 
 	it("attaches the AGENTS.md and product file between cwd and a read file, never cwd's own", () => {

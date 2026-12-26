@@ -124,17 +124,17 @@ function readImportTarget(
 	baseDir: string,
 	home: string,
 	read: (path: string) => string | null,
-	stack: Set<string>,
+	inlined: Set<string>,
 ): { resolved: string; content: string; trailing: string } | null {
 	let candidate = ref;
 	for (;;) {
 		const resolved = resolveImportPath(candidate, baseDir, home);
-		if (!stack.has(resolved)) {
+		if (!inlined.has(resolved)) {
 			const content = read(resolved);
 			// A NUL marks a binary file (`@logo.png`): its bytes are no instructions, so the reference stays as text.
 			if (content !== null && !content.includes("\0")) return { resolved, content, trailing: ref.slice(candidate.length) };
 		}
-		// Not a readable file (and not a cycle already on the stack): peel one trailing
+		// Not a readable file (or one already inlined): peel one trailing
 		// punctuation char and retry, so `@docs/x.md.` still resolves `docs/x.md`.
 		if (candidate.length <= 1 || !/[.,;:!?)\]]$/.test(candidate)) return null;
 		candidate = candidate.slice(0, -1);
@@ -145,9 +145,11 @@ function readImportTarget(
  * Claude Code's `@path` imports: replace each `@path` reference with the
  * referenced file's (recursively expanded) contents. `@` inside inline-code spans
  * or fenced code blocks is left alone; a reference that does not resolve to a
- * readable text file is left as literal text; cycles and hops past MAX_IMPORT_DEPTH
- * stop recursion. `read` defaults to the module's own file reader (injectable for
- * tests). A file with no importable `@` tokens is returned unchanged.
+ * readable text file is left as literal text, and so is every reference to a file
+ * after the first, which inlined it (documents that link to each other would
+ * otherwise multiply at every hop); hops past MAX_IMPORT_DEPTH stop recursion.
+ * `read` defaults to the module's own file reader (injectable for tests). A
+ * file with no importable `@` tokens is returned unchanged.
  */
 export function expandImports(
 	content: string,
@@ -159,9 +161,9 @@ export function expandImports(
 
 /**
  * The absolute paths every `@path` import in `content` resolves to, transitively
- * (same traversal, resolution, cycle/depth rules as `expandImports`). Used to
- * tell whether a file — e.g. an `AGENTS.md` — is actually pulled into context,
- * rather than merely present on disk.
+ * (same traversal, resolution, once-per-file and depth rules as
+ * `expandImports`). Used to tell whether a file — e.g. an `AGENTS.md` — is
+ * actually pulled into context, rather than merely present on disk.
  */
 export function collectImportedPaths(
 	content: string,
@@ -180,7 +182,7 @@ function expandImportsInner(
 	baseDir: string,
 	home: string,
 	read: (path: string) => string | null,
-	stack: Set<string>,
+	inlined: Set<string>,
 	depth: number,
 	onResolve?: (path: string) => void,
 ): string {
@@ -201,7 +203,7 @@ function expandImportsInner(
 				openFence = marker;
 			}
 		}
-		out.push(openFence ? line : expandImportLine(line, baseDir, home, read, stack, depth, onResolve));
+		out.push(openFence ? line : expandImportLine(line, baseDir, home, read, inlined, depth, onResolve));
 	}
 	return out.join("\n");
 }
@@ -211,7 +213,7 @@ function expandImportLine(
 	baseDir: string,
 	home: string,
 	read: (path: string) => string | null,
-	stack: Set<string>,
+	inlined: Set<string>,
 	depth: number,
 	onResolve?: (path: string) => void,
 ): string {
@@ -230,12 +232,11 @@ function expandImportLine(
 	});
 
 	const replaced = shielded.replace(/(^|\s)@(\S+)/g, (whole, lead: string, ref: string) => {
-		const target = readImportTarget(ref, baseDir, home, read, stack);
-		if (!target) return whole; // unresolved or cycle: leave the literal text
+		const target = readImportTarget(ref, baseDir, home, read, inlined);
+		if (!target) return whole; // unresolved or already inlined: leave the literal text
 		onResolve?.(target.resolved);
-		const next = new Set(stack);
-		next.add(target.resolved);
-		const expanded = expandImportsInner(target.content, dirname(target.resolved), home, read, next, depth + 1, onResolve);
+		inlined.add(target.resolved);
+		const expanded = expandImportsInner(target.content, dirname(target.resolved), home, read, inlined, depth + 1, onResolve);
 		return `${lead}${expanded}${target.trailing}`;
 	});
 
