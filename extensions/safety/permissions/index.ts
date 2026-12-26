@@ -821,7 +821,7 @@ function permissionsExtension(pi: ExtensionAPI) {
 				const absolute = toAbsolute(cwd, subject, home);
 				const resolved = resolveForContainment(absolute);
 				const root = resolveForContainment(cwd) ?? cwd;
-				if (resolved && isWithin(root, resolved) && !isSensitivePath(absolute) && !isExecutionPrimitivePath(absolute)) {
+				if (resolved && isWithin(root, resolved) && ![absolute, resolved].some((path) => isSensitivePath(path) || isExecutionPrimitivePath(path))) {
 					logDecision(ctx, { tool: toolName, subject, outcome: "allow", source: "pre-gate" });
 					return allow();
 				}

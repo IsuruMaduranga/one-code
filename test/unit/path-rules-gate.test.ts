@@ -1,6 +1,8 @@
 /**
  * Path deny and ask rules through the whole permission gate: they hold through
- * an in-project symlink, whichever tool or shell line reaches the file.
+ * an in-project symlink, whichever tool or shell line reaches the file. Also
+ * what the gate judges when a path is a link or is spelled twice, and which
+ * refusals it reports as the user's rule.
  */
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,7 +23,7 @@ afterEach(() => {
 });
 
 /** A headless session over a small project: `s` links to `secrets`, `link.yaml` to `config/prod.yaml`. */
-async function gate(permissions: Record<string, string[]>) {
+async function gate(permissions: Record<string, unknown>, model = "claude-opus-5-5") {
 	// Mixed case on purpose: where the file system folds case, resolved paths are folded and the cwd is not.
 	const root = realpathSync.native(mkdtempSync(join(tmpdir(), "Path-Rules-")));
 	roots.push(root);
@@ -40,18 +42,19 @@ async function gate(permissions: Record<string, string[]>) {
 	const ctx = createFakeCtx({
 		cwd,
 		hasUI: false,
-		model: { provider: "anthropic", id: "claude-opus-5-5", contextWindow: 200_000 },
+		model: { provider: "anthropic", id: model, contextWindow: 200_000 },
 		modelRegistry: { getAvailable: () => [] },
 		sessionManager: { getSessionId: () => "s1", getSessionDir: () => join(root, "session"), getBranch: () => [] },
 	});
 	await fake.fire("session_start", { reason: "startup" }, ctx);
 	let id = 0;
 	/** The gate's refusal, or undefined when the call runs. */
-	return async (mode: string, toolName: string, input: Record<string, unknown>): Promise<string | undefined> => {
+	const call = async (mode: string, toolName: string, input: Record<string, unknown>): Promise<string | undefined> => {
 		fake.events.emit(MODE_CHANNEL, { mode });
 		const result = await fake.fireOne<{ block?: boolean; reason?: string }>("tool_call", { toolName, input, toolCallId: `c${++id}` }, ctx);
 		return result?.block ? (result.reason ?? "") : undefined;
 	};
+	return Object.assign(call, { cwd, entries: fake.appendedEntries });
 }
 
 describe("a path deny rule through an in-project symlink", () => {
@@ -99,5 +102,16 @@ describe("a Read rule with a path", () => {
 		const call = await gate({ deny: ["Read", "Edit(secrets/**)"] });
 		expect(await call("default", "bash", { command: "cat secrets/key.txt" })).toBeUndefined();
 		expect(await call("default", "grep", { pattern: ".", path: "secrets" })).toBeUndefined();
+	});
+});
+
+describe("a write through a symlink on a model without the fast paths", () => {
+	it("sends one that lands on a file that runs later to the classifier", async () => {
+		const call = await gate({}, "claude-haiku-4-5");
+		writeFileSync(join(call.cwd, "Makefile"), "all:\n");
+		symlinkSync("Makefile", join(call.cwd, "notes"), "file");
+		expect(await call("auto", "write", { path: "docs/b.md", content: "" })).toBeUndefined();
+		expect(await call("auto", "write", { path: "Makefile", content: "" })).toBeDefined();
+		expect(await call("auto", "write", { path: "notes", content: "" })).toBeDefined();
 	});
 });
