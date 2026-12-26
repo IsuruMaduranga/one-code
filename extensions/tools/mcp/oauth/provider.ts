@@ -20,6 +20,7 @@ import type {
 	OAuthTokens,
 } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { randomBytes } from "node:crypto";
+import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { OAuthClientProvider, OAuthDiscoveryState } from "@modelcontextprotocol/sdk/client/auth.js";
 import { type OAuthServer, readAuth, type StoredAuth, updateAuth } from "./store.ts";
 import { mcpResultText } from "../text.ts";
@@ -47,8 +48,8 @@ export class McpOAuthProvider implements OAuthClientProvider {
 	private readonly home?: string;
 	private readonly env?: NodeJS.ProcessEnv;
 
-	/** The refresh token the SDK last took, to tell a rejected one from one another session stored since. */
-	private takenRefreshToken?: string;
+	/** Refresh tokens the server refused, to tell a spent one from one another call or session stored since. */
+	private readonly refusedRefreshTokens = new Set<string>();
 	/** The `state` issued for this flow's authorization request; the callback must echo it (RFC 8252 §8.9). */
 	private issuedState?: string;
 
@@ -107,9 +108,17 @@ export class McpOAuthProvider implements OAuthClientProvider {
 	}
 
 	tokens(): OAuthTokens | undefined {
-		const tokens = this.load().tokens;
-		this.takenRefreshToken = tokens?.refresh_token;
-		return tokens;
+		return this.load().tokens;
+	}
+
+	/** `fetchFn`, noting each refresh token the server refuses: the SDK does not say which one it sent. */
+	watchRefreshes(fetchFn: FetchLike): FetchLike {
+		return async (input, init) => {
+			const response = await fetchFn(input, init);
+			const sent = init?.body instanceof URLSearchParams ? init.body.get("refresh_token") : null;
+			if (sent && !response.ok) this.refusedRefreshTokens.add(sent);
+			return response;
+		};
 	}
 
 	saveTokens(tokens: OAuthTokens): void {
@@ -159,10 +168,10 @@ export class McpOAuthProvider implements OAuthClientProvider {
 	}
 
 	invalidateCredentials(scope: "all" | "client" | "tokens" | "verifier" | "discovery"): void {
-		// The server rejected the refresh token the SDK took. When another session
-		// refreshed meanwhile, the stored one is newer and the SDK's retry uses it.
+		// The server refused a refresh token. When a parallel call or another
+		// session refreshed first, the stored one is newer and the SDK's retry uses it.
 		const stored = this.load().tokens?.refresh_token;
-		if (scope === "tokens" && stored && this.takenRefreshToken && stored !== this.takenRefreshToken) {
+		if (scope === "tokens" && stored && this.refusedRefreshTokens.size > 0 && !this.refusedRefreshTokens.has(stored)) {
 			this.signal?.throwIfAborted();
 			return;
 		}

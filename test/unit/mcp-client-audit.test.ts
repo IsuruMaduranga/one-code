@@ -330,8 +330,10 @@ describe("MCP OAuth runtime regressions", () => {
 			valid = `refresh-${++issued}`;
 			return Response.json({ access_token: `access-${issued}`, refresh_token: valid, token_type: "bearer" });
 		});
-		await expect(auth(first, { serverUrl: server.url, fetchFn })).resolves.toBe("AUTHORIZED");
-		await expect(auth(second, { serverUrl: server.url, fetchFn })).resolves.toBe("AUTHORIZED");
+		// As the transport calls it (client.ts `buildTransport`).
+		const refresh = (provider: McpOAuthProvider) => auth(provider, { serverUrl: server.url, fetchFn: provider.watchRefreshes(fetchFn) });
+		await expect(refresh(first)).resolves.toBe("AUTHORIZED");
+		await expect(refresh(second)).resolves.toBe("AUTHORIZED");
 		expect(first.tokens()).toMatchObject({ access_token: "access-2", refresh_token: "refresh-2" });
 
 		// The other session refreshes while this one's request is on the way.
@@ -340,8 +342,19 @@ describe("MCP OAuth runtime regressions", () => {
 			valid = "refresh-raced";
 			second.saveTokens({ access_token: "access-raced", refresh_token: valid, token_type: "bearer" });
 		};
-		await expect(auth(first, { serverUrl: server.url, fetchFn })).resolves.toBe("AUTHORIZED");
+		await expect(refresh(first)).resolves.toBe("AUTHORIZED");
 		expect(second.tokens()).toMatchObject({ access_token: "access-3", refresh_token: "refresh-3" });
+
+		// Two calls of one session meet the expired token together, and the first one's
+		// resend reads the store before the second one's refresh is refused.
+		beforeAnswer = () => {
+			beforeAnswer = () => {};
+			valid = "refresh-parallel";
+			first.saveTokens({ access_token: "access-parallel", refresh_token: valid, token_type: "bearer" });
+			first.tokens();
+		};
+		await expect(refresh(first)).resolves.toBe("AUTHORIZED");
+		expect(first.tokens()).toMatchObject({ access_token: "access-4", refresh_token: "refresh-4" });
 	});
 
 	it("reports a revoked refresh token as needing authentication without opening a browser", async () => {
