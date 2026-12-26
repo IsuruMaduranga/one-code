@@ -64,10 +64,9 @@ describe("a shell line that names a Read-denied file inside a word", () => {
 		expect(verdict(command)).toBe("read-rule");
 	});
 
-	it("looks up a bounded number of paths for a word of many marks", () => {
-		const started = performance.now();
-		expect(verdict(`cat '${":/".repeat(1_024)}x'`)).not.toBe("read-rule");
-		expect(performance.now() - started).toBeLessThan(3_000);
+	it("looks up the paths after the first 16 marks of a word only, since each is a disk lookup", () => {
+		expect(verdict(`cat '${":".repeat(16)}.env'`)).toBe("read-rule");
+		expect(verdict(`cat '${":".repeat(17)}.env'`)).not.toBe("read-rule");
 	});
 
 	it.each(["git show HEAD:src/main.ts", "git show HEAD", "git log --format=%h:%s", "dd if=src/main.ts", "curl https://example.com/a:b", "ls -la src"])("runs when it names another: %s", (command) => {
