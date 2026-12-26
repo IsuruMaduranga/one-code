@@ -98,10 +98,32 @@ automatic approval, like the folder case.
 A `Read` rule with a path also covers the search and listing tools on that
 path. A shell command that names it, such as `cat secrets/key.txt`, isn't
 refused, but it's never approved automatically: you are asked, or in auto mode
-the classifier decides. A search of a parent folder (`grep -r key .`) or a
-wildcard (`cat sec*/key.txt`) can still reach the file. To close those, turn
-the [command sandbox](sandbox.md) on. Path rules in `deny` and `ask` also hold
-when the path goes through a symlink.
+the classifier decides. The same goes for a `grep -r` or `rg` over a folder
+that holds the file. A search that skips the file, such as
+`grep -r --exclude=.env key .`, runs as usual. In a very large folder, One Code
+can't check every file, so it treats the search as one that reaches it. The
+`grep` and `find` tools, which small models use, leave out files a `deny` rule
+covers and say so.
+
+A wildcard (`cat sec*/key.txt`), `git grep`, a script, or a PowerShell command
+can still reach the file. To close those, turn the
+[command sandbox](sandbox.md) on. Path rules in `deny` and `ask` also hold when
+the path goes through a symlink.
+
+In `deny` and `ask` rules, paths work like the lines of a `.gitignore` file:
+
+- A single name covers that name at any depth in your project. `Read(.env)`
+  covers `.env` and `packages/api/.env`, and `Read(*.pem)` covers every `.pem`
+  file.
+- A folder covers everything in it: `Edit(config)`, `Edit(config/)`, and
+  `Edit(config/**)` all protect `config/prod.yaml`.
+- A path with a slash in it stays where it says. `Edit(config/prod.yaml)`
+  doesn't cover `packages/api/config/prod.yaml`; write
+  `Edit(**/config/prod.yaml)` for that.
+
+With a single-name `Edit` rule such as `Edit(.env)`, a command that removes or
+writes into an existing folder is never approved automatically, because the
+folder might hold a file with that name.
 
 A path that starts with one slash, such as `Edit(/config/prod.yaml)`, means
 a file in your project in Claude Code, where `//` starts an absolute path.
@@ -110,7 +132,8 @@ In `deny` and `ask` rules One Code reads it both ways, as the project's
 from Claude Code protects the same file. In `allow` rules it stays the
 absolute path; write `config/prod.yaml` to allow the project's file.
 
-`allow` rules stay exact: `Edit(src/**)` in `allow` does not allow `Write`.
+`allow` rules stay exact: `Edit(src/**)` in `allow` does not allow `Write`, and
+`Read(.env)` in `allow` covers only the `.env` at the top of your project.
 
 ### Bash rule patterns
 

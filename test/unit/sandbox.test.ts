@@ -172,7 +172,7 @@ describe.skipIf(process.platform === "win32")("the permission deny rules in the 
 		expect(write("config/prod.yaml")).toEqual(["/work/config/prod.yaml"]);
 		expect(write("./config/prod.yaml")).toEqual(["/work/config/prod.yaml"]);
 		expect(write("../shared/env")).toEqual(["/shared/env"]);
-		expect(write("config/")).toEqual(["/work/config"]);
+		expect(write("./config/x/")).toEqual(["/work/config/x"]);
 		// The gate reads `/x` as the absolute path, Claude Code against the project: both are denied.
 		expect(write("/config/prod.yaml")).toEqual(["/config/prod.yaml", "/work/config/prod.yaml"]);
 	});
@@ -180,8 +180,8 @@ describe.skipIf(process.platform === "win32")("the permission deny rules in the 
 	it("keeps the spaces of a pattern, as the gate matches it", () => {
 		const [trailing, leading] = parseRules(["Read(secret.txt )", "Edit( notes.md)"]);
 		expect(denyRulePaths([trailing, leading])).toEqual({ write: [" notes.md"], read: ["secret.txt "] });
-		expect(read("secret.txt ")).toEqual(["/work/secret.txt "]);
-		expect(write(" notes.md")).toEqual(["/work/ notes.md"]);
+		expect(read("secret.txt ")).toEqual(["/work/secret.txt ", "/work/**/secret.txt ", "/work/**/secret.txt /**"]);
+		expect(write(" notes.md")).toEqual(["/work/ notes.md", "/work/**/ notes.md", "/work/**/ notes.md/**"]);
 		// The gate denies exactly the file with the space, which is what the sandbox gets.
 		expect(ruleMatches(trailing, "read", "/work/secret.txt ", "/work")).toBe(true);
 		expect(ruleMatches(trailing, "read", "/work/secret.txt", "/work")).toBe(false);
@@ -197,6 +197,33 @@ describe.skipIf(process.platform === "win32")("the permission deny rules in the 
 		expect(write("**/.env", "linux")).toEqual(["expand:/work/**/.env"]);
 		// A trailing `/**` is the directory itself, which the runtime binds.
 		expect(write("secrets/**", "linux")).toEqual(["/work/secrets/**"]);
+	});
+
+	it("denies a single name at any depth too, as the gate reads it", () => {
+		expect(read(".env")).toEqual(["/work/.env", "/work/**/.env", "/work/**/.env/**"]);
+		expect(read("./secrets/")).toEqual(["/work/secrets", "/work/**/secrets", "/work/**/secrets/**"]);
+		// Linux: expanded per command for reads and writes alike, since the runtime's own walk goes through node_modules.
+		for (const list of [read, write]) expect(list(".env", "linux")).toEqual(["/work/.env", "expand:/work/**/.env"]);
+		// The runtime would read the brackets as glob syntax, so macOS gets the root reading alone.
+		expect(read("secret[1].txt")).toEqual(["literal:/work/secret[1].txt"]);
+		for (const pattern of ["config/prod.yaml", "~", "//etc", "/x", "**"]) expect(read(pattern).filter((path) => path.startsWith("/work/**/")), pattern).toEqual([]);
+	});
+
+	it("never closes the project for a single name when it is too large to walk", () => {
+		const root = mkdtempSync(join(tmpdir(), "sandbox-name-"));
+		try {
+			for (const file of [".env", "a/.env", "a/b.txt", "a/c.txt"]) {
+				mkdirSync(dirname(join(root, file)), { recursive: true });
+				writeFileSync(join(root, file), "x");
+			}
+			const settings: SandboxSettings = { ...ON, denyRulePaths: { write: [".env"], read: [] } };
+			const scope = { cwd: root, writableDirs: [], protectedFiles: [] };
+			const deny = (walkBudget?: number) => sandboxCommandFilesystem(settings, scope, { home, platform: "linux", walkBudget }).denyWrite;
+			expect(deny()).toEqual(expect.arrayContaining([join(root, ".env"), { path: join(root, "a", ".env"), literal: true }]));
+			expect(deny(2)).toEqual([join(root, ".env")]);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
 	});
 
 	describe("a glob expanded per command", () => {
@@ -281,15 +308,15 @@ describe.skipIf(process.platform === "win32")("the permission deny rules in the 
 			expect(write("notes/a\\*b.txt", platform)).toEqual(["literal:/work/notes/a*b.txt"]);
 			expect(write("app/[id]/page.tsx", platform)).toEqual(["literal:/work/app/[id]/page.tsx"]);
 			expect(read("logs/what?.txt", platform)).toEqual(["literal:/work/logs/what?.txt"]);
-			expect(read("secret[1].txt", platform)).toEqual(["literal:/work/secret[1].txt"]);
+			expect(read("notes/secret[1].txt", platform)).toEqual(["literal:/work/notes/secret[1].txt"]);
 			expect(write("src/page.tsx", platform)).toEqual(["/work/src/page.tsx"]);
 		}
 		// The section shows the path itself; the runtime gets it marked literal.
-		const settings: SandboxSettings = { ...ON, denyRulePaths: { write: ["app/[id]/page.tsx"], read: ["secret[1].txt"] } };
+		const settings: SandboxSettings = { ...ON, denyRulePaths: { write: ["app/[id]/page.tsx"], read: ["notes/secret[1].txt"] } };
 		const scope = { cwd: "/work", writableDirs: [], protectedFiles: [] };
 		for (const platform of ["darwin", "linux"] as const) {
-			expect(sandboxFilesystem(settings, scope, { home, platform })).toMatchObject({ denyWrite: ["/work/app/[id]/page.tsx"], denyRead: ["/work/secret[1].txt"] });
-			expect(sandboxCommandFilesystem(settings, scope, { home, platform })).toMatchObject({ denyWrite: [{ path: "/work/app/[id]/page.tsx", literal: true }], denyRead: [{ path: "/work/secret[1].txt", literal: true }] });
+			expect(sandboxFilesystem(settings, scope, { home, platform })).toMatchObject({ denyWrite: ["/work/app/[id]/page.tsx"], denyRead: ["/work/notes/secret[1].txt"] });
+			expect(sandboxCommandFilesystem(settings, scope, { home, platform })).toMatchObject({ denyWrite: [{ path: "/work/app/[id]/page.tsx", literal: true }], denyRead: [{ path: "/work/notes/secret[1].txt", literal: true }] });
 		}
 	});
 
@@ -368,7 +395,7 @@ describe.skipIf(process.platform === "win32")("the permission deny rules in the 
 			expect(settings.denyRulePaths).toEqual(repo ? { write: ["~/.zshrc", "config/prod.yaml"], read: [".env"] } : { write: ["~/.zshrc"], read: [] });
 			const fs = sandboxFilesystem(settings, { cwd, writableDirs: [], protectedFiles: [] }, { home: userHome, platform: "darwin" });
 			expect(fs.denyWrite).toEqual([join(userHome, ".zshrc"), ...(repo ? [join(cwd, "config", "prod.yaml")] : [])]);
-			expect(fs.denyRead).toEqual(repo ? [join(cwd, ".env")] : []);
+			expect(fs.denyRead).toEqual(repo ? [join(cwd, ".env"), join(cwd, "**", ".env"), join(cwd, "**", ".env", "**")] : []);
 		} finally {
 			// The product's user file sits in the test run's shared state folder, not under `root`.
 			rmSync(productSettingsPath(userHome), { force: true });

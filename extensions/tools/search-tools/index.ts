@@ -12,13 +12,23 @@
  * The tier is frozen at session_start/model_select and shared over the event
  * bus, so capability refreshes cannot separate prompt text from the active
  * tool surface.
+ *
+ * A search of a folder leaves out the files a `Read` deny rule names
+ * (denied-rows.ts); a search of the file itself is the permission gate's.
  */
+
+import { homedir } from "node:os";
+import { join } from "node:path";
 
 import { feature } from "../../lib/profile/feature.ts";
 import { sessionView } from "../../lib/agents/child-extensions.ts";
 import { searchToolsEnabled } from "../../lib/models/model-tier.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { sessionModelTier } from "../../lib/models/session-model-tier.ts";
+import { matchesPathPattern, parseRules } from "../../lib/rules/matcher.ts";
+import { loadPermissionSettings } from "../../lib/rules/settings.ts";
+import { openedToolPath } from "../../lib/rules/tool-path.ts";
+import { withoutDeniedRows } from "./denied-rows.ts";
 import { mergeGrepWindows } from "./grep-merge.ts";
 import { withSearchTools } from "./tools.ts";
 
@@ -42,12 +52,18 @@ function searchToolsExtension(pi: ExtensionAPI) {
 
 	// Overlapping context windows repeat lines (grep-merge.ts); without context
 	// lines there are no windows to overlap.
-	pi.on("tool_result", (event) => {
-		if (event.toolName !== "grep" || event.isError) return undefined;
-		if (!(Number((event.input as { context?: unknown } | undefined)?.context) > 0)) return undefined;
+	pi.on("tool_result", (event, ctx) => {
+		if ((event.toolName !== "grep" && event.toolName !== "find") || event.isError) return undefined;
 		const first = event.content?.[0];
 		if (first?.type !== "text" || typeof first.text !== "string") return undefined;
-		const text = mergeGrepWindows(first.text);
+		const input = event.input as { context?: unknown; path?: unknown } | undefined;
+		const patterns = parseRules(loadPermissionSettings(ctx.cwd, homedir()).deny).flatMap((rule) => (rule.tool === "read" && rule.pattern ? [rule.pattern] : []));
+		const folder = typeof input?.path === "string" && input.path ? openedToolPath(input.path, ctx.cwd, { tool: event.toolName }) : ctx.cwd;
+		const allowed =
+			patterns.length === 0
+				? first.text
+				: withoutDeniedRows(event.toolName, first.text, (path) => patterns.some((pattern) => matchesPathPattern(pattern, join(folder, path), ctx.cwd, true))).text;
+		const text = event.toolName === "grep" && Number(input?.context) > 0 ? mergeGrepWindows(allowed) : allowed;
 		return text === first.text ? undefined : { content: [{ ...first, text }, ...event.content.slice(1)] };
 	});
 }

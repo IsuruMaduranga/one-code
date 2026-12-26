@@ -157,6 +157,13 @@ export function touchesGuardedPath(source: string, target: string, guarded: (pat
 }
 
 /**
+ * Folders a walk for the files a rule names stays out of unless the rule
+ * names one: a dependency tree or git's object store alone runs past any
+ * budget.
+ */
+export const UNWALKED_DIRECTORIES: ReadonlySet<string> = new Set(["node_modules", ".git"]);
+
+/**
  * Walk the tree under `root` without following symbolic links, visiting at
  * most `budget` entries. `visit` gets each entry's path relative to `root`
  * and its directory entry, and answers `stop` to end the walk or `skip` to

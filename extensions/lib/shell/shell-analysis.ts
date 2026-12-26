@@ -215,6 +215,62 @@ export function fileArguments(command: string, args: readonly Token[]): readonly
 	];
 }
 
+/** Options with which `rg` searches hidden files too. */
+const RG_HIDDEN = /^(?:--hidden|--iglob.*|--unrestricted|-[A-Za-z]*(?:\.|uu)[A-Za-z.]*)$/;
+
+/** A file glob of `grep --include` or `rg -g` as a test on a base name; undefined for one this reads no further (a path, a class, a `?`). */
+function nameGlob(glob: string): RegExp | undefined {
+	if (/[/?[\]\\]/.test(glob)) return undefined;
+	const source = glob.replace(/[.+^$()|]/g, "\\$&").replace(/\*+/g, ".*").replace(/\{([^{}]*)\}/g, (_, words: string) => `(?:${words.replace(/,/g, "|")})`);
+	return /[{}]/.test(source) ? undefined : new RegExp(`^${source}$`);
+}
+
+/**
+ * What a recursive search reads: its folder operands (`.` when it names no
+ * path), and whether it reads a file there, by its path in the folder. An
+ * option this cannot follow never leaves a file out. Undefined for a command
+ * that searches no folder. `piped`: its stdin is a pipe or a file, which `rg`
+ * then reads in place of the working directory. `git grep` reads tracked
+ * files and is not seen.
+ */
+export function searchedFolders(command: string, args: readonly Token[], piped: boolean): { folders: string[]; reads(relative: string): boolean } | undefined {
+	if (!PATTERN_FIRST_COMMANDS.has(command)) return undefined;
+	const words = args.map((arg) => arg.value);
+	const rg = command === "rg";
+	if (!rg && !words.some((word) => /^-[A-Za-z]*[rR]/.test(word) || /^--(?:dereference-)?recursive$/.test(word) || /^(?:-d|--directories)/.test(word))) return undefined;
+	const check = checkOptions(READ_ONLY_SPECS[command], args);
+	const patternGiven = check.ok && (check.parsed.seen.has("--files") || [...check.parsed.seen].some((option) => PATTERN_OPTIONS.has(option)));
+	// Options the table does not know: any word may be a folder, and there may be none.
+	const operands = check.ok ? check.parsed.positionals.slice(patternGiven ? 0 : 1).map(({ value }) => value) : [".", ...words.filter((word) => !word.startsWith("-"))];
+	if (operands.length === 0 && rg && piped) return undefined;
+	const kept: (RegExp | undefined)[] = [];
+	const left: RegExp[] = [];
+	const leftFolders: RegExp[] = [];
+	words.forEach((word, at) => {
+		const [, long, longValue, short, shortValue] = /^(?:(--include|--exclude|--exclude-dir|--glob)(?:=(.+))?|(-g)(.+)?)$/.exec(word) ?? [];
+		const option = long ?? short;
+		const value = longValue ?? shortValue ?? words[at + 1];
+		if (!option || value === undefined || rg !== /^(?:-g|--glob)$/.test(option)) return;
+		const negated = rg && value.startsWith("!");
+		const glob = nameGlob(negated ? value.slice(1) : value);
+		if (option === "--exclude-dir") leftFolders.push(...(glob ? [glob] : []));
+		else if (negated || option === "--exclude") left.push(...(glob ? [glob] : []));
+		else kept.push(glob);
+	});
+	const hidden = !rg || words.some((word) => RG_HIDDEN.test(word)) || kept.length > 0;
+	return {
+		folders: operands.length > 0 ? operands : ["."],
+		reads: (relative) => {
+			const parts = relative.split(/[\\/]/);
+			const name = parts.pop() as string;
+			if (!hidden && [...parts, name].some((part) => part.startsWith("."))) return false;
+			// The last of several globs that matches decides; with both kinds, none leaves a file out.
+			if ((kept.length === 0 && left.some((glob) => glob.test(name))) || parts.some((part) => leftFolders.some((glob) => glob.test(part)))) return false;
+			return kept.length === 0 || kept.some((glob) => !glob || glob.test(name));
+		},
+	};
+}
+
 /**
  * Read-only commands that read their stdin when they name no file. With no
  * file operand and none of `PIPE_FILTER_FILE_OPTIONS`, one only filters what
