@@ -38,8 +38,8 @@ in your environment before launching. For a free option, see
 [Providers and models](providers-and-models.md).
 
 The first run also seeds pi's settings under `~/.onecode/agent/` with the
-`onecode` theme, quiet startup, and full-screen mode. It never overrides a
-value you change later.
+`onecode-light/onecode` theme pair, quiet startup, and full-screen mode. It
+never overrides a value you change later.
 
 ## Install on Windows
 
