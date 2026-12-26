@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CLASSIFIER_TOOL_META } from "../../extensions/safety/permissions/auto-mode/history.ts";
+import { buildGate } from "./helpers/permission-gate-harness.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { brand, envName } from "../../extensions/lib/profile/brand.mjs";
 import { MODE_CHANNEL } from "../../extensions/lib/rules/plan-mode-channels.ts";
@@ -130,5 +131,14 @@ describe("what the classifier is told of a refusal", () => {
 		const call = await gate({ blockReadsOutsideWorkingDirectories: true });
 		expect(await call("auto", "read", { path: join(tmpdir(), "elsewhere.txt") })).toBeDefined();
 		expect(denied(call)).toEqual([]);
+	});
+});
+
+describe("a child's own gate, with no bridge to the session's", () => {
+	it("refuses a call whose path fields disagree", async () => {
+		const { handler, cwd, home } = buildGate({ permissions: { defaultMode: "acceptEdits" } });
+		roots.push(cwd, home);
+		expect(await handler({ toolName: "write", input: { path: "ok.txt", content: "" } })).toBeUndefined();
+		expect(await handler({ toolName: "write", input: { path: "ok.txt", file_path: join(home, "other.txt"), content: "" } })).toMatchObject({ block: true });
 	});
 });
