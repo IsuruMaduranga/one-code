@@ -83,11 +83,12 @@ The hook's standard input is a JSON object with these fields:
 | `tool_response` | `PostToolUse` | `{ content, is_error }`. |
 | `prompt` | `UserPromptSubmit` | The submitted text. |
 | `stop_hook_active` | `Stop` | Whether a Stop hook is already running. |
+| `background_tasks`, `session_crons` | `Stop` | What will wake the session later: the background tasks still running, and the scheduled jobs (cron jobs, `/loop`, wake-ups). Each is an array, empty when there is none. |
 | `trigger` | Compaction events | `manual` or `auto`. |
 | `custom_instructions` | `PreCompact` | Instructions passed to `/compact`. |
 | `compact_summary` | `PostCompact` | The summary that replaced the context. |
 | `source` | `SessionStart` | `startup`, `resume`, `clear`, or `compact`. |
-| `reason` | `SessionEnd` | `clear`, `logout`, `prompt_input_exit`, or `other`. |
+| `reason` | `SessionEnd` | `clear` for `/clear` and `/new`, `prompt_input_exit` when you quit the terminal interface, or `other` (a one-shot run's end, a resume, a fork). |
 | `message`, `notification_type` | `Notification` | What you're told, and `permission_prompt` or `idle_prompt`. |
 | `agent_id`, `agent_type` | Inside a subagent | Identify the subagent making the call. |
 
