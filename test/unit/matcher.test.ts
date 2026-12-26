@@ -947,7 +947,7 @@ describe("decide", () => {
 			expect(decide({ ...publish, blockReadsOutsideWorkingDirectories: true })).toMatchObject({ decision: "deny", cause: "blocked-outside-read" });
 			// Still a gated tool inside the working space, with no rule.
 			expect(decide({ ...publish, subject: "site/page.html" }).decision).toBe("ask");
-			expect(extractSubject("Artifact", { file_path: "/x/p.html" }, CWD)).toBe("/x/p.html");
+			expect(extractSubject("Artifact", { file_path: "/site/p.html" }, CWD)).toBe("/site/p.html");
 			expect(extractSubject("Artifact", { action: "open", id: "p-1" }, CWD)).toBe('{"action":"open","id":"p-1"}');
 		});
 
