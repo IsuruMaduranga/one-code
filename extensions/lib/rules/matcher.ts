@@ -1580,6 +1580,17 @@ export function decide(params: DecideInput): Decision {
 		if (named) return { decision: "deny", cause: "secret-file" };
 	}
 
+	/** What a resolved path's relative spellings are taken from: it is realpath'd and case-folded, and the literal cwd may be neither. */
+	const resolvedCwd = params.resolvedCwd ?? cwd;
+	/**
+	 * Whether a deny or ask rule's path names this call's file, as the call
+	 * spells it or where that resolves: `Edit(config/prod.yaml)` must hold
+	 * through an in-project symlink to the file. Never for an allow rule.
+	 */
+	const restrictsSubject = (rule: PermissionRule): boolean =>
+		!!rule.pattern &&
+		!!subject &&
+		(matchesPathPattern(rule.pattern, subject, cwd, true) || (params.resolvedSubject !== undefined && matchesPathPattern(rule.pattern, params.resolvedSubject, resolvedCwd, true)));
 	/**
 	 * The deny or ask rule that binds this call. A rule on one of the
 	 * file-writing tools binds the other two, with a path or bare, as Claude
@@ -1589,12 +1600,12 @@ export function decide(params: DecideInput): Decision {
 	 * anywhere. Allow rules stay exact (`ruleCoversTool`): widening one would be a grant.
 	 */
 	const blockingRule = (rules: readonly PermissionRule[]): PermissionRule | undefined =>
-		rules.find(
-			(r) =>
-				ruleMatches(r, toolName, subject, cwd, true) ||
-				// The rule's own tool was just tried; only another tool of the family is read again.
-				(r.tool !== tool && EDIT_TOOLS.has(r.tool) && EDIT_TOOLS.has(tool) && ruleMatches({ ...r, tool }, toolName, subject, cwd, true)),
-		);
+		rules.find((r) => {
+			if (ruleMatches(r, toolName, subject, cwd, true)) return true;
+			const family = EDIT_TOOLS.has(r.tool) && EDIT_TOOLS.has(tool);
+			if (!r.pattern) return family;
+			return (family || r.tool === tool) && isPathSubjectTool(tool) && restrictsSubject(r);
+		});
 	/**
 	 * A shell line's write targets against the edit-family rules, as Claude
 	 * Code's Bash tool checks its write paths against Edit rules after its own
@@ -1619,7 +1630,7 @@ export function decide(params: DecideInput): Decision {
 	): PermissionRule | undefined =>
 		rules.find((r) =>
 			targets.some((target) =>
-				[target.absolute, ...(target.resolved !== undefined && target.resolved !== target.absolute ? [target.resolved] : [])].some((path) => meets(r.pattern as string, path, cwd)),
+				meets(r.pattern as string, target.absolute, cwd) || (target.resolved !== undefined && target.resolved !== target.absolute && meets(r.pattern as string, target.resolved, resolvedCwd)),
 			),
 		);
 	const runsBashLine = !!subject && (tool === "bash" || tool === "monitor");
