@@ -27,6 +27,13 @@ describe("expandEnv", () => {
 	it("replaces unset variables with an empty string", () => {
 		expect(expandEnv("pre-$MISSING-post", {})).toBe("pre--post");
 	});
+
+	it("uses the default of ${VAR:-default} when the variable is not set, and reports nothing missing", () => {
+		const url = "http://127.0.0.1:${PORT:-27182}/mcp";
+		expect(expandEnv(url, {})).toBe("http://127.0.0.1:27182/mcp");
+		expect(expandEnv(url, { PORT: "80" })).toBe("http://127.0.0.1:80/mcp");
+		expect(parseServer("srv", { url }, "s", {})).toMatchObject({ url: "http://127.0.0.1:27182/mcp", missingEnv: undefined, referencedEnv: ["PORT"] });
+	});
 });
 
 describe("parseServer", () => {
