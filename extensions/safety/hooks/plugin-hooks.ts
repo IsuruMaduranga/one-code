@@ -9,7 +9,7 @@
  */
 
 import { readFileSync, statSync } from "node:fs";
-import { discoverPlugins, type PluginPaths, pluginResources, pluginVariables, type DiscoverRoots } from "../../lib/plugins/plugins.ts";
+import { discoverPlugins, expandPluginVariables, type PluginPaths, pluginResources, pluginVariables, type DiscoverRoots } from "../../lib/plugins/plugins.ts";
 import { parseHooksBlock, type HooksSource } from "./settings.ts";
 
 interface CacheEntry {
@@ -46,7 +46,6 @@ function readPluginHooksFile(hooksConfig: string, plugin: PluginPaths, diagnosti
 	}
 	const fileDiagnostics: string[] = [];
 	let source: HooksSource | undefined;
-	const env = { ...pluginVariables(plugin) };
 	try {
 		const parsed = JSON.parse(readFileSync(hooksConfig, "utf-8")) as Record<string, unknown>;
 		const block = typeof parsed.hooks === "object" && parsed.hooks !== null ? parsed.hooks : parsed;
@@ -54,12 +53,12 @@ function readPluginHooksFile(hooksConfig: string, plugin: PluginPaths, diagnosti
 		for (const entries of Object.values(config)) {
 			for (const entry of entries) {
 				for (const hook of entry.hooks) {
-					for (const [name, value] of Object.entries(env)) hook.command = hook.command.replaceAll(`\${${name}}`, () => value);
+					hook.command = expandPluginVariables(hook.command, plugin);
 				}
 			}
 		}
 		if (Object.keys(config).length > 0) {
-			source = { scope: "plugin", path: hooksConfig, pluginName: plugin.name, env, config };
+			source = { scope: "plugin", path: hooksConfig, pluginName: plugin.name, env: { ...pluginVariables(plugin) }, config };
 		}
 	} catch (error) {
 		fileDiagnostics.push(`${hooksConfig}: unreadable plugin hooks skipped (${error instanceof Error ? error.message : error})`);

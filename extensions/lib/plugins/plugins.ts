@@ -82,6 +82,11 @@ export function pluginVariables(plugin: PluginPaths): PluginVariables {
 	return { CLAUDE_PLUGIN_ROOT: plugin.path, CLAUDE_PLUGIN_DATA: join(plugin.dataRoot, sanitizePathSegment(plugin.name)) };
 }
 
+/** `${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_PLUGIN_DATA}` in the plugin's own text (a hook command, a command's or skill's body). */
+export function expandPluginVariables(text: string, plugin: PluginPaths): string {
+	return Object.entries(pluginVariables(plugin)).reduce((out, [name, value]) => out.replaceAll(`\${${name}}`, () => value), text);
+}
+
 export interface PluginResources {
 	agentsDir?: string;
 	commandsDir?: string;

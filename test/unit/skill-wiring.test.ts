@@ -8,9 +8,10 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import skillExtension from "../../extensions/tools/skill/index.ts";
 import { SKILL_BODY_CHANNEL, type SkillBodyQuery, SLASH_EXPAND_CHANNEL, type SlashExpandQuery } from "../../extensions/lib/plugins/skill-body.ts";
+import { invalidatePluginsCache } from "../../extensions/lib/plugins/plugins.ts";
 import { REMINDER_CHANNEL } from "../../extensions/lib/request/reminders.ts";
 import { createFakeCtx, createFakePi } from "./helpers/fake-pi.ts";
 import { skillResultText } from "../../extensions/tools/skill/text.ts";
@@ -140,6 +141,31 @@ describe("skill wiring: scheduled work", () => {
 		const [breadcrumb, text] = fake.sentUserMessages[0].content as Array<{ text: string }>;
 		expect(breadcrumb.text).toContain("<command-args>5m x</command-args>");
 		expect(text.text).toBe(`${withDir(skillDir, "generated for 5m x")}\n`);
+	});
+
+	it("fills in the folders a skill's text names, and a plugin's own only in that plugin's skills", async () => {
+		const plugin = join(root, "kit");
+		const pluginSkill = join(plugin, "skills", "probe");
+		mkdirSync(pluginSkill, { recursive: true });
+		writeFileSync(join(pluginSkill, "SKILL.md"), "---\nname: probe\ndescription: d\n---\nRun ${CLAUDE_PLUGIN_ROOT}/a.sh and ${CLAUDE_SKILL_DIR}/b.sh.\n");
+		mkdirSync(join(agentDir, "plugins"), { recursive: true });
+		const registry = join(agentDir, "plugins", "installed_plugins.json");
+		writeFileSync(registry, JSON.stringify({ plugins: { "kit@local": [{ installPath: plugin, enabled: true }] } }));
+		const own = join(cwd, ".agents", "skills", "own");
+		mkdirSync(own, { recursive: true });
+		writeFileSync(join(own, "SKILL.md"), "---\nname: own\ndescription: d\n---\nRun ${CLAUDE_SKILL_DIR}/c.sh, not ${CLAUDE_PLUGIN_ROOT}.\n");
+		invalidatePluginsCache();
+		onTestFinished(() => {
+			rmSync(registry);
+			rmSync(own, { recursive: true });
+			invalidatePluginsCache();
+		});
+		const { fake, ctx } = await mount();
+		const loaded = (await fake.tools.get("skill")!.execute("c", { skill: "kit:probe" }, undefined, undefined, ctx)) as { content: Array<{ text: string }> };
+		expect(loaded.content.at(-1)?.text).toBe(withDir(pluginSkill, `Run ${plugin}/a.sh and ${pluginSkill}/b.sh.`));
+		const fired: SlashExpandQuery = { text: "/own", cwd };
+		fake.events.emit(SLASH_EXPAND_CHANNEL, fired);
+		expect(fired.expanded).toContain(withDir(own, `Run ${own}/c.sh, not \${CLAUDE_PLUGIN_ROOT}.`));
 	});
 
 	it("expands a fired slash command naming a skill, bare or /skill:, and leaves anything else", async () => {
