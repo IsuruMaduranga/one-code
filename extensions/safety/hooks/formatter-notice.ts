@@ -34,7 +34,8 @@ const MAX_COMPARE_BYTES = 2 * 1024 * 1024;
 export type FileSnapshot = { kind: "content"; value: string } | { kind: "stamp"; value: string };
 
 /**
- * The absolute path a file tool is acting on, or undefined for any other tool.
+ * The absolute path a file tool is acting on, read the way the tool reads it
+ * (`~/x`, `@x`), or undefined for any other tool.
  * The tool set and the `path`/`file_path` field names come from `lib/shell/paths.ts`,
  * the one place that knows them, so a new writing tool is added once.
  */

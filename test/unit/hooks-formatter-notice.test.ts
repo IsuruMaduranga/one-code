@@ -1,16 +1,26 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { readToolPathsAsPi } from "../../extensions/lib/rules/tool-path.ts";
 import { changedSince, fileToolTarget, snapshotFile } from "../../extensions/safety/hooks/formatter-notice.ts";
 
 const dir = () => mkdtempSync(join(tmpdir(), "formatter-notice-"));
+
+afterEach(() => readToolPathsAsPi("1.12.0"));
 
 describe("fileToolTarget", () => {
 	it("resolves a file tool's target against the cwd", () => {
 		expect(fileToolTarget("edit", { path: "src/a.py" }, "/repo")).toBe(resolve("/repo", "src/a.py"));
 		expect(fileToolTarget("write", { path: "/abs/b.py" }, "/repo")).toBe(resolve("/abs/b.py"));
 		expect(fileToolTarget("notebook_edit", { path: "n.ipynb" }, "/repo")).toBe(resolve("/repo", "n.ipynb"));
+	});
+
+	it("reads ~ and a leading @ the way the running pi's file tools do", () => {
+		expect(fileToolTarget("edit", { path: "~/a.py" }, "/repo")).toBe(join(homedir(), "a.py"));
+		expect(fileToolTarget("write", { path: "@src/a.py" }, "/repo")).toBe(resolve("/repo", "@src/a.py"));
+		readToolPathsAsPi("1.10.0");
+		expect(fileToolTarget("write", { path: "@src/a.py" }, "/repo")).toBe(resolve("/repo", "src/a.py"));
 	});
 
 	it("ignores tools that do not write a file, and calls with no path", () => {
