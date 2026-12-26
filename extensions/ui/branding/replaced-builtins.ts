@@ -53,7 +53,7 @@ export async function handleReplacedBuiltins(ctx: ExtensionContext): Promise<voi
 			const rest =
 				projectScoped.length === 0
 					? "pi's warnings stop from the next start."
-					: `This project's settings keep ${projectScoped.map((builtin) => builtin.name).join(" and ")} on, so pi still warns about ${projectScoped.length > 1 ? "them" : "it"}; run /doctor for that change.`;
+					: `This project's settings keep ${projectScoped.map((builtin) => builtin.name).join(" and ")} on, so pi still warns about ${projectScoped.length > 1 ? "them" : "it"}${featureEnabled("doctor") ? "; run /doctor for that change" : ""}.`;
 			ctx.ui.notify(`${turnedOff} ${rest}`, "info");
 			return;
 		}
@@ -61,7 +61,7 @@ export async function handleReplacedBuiltins(ctx: ExtensionContext): Promise<voi
 		notice();
 	} catch (error) {
 		try {
-			ctx.ui.notify(`Could not turn off pi's built-in tool search and MCP: ${(error as Error).message}. Run /doctor for the settings change.`, "warning");
+			ctx.ui.notify(`Could not turn off pi's built-in tool search and MCP: ${(error as Error).message}.${featureEnabled("doctor") ? " Run /doctor for the settings change." : ""}`, "warning");
 		} catch {
 			// The session ended while the dialog was open: nothing is left to tell.
 		}
